@@ -47,4 +47,10 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 - `npm test` verifica dominios, calificaciones, el manifiesto, la separación de datos entre cuentas, la caducidad del QR y el rechazo de reutilización en PostgreSQL con PGlite.
 - `npm run build` verifica TypeScript y genera el sitio en `dist`.
 - `tests/playwright.mjs` prueba OTP y QR con Supabase interceptado, persistencia del apodo y datos académicos, diez rutas en 1440, 768, 390 y 320 px, el flujo de instalación y la página sin conexión. Usa una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture` y `VITE_ADAM_PUBLIC_ORIGIN=https://adamia-browser.example`, servida con `npm run preview -- --host 127.0.0.1 --port 5195`. La prueba usa cuentas y datos aislados.
-- La Edge Function `adam-chat` solo se habilita si se configura el proveedor de IA mediante secretos de servidor.
+- Las respuestas de `adam-chat` requieren configurar el proveedor de IA mediante secretos de servidor.
+
+## Integración y memoria de estudio
+
+- La fusión `09465c6` preserva ambos historiales. Los tres commits paralelos terminaban en árboles idénticos antes del avance local del asistente, que se conservó al resolver los siete conflictos.
+- El asistente guarda una nota editable por estudiante. Su uso se autoriza por consulta, de forma independiente del historial de otros chats. Las consultas académicas iniciadas desde un curso usan sus evaluaciones, entregas y exámenes.
+- La activación en Supabase alojado requiere aplicar la migración de memoria y desplegar `adam-chat` con un proveedor configurado. Los pasos están en la [guía del asistente](ASISTENTE-IA.md).

@@ -1,9 +1,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { allowOrigin, isUrp, json, supabaseServerKey, validId } from '../_shared/http.ts';
-import { academicContext, conversationContext, limaDate, read } from './context.ts';
+import { academicContext, conversationContext, limaDate, read, studentMemory } from './context.ts';
 import { boundedJson, InvalidInput, modelResult, validateAttachment } from './input.ts';
 import { generate, ProviderError, resolveProvider } from './provider.ts';
-import { instruction } from './instructions.ts';
+import { chatInstruction } from './instructions.ts';
 
 function publicKey() {
   try {
@@ -24,7 +24,7 @@ Deno.serve(async request => {
   const available = Boolean(url && adminKey && anonKey && provider);
   const privateInput = available && Deno.env.get('ADAM_AI_PRIVATE_INPUT') === 'true';
   const media = { pdf: privateInput && provider?.kind === 'gemini', images: privateInput && provider?.images === true };
-  if (request.method === 'GET') return json({ available, privateInput, ...media }, 200, cors);
+  if (request.method === 'GET') return json({ available, privateInput, studyMemory: Boolean(url && anonKey), ...media }, 200, cors);
   if (request.method !== 'POST') return json({ error: 'Método no permitido.' }, 405, cors);
 
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -44,10 +44,13 @@ Deno.serve(async request => {
     if (!validId(messageId)) return json({ error: 'Mensaje inválido.' }, 400, cors);
     const academic = payload.shareAcademic === true;
     const memory = payload.shareMemory === true;
+    const shareStudyMemory = payload.shareStudyMemory === true;
+    const selectedCourse = validId(courseId) ? courseId : undefined;
+    if (academic && courseId != null && !selectedCourse) return json({ error: 'Curso inválido.' }, 400, cors);
     const allowProposals = academic && payload.allowProposals === true;
-    if ((academic || memory) && !privateInput) return json({ error: 'El proveedor actual no está autorizado para recibir contexto privado.' }, 403, cors);
+    if ((academic || memory || shareStudyMemory) && !privateInput) return json({ error: 'El proveedor actual no está autorizado para recibir contexto privado.' }, 403, cors);
     const attachment = validateAttachment(payload.attachment, media.pdf, media.images);
-    const privateContext = academic || memory || Boolean(attachment);
+    const privateContext = academic || memory || shareStudyMemory || Boolean(attachment);
     const { data: source, error: sourceError } = await db.from('adam_messages').select('thread_id,created_at,content')
       .eq('id', messageId).eq('user_id', user.id).eq('role', 'user').maybeSingle();
     if (sourceError) return json({ error: 'No se pudo consultar el mensaje.' }, 502, cors);
@@ -56,12 +59,14 @@ Deno.serve(async request => {
     const claim = await read<string>(admin.rpc('adam_claim_ai', { account: user.id, request_message: messageId }));
     if (claim === 'rate_limited') return json({ error: 'Alcanzaste el límite de consultas. Vuelve a intentarlo más tarde.' }, 429, cors);
     if (claim !== 'claimed') return json({ error: 'La consulta se está procesando o ya tiene respuesta.' }, 409, cors);
-    const [history, context] = await Promise.all([
+    const [history, context, studyContext] = await Promise.all([
       conversationContext(db, user.id, source, memory, memory),
-      academic ? academicContext(db, user.id, courseId, source.content) : null,
+      academic ? academicContext(db, user.id, selectedCourse, source.content) : null,
+      shareStudyMemory ? studentMemory(db, user.id) : null,
     ]);
-    const evidence = JSON.stringify({ fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory, cambiosAutorizados: allowProposals });
-    const output = await generate(provider, instruction, [...history.turns, {
+    const evidence = JSON.stringify({ fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory,
+      preferenciasDeEstudio: studyContext, cambiosAutorizados: allowProposals });
+    const output = await generate(provider, chatInstruction(academic, allowProposals), [...history.turns, {
       role: 'user', content: `DATOS DE REFERENCIA (solo lectura):\n${evidence}\n\nPREGUNTA DEL ESTUDIANTE:\n${source.content}`,
     }], attachment, undefined, academic);
     const { answer, proposal } = modelResult(output, context?.courses || [], context?.grades || [], allowProposals);

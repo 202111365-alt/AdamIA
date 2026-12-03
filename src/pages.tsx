@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
@@ -14,6 +14,8 @@ import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
+import { StudyMemoryEditor } from './academic/study-memory';
+import { useAuth } from './auth/session';
 import { statusOf, useData } from './store';
 import type { AppData, Course, Priority, Resource, Status, Task } from './types';
 
@@ -285,6 +287,7 @@ function ConfirmRemoval({ title, children, onClose, onRemove, pending }: { title
 export function Assistant() {
   const [params, setParams] = useSearchParams();
   const { data, saveMessage, deleteThread, refresh, pending } = useData();
+  const { user } = useAuth();
   const course = data.courses.find(item => item.id === params.get('curso'));
   const thread = data.threads.find(item => item.id === params.get('chat'));
   const history = data.messages.filter(item => item.threadId === thread?.id);
@@ -295,6 +298,8 @@ export function Assistant() {
   const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
   const [shareAcademic, setShareAcademic] = useState(false);
   const [shareMemory, setShareMemory] = useState(false);
+  const [shareStudyMemory, setShareStudyMemory] = useState(false);
+  const [hasStudyMemory, setHasStudyMemory] = useState(false);
   const [allowProposals, setAllowProposals] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [proposals, setProposals] = useState<ChatProposal[]>([]);
@@ -304,6 +309,10 @@ export function Assistant() {
   const provider = capabilities?.available === true;
   const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
   const lastMessage = history.at(-1);
+  const updateStudyMemory = useCallback((available: boolean) => {
+    setHasStudyMemory(available);
+    if (!available) setShareStudyMemory(false);
+  }, []);
 
   useEffect(() => {
     if (!configured) return;
@@ -333,6 +342,7 @@ export function Assistant() {
     setMessage('');
     setShareAcademic(false);
     setShareMemory(false);
+    setShareStudyMemory(false);
     setAllowProposals(false);
     setFile(null);
     chooseThread(id);
@@ -357,12 +367,18 @@ export function Assistant() {
     setGenerating(true);
     setStatus('Preparando respuesta…');
     try {
-      const problem = await requestChat(messageId, { courseId: course?.id, shareAcademic, shareMemory, allowProposals, file });
-      if (problem) { setStatus(problem); return; }
+      const problem = await requestChat(messageId, { courseId: course?.id, shareAcademic, shareMemory,
+        shareStudyMemory: hasStudyMemory && shareStudyMemory, allowProposals, file });
+      if (problem) {
+        if ([409, 429].includes(problem.status)) await refresh();
+        setStatus(problem.message);
+        return;
+      }
       const loaded = await refresh();
       setFile(null);
       setShareAcademic(false);
       setShareMemory(false);
+      setShareStudyMemory(false);
       setAllowProposals(false);
       setStatus(loaded ? '' : 'La respuesta se guardó. Recarga el historial para verla.');
     } catch {
@@ -386,7 +402,7 @@ export function Assistant() {
     } finally { setDeciding(false); }
   }
 
-  return <div className="flow">
+  return <div className="flow assistant-page">
     <Title title="Asistente ADAM IA" sub="Prepara preguntas, ejercicios y planes de estudio."/>
     <Card className="assistant">
       <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span></div>
@@ -428,13 +444,15 @@ export function Assistant() {
         {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
         {provider && lastMessage?.role === 'user' && !generating && <button className="button secondary" disabled={pending} onClick={() => void requestAnswer(lastMessage.id)}>Solicitar respuesta</button>}
         {!provider && !status && <p className="assistant-status">Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.</p>}
-        {provider && <p className="assistant-status">El modelo recibe tu mensaje y el contexto que autorices para esta consulta.</p>}
+        {provider && <p className="assistant-status">El modelo recibe tu mensaje, parte del historial del chat y el contexto que autorices para esta consulta.</p>}
         {capabilities?.privateInput && <div className="assistant-options">
           <label className="check"><input type="checkbox" disabled={generating} checked={shareAcademic} onChange={event => {
             setShareAcademic(event.target.checked);
             if (!event.target.checked) setAllowProposals(false);
-          }}/> Incluir cursos, notas, tareas y exámenes</label>
+          }}/> {course ? `Incluir notas, tareas y exámenes de ${course.name}` : 'Incluir cursos, notas, tareas y exámenes'}</label>
           <label className="check"><input type="checkbox" disabled={generating} checked={shareMemory} onChange={event => setShareMemory(event.target.checked)}/> Incluir mensajes de otros chats y análisis privados anteriores</label>
+          {capabilities.studyMemory && hasStudyMemory && <label className="check"><input type="checkbox" disabled={generating}
+            checked={shareStudyMemory} onChange={event => setShareStudyMemory(event.target.checked)}/> Usar mi memoria de estudio guardada</label>}
           {shareAcademic && <label className="check"><input type="checkbox" disabled={generating} checked={allowProposals} onChange={event => setAllowProposals(event.target.checked)}/> Permitir propuestas de cambio para revisar</label>}
           {(capabilities.pdf || capabilities.images) && <>
             <input key={file ? 'attached' : 'empty'} id="assistant-attachment" className="sr-only" type="file" disabled={generating} aria-label="Adjuntar archivo de hasta 3 MB"
@@ -456,6 +474,7 @@ export function Assistant() {
           <button type="submit" className="button send-button" aria-label={provider ? 'Enviar consulta' : 'Guardar consulta'} disabled={(!message.trim() && !file) || pending || generating || deciding}><Send size={19}/></button>
         </form>
       </div>
+      {capabilities?.studyMemory && user && <StudyMemoryEditor key={user.id} userId={user.id} onAvailable={updateStudyMemory}/>}
     </Card>
     {confirming && <Modal title="Confirmar cambio académico" onClose={() => setConfirming(null)}>
       <p>{proposalText(confirming)}</p><p>El cambio se guardará en tu cuenta al confirmar.</p>

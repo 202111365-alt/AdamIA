@@ -1,4 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
+import { InvalidInput } from './input.ts';
 import type { Turn } from './provider.ts';
 
 export const limaDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
@@ -20,22 +21,36 @@ export function summarizeOutcome(row: Outcome) {
   const remaining = Math.max(0, Math.round((100 - weight) * 100) / 100);
   const needed = remaining ? Math.max(0, (goal - contribution) * 100 / remaining) : null;
   const round = (value: number) => Math.round(value * 100) / 100;
+  const minimum = needed === null ? null : Math.ceil((needed - 1e-9) * 100) / 100;
+  const reachable = needed === null ? contribution >= goal : needed <= 20 + 1e-9;
+  const targetSummary = minimum === null
+    ? `Nota final: ${round(contribution)}/20 con el 100 % de peso evaluado. Meta de ${goal}/20 ${reachable ? 'alcanzada' : 'sin alcanzar'}.`
+    : `Nota mínima necesaria: ${minimum}/20 de promedio en el ${remaining} % de peso pendiente para llegar a ${goal}/20.${reachable ? '' : ' La meta supera el máximo de 20/20.'}`;
   return { curso: row.course_name, courseId: row.course_id, meta: goal, pesoEvaluado: weight, pesoPendiente: remaining,
     aporteSobre20: round(contribution), promedioEvaluado: weight ? round(contribution * 100 / weight) : null,
-    notaFinal: remaining ? null : round(contribution), notaMinimaEnPesoPendiente: needed === null ? null : Math.ceil((needed - 1e-9) * 100) / 100,
-    alcanzable: needed === null ? contribution >= goal : needed <= 20 + 1e-9 };
+    notaFinal: remaining ? null : round(contribution), notaMinimaEnPesoPendiente: minimum, alcanzable: reachable, resumenMeta: targetSummary };
 }
 
-export async function academicContext(db: SupabaseClient, userId: string, courseHint: unknown, source: string) {
+export async function academicContext(db: SupabaseClient, userId: string, courseId: string | undefined, source: string) {
+  const today = limaDate();
+  const owned = (table: string, fields: string) => db.from(table).select(fields).eq('user_id', userId);
+  const catalogQuery = owned('adam_courses', 'id,name,units');
+  const tasksQuery = owned('adam_tasks', 'course_id,title,due,priority,status').neq('status', 'Completada');
+  const eventsQuery = owned('adam_events', 'course_id,title,date,time').eq('type', 'Examen').gte('date', today);
+  if (courseId) {
+    catalogQuery.eq('id', courseId);
+    tasksQuery.eq('course_id', courseId);
+    eventsQuery.eq('course_id', courseId);
+  }
   const [catalog, tasks, events] = await Promise.all([
-    read<Course[]>(db.from('adam_courses').select('id,name,units').eq('user_id', userId).order('name').limit(100)),
-    read(db.from('adam_tasks').select('course_id,title,due,priority,status').eq('user_id', userId).neq('status', 'Completada').order('due').limit(20)),
-    read(db.from('adam_events').select('course_id,title,date,time').eq('user_id', userId).eq('type', 'Examen').gte('date', limaDate()).order('date').order('time').limit(15)),
+    read<Course[]>(catalogQuery.order('name').order('id').limit(100)),
+    read(tasksQuery.order('due').order('id').limit(20)),
+    read(eventsQuery.order('date').order('time').order('id').limit(15)),
   ]);
+  if (courseId && !catalog.length) throw new InvalidInput('El curso seleccionado ya no está disponible. Abre otra consulta desde el asistente.');
   const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
   const question = normalized(source);
-  const ranked = [...catalog].sort((a, b) => Number(b.id === courseHint) - Number(a.id === courseHint)
-    || Number(question.includes(normalized(b.name))) - Number(question.includes(normalized(a.name))));
+  const ranked = [...catalog].sort((a, b) => Number(question.includes(normalized(b.name))) - Number(question.includes(normalized(a.name))));
   const courses = ranked.slice(0, 14);
   const ids = courses.map(course => course.id);
   const [grades, outcomes] = ids.length ? await Promise.all([
@@ -44,10 +59,17 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   ]) : [[], []];
   const evaluations = grades.map(grade => ({ ...grade, score: Number(grade.score), weight: Number(grade.weight) }));
   return { courses, grades: evaluations, facts: {
-    fechaLocal: limaDate(), cursos: courses.map(course => ({ id: course.id, nombre: course.name, unidades: course.units.slice(0, 5).map(unit => unit.slice(0, 120)) })),
+    fechaLocal: today, cursoSeleccionado: courseId ?? null,
+    cursos: courses.map(course => ({ id: course.id, nombre: course.name, unidades: course.units.slice(0, 5).map(unit => unit.slice(0, 120)) })),
     tareasPendientes: tasks, proximosExamenes: events, evaluacionesRecientes: evaluations,
     calculosVerificados: outcomes.map(summarizeOutcome), cursosOmitidosDelContexto: Math.max(0, catalog.length - courses.length),
   } };
+}
+
+export async function studentMemory(db: SupabaseClient, userId: string) {
+  const saved = await read<{ study_context: string } | null>(db.from('adam_study_memory').select('study_context')
+    .eq('user_id', userId).maybeSingle());
+  return saved?.study_context ?? null;
 }
 
 export async function conversationContext(db: SupabaseClient, userId: string, source: { thread_id: string; created_at: string }, includePrivate: boolean, includePrevious: boolean) {

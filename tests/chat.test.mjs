@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createClient } from '@supabase/supabase-js';
 import { boundedJson, modelResult, validateAttachment } from '../supabase/functions/adam-chat/input.ts';
 import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
-import { summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
+import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
+import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 
 test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', async () => {
   const pdf = { mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4\n').toString('base64') };
@@ -24,14 +26,46 @@ test('el modelo solo prepara propuestas válidas sobre registros autorizados', (
   assert.equal(modelResult(response({ ...draft, gradeId: 'foreign' }), [], [grade], true).proposal, null);
   assert.equal(modelResult(response({ ...draft, score: 15.255 }), [], [grade], true).proposal, null);
   assert.equal(modelResult(response({ kind: 'task.create', title: 'Entrega', due: '2026-02-30', courseId: null, priority: 'Media' }), [], [], true).proposal, null);
+  assert.doesNotMatch(chatInstruction(false, false), /task\.create|grade\.update/);
+  assert.doesNotMatch(chatInstruction(true, false), /task\.create|grade\.update/);
+  assert.match(chatInstruction(true, true), /task\.create/);
 });
 
 test('calcula la meta particular con todos los pesos y detecta metas inviables', () => {
   const course = { course_id: 'id', course_name: 'Cálculo', goal: 12, weight: 60, contribution: 8.6 };
   assert.equal(summarizeOutcome(course).notaMinimaEnPesoPendiente, 8.5);
+  assert.match(summarizeOutcome(course).resumenMeta, /Nota mínima necesaria: 8\.5\/20/);
   assert.equal(summarizeOutcome(course).promedioEvaluado, 14.33);
   assert.equal(summarizeOutcome({ ...course, contribution: 0 }).alcanzable, false);
+  assert.match(summarizeOutcome({ ...course, contribution: 0 }).resumenMeta, /supera el máximo/);
   assert.equal(summarizeOutcome({ ...course, weight: 100, contribution: 0 }).notaFinal, 0);
+});
+
+test('el contexto del curso seleccionado filtra datos de la cuenta antes de limitar registros', async () => {
+  const requests = new Map();
+  const db = createClient('https://supabase.example', 'sb_publishable_prueba', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (input, options) => {
+      const url = new URL(input);
+      const table = url.pathname.split('/').at(-1);
+      requests.set(table, { url, body: options.body });
+      const matches = url.searchParams.get('id') === 'eq.calculo';
+      const rows = table === 'adam_courses' && matches ? [{ id: 'calculo', name: 'Cálculo', units: [] }]
+        : table === 'adam_study_memory' ? [{ study_context: '30 min por la tarde' }] : [];
+      return Response.json(rows);
+    } },
+  });
+  const context = await academicContext(db, 'estudiante', 'calculo', '¿Qué debo priorizar?');
+  assert.equal(context.facts.cursoSeleccionado, 'calculo');
+  for (const [table, key] of [['adam_courses', 'id'], ['adam_tasks', 'course_id'], ['adam_events', 'course_id'], ['adam_grades', 'course_id']]) {
+    const { searchParams } = requests.get(table).url;
+    assert.equal(searchParams.get('user_id'), 'eq.estudiante');
+    assert.equal(searchParams.get(key), table === 'adam_grades' ? 'in.(calculo)' : 'eq.calculo');
+  }
+  assert.deepEqual(JSON.parse(requests.get('adam_chat_outcomes').body), { course_ids: ['calculo'] });
+  assert.equal(await studentMemory(db, 'estudiante'), '30 min por la tarde');
+  assert.equal(requests.get('adam_study_memory').url.searchParams.get('user_id'), 'eq.estudiante');
+  await assert.rejects(academicContext(db, 'estudiante', 'ajeno', '¿Qué debo priorizar?'), /curso seleccionado/);
 });
 
 test('el proveedor solo acepta HTTPS o el bucle local habilitado por el servidor', () => {

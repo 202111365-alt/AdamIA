@@ -34,3 +34,10 @@ Fecha de verificación: 3 de diciembre de 2026. Rama: `feature/adamia-funcional`
 - `npm test` pasó 10 pruebas. `npm run build` compiló TypeScript y Vite. Vite mantiene un aviso por tamaño del paquete principal y de módulos cargados bajo demanda. El repositorio carece de un script de lint.
 - Playwright ejecutó `tests/playwright.mjs` sobre una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture` y `VITE_ADAM_PUBLIC_ORIGIN=https://adamia-browser.example`, servida en `127.0.0.1:5195`. El resultado tuvo siete grupos de comprobaciones y cero errores inesperados. Se inspeccionaron capturas en tres tamaños.
 - Supabase alojado devolvió `404` para ambas Edge Functions. No se desplegaron funciones ni se modificó el esquema alojado durante la auditoría.
+
+## Verificación posterior a la integración
+
+- `npm test` pasó 15 pruebas. PGlite verificó la creación, la edición y la eliminación de la memoria de estudio, su límite de 1200 caracteres y el aislamiento entre dos cuentas institucionales. Las pruebas del contexto académico verificaron que la consulta filtra por estudiante y curso antes de limitar las tareas y los exámenes.
+- Playwright comprobó el guardado, la recarga, el uso autorizado y la eliminación de la memoria. El asistente y las diez rutas principales se comprobaron a 1440, 768, 390 y 320 px, sin errores inesperados del navegador. El flujo de adjuntos y la confirmación de propuestas se probaron con Supabase interceptado.
+- Qwen2.5 1.5B en llama.cpp pasó cinco casos con datos de prueba. En el caso de memoria, usó el martes y los 25 minutos guardados. Para el cálculo ponderado, dio 8,5/20 como la nota mínima en el 40 % pendiente.
+- `npm run build` compiló el sitio y `deno check --cached-only` verificó `adam-chat` y `adam-qr`. Sigue pendiente comprobar la migración y la inferencia con la Edge Function desplegada en Supabase alojado.

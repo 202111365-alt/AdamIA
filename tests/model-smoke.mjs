@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { generate, resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { modelResult, validateAttachment } from '../supabase/functions/adam-chat/input.ts';
-import { instruction } from '../supabase/functions/adam-chat/instructions.ts';
+import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 
 const configuration = {
@@ -26,9 +26,9 @@ const cases = [
   },
   {
     label: 'meta ponderada con una fórmula real calculada antes de invocar el modelo',
-    messages: [{ role: 'user', content: `DATOS DE REFERENCIA: ${JSON.stringify({ calculosVerificados: [summarizeOutcome({
+    messages: [{ role: 'user', content: `DATOS DE REFERENCIA (solo lectura):\n${JSON.stringify({ academico: { calculosVerificados: [summarizeOutcome({
       course_name: 'Cálculo', course_id: 'fixture', goal: 12, weight: 60, contribution: 8.6,
-    })] })}. PREGUNTA DEL ESTUDIANTE: ¿Qué nota mínima necesito para Cálculo? Responde en una frase.` }],
+    })] } })}\n\nPREGUNTA DEL ESTUDIANTE:\n¿Qué nota mínima necesito para Cálculo? Responde en una frase.` }],
     matches: /8[.,]5/,
     structured: true,
   },
@@ -36,6 +36,15 @@ const cases = [
     label: 'plan de estudio con fechas y datos autorizados de prueba',
     messages: [{ role: 'user', content: 'DATOS DE REFERENCIA: fecha actual 2026-12-03. Examen de Álgebra el 2026-12-04. Entrega de Física el 2026-12-06. PREGUNTA: ¿Qué estudio primero? Prepara un plan de dos sesiones y menciona Álgebra y Física.' }],
     matches: /(?=[\s\S]*[áa]lgebra)(?=[\s\S]*f[íi]sica)/i,
+  },
+  {
+    label: 'preferencias de estudio guardadas con permiso',
+    messages: [{ role: 'user', content: `DATOS DE REFERENCIA (solo lectura):\n${JSON.stringify({
+      fechaLocal: '2026-12-03', academico: null, memoriaAutorizada: [], cambiosAutorizados: false,
+      preferenciasDeEstudio: 'Solo puedo estudiar el martes y dispongo de 25 minutos.',
+    })}\n\nPREGUNTA DEL ESTUDIANTE:\nOrganiza una sesión de repaso para mí con el día y la duración.` }],
+    matches: /(?=[\s\S]*martes)(?=[\s\S]*25\s*(?:min|m\b))/i,
+    excludes: /task\.create|grade\.update|\b20(?:0\d|1\d|2[0-5])\b/i,
   },
 ];
 if (process.env.ADAM_SMOKE_IMAGE) {
@@ -45,10 +54,11 @@ if (process.env.ADAM_SMOKE_IMAGE) {
   console.log(JSON.stringify({ label: 'análisis de un PNG rojo con un modelo visual real', answer }));
   assert.match(answer, /\b(red|rojo|roja)\b/i);
 } else {
-  for (const { label, messages, matches, structured } of cases) {
-    const raw = await generate(provider, instruction, messages, undefined, 85_000, structured);
+  for (const { label, messages, matches, excludes, structured = false } of cases) {
+    const raw = await generate(provider, chatInstruction(structured, false), messages, undefined, 85_000, structured);
     const { answer } = modelResult(raw, [], [], false);
     console.log(JSON.stringify({ label, answer }));
     assert.match(answer, matches);
+    if (excludes) assert.doesNotMatch(answer, excludes);
   }
 }

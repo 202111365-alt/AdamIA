@@ -1,9 +1,8 @@
-export default async function checkAdamIA(page) {
+export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') {
   const browser = page.context().browser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
-  const base = 'http://127.0.0.1:5195';
   const alerts = [], checks = [];
   const collections = new Map();
   const challenges = new Map();

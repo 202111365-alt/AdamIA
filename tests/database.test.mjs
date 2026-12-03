@@ -49,6 +49,23 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await hook('persona@urp.edu.pe', 'github')).error.http_code, 403);
 
   await as('authenticated', identities.first);
+  await db.query('insert into public.adam_study_memory values ($1, $2)', [identities.first, 'Estudio 30 minutos cada tarde.']);
+  await assert.rejects(db.query('update public.adam_study_memory set study_context = $1', ['x'.repeat(1201)]), { code: '23514' });
+  await assert.rejects(db.query("update public.adam_study_memory set study_context = E'\\n\\t'"), { code: '23514' });
+  await as('authenticated', identities.second);
+  assert.deepEqual((await db.query('select study_context from public.adam_study_memory')).rows, []);
+  assert.equal((await db.query("update public.adam_study_memory set study_context = 'Ajena' where user_id = $1", [identities.first])).affectedRows, 0);
+  assert.equal((await db.query('delete from public.adam_study_memory where user_id = $1', [identities.first])).affectedRows, 0);
+  await assert.rejects(db.query("insert into public.adam_study_memory values ($1, 'Ajena')", [identities.first]), { code: '42501' });
+  await as('authenticated', identities.external);
+  await assert.rejects(db.query("insert into public.adam_study_memory values ($1, 'No institucional')", [identities.external]), { code: '42501' });
+  await as('anon');
+  await assert.rejects(db.query('select study_context from public.adam_study_memory'), { code: '42501' });
+  await as('authenticated', identities.first);
+  const { rows: [ownMemory] } = await db.query('select study_context from public.adam_study_memory');
+  assert.equal(ownMemory.study_context, 'Estudio 30 minutos cada tarde.');
+  await db.query('insert into public.adam_study_memory values ($1, $2) on conflict (user_id) do update set study_context = excluded.study_context', [identities.first, 'Prefiero ejemplos con ejercicios.']);
+  assert.equal((await db.query('delete from public.adam_study_memory returning study_context')).rows[0].study_context, 'Prefiero ejemplos con ejercicios.');
   const course = (await db.query("insert into public.adam_courses(name) values ('Curso de prueba') returning id")).rows[0].id;
   const task = (await db.query("insert into public.adam_tasks(course_id,title,due,priority,status) values ($1,'Entrega','2026-12-18','Alta','Pendiente') returning id", [course])).rows[0].id;
   assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega');

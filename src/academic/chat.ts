@@ -1,6 +1,6 @@
 import { supabase } from '../supabase';
 
-export interface ChatCapabilities { available: boolean; privateInput: boolean; pdf: boolean; images: boolean }
+export interface ChatCapabilities { available: boolean; privateInput: boolean; studyMemory?: boolean; pdf: boolean; images: boolean }
 type ProposalStatus = 'pending' | 'applied' | 'declined' | 'stale';
 export type ChatProposal = { id: string; message_id: string; thread_id: string; status: ProposalStatus } & (
   | { kind: 'task.create'; payload: { title: string; courseName?: string; due: string; priority: string; courseId: string | null } }
@@ -24,6 +24,20 @@ export async function decideChatProposal(id: string, approve: boolean) {
   return result?.data as ProposalStatus;
 }
 
+export async function loadStudyMemory(userId: string) {
+  const result = await supabase?.from('adam_study_memory').select('study_context').eq('user_id', userId).maybeSingle();
+  if (!result || result.error) throw new Error('Memoria de estudio no disponible.');
+  return (result.data?.study_context as string | undefined) ?? '';
+}
+
+export async function saveStudyMemory(userId: string, note: string) {
+  const table = supabase?.from('adam_study_memory');
+  const result = await (note
+    ? table?.upsert({ user_id: userId, study_context: note })
+    : table?.delete().eq('user_id', userId));
+  if (!result || result.error) throw new Error('No se pudo guardar la memoria de estudio.');
+}
+
 function encode(file: File) {
   return new Promise<{ data: string; mimeType: string }>((resolve, reject) => {
     const reader = new FileReader();
@@ -33,15 +47,17 @@ function encode(file: File) {
   });
 }
 
-export async function requestChat(messageId: string, options: { courseId?: string; shareAcademic: boolean; shareMemory: boolean; allowProposals: boolean; file: File | null }) {
-  const attachment = options.file ? await encode(options.file) : undefined;
-  const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: {
-    messageId, courseId: options.courseId, shareAcademic: options.shareAcademic, shareMemory: options.shareMemory, allowProposals: options.allowProposals, attachment,
-  } });
-  if (result?.data?.saved) return '';
+export async function requestChat(messageId: string, { file, ...options }: {
+  courseId?: string; shareAcademic: boolean; shareMemory: boolean; shareStudyMemory: boolean; allowProposals: boolean; file: File | null;
+}) {
+  const attachment = file ? await encode(file) : undefined;
+  const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: { messageId, ...options, attachment } });
+  if (result?.data?.saved) return null;
+  const fallback = 'Tu pregunta quedó guardada. El asistente no pudo responder en este momento.';
   if (result?.error?.context instanceof Response) {
+    const { status } = result.error.context;
     const payload = await result.error.context.json().catch(() => null);
-    if (typeof payload?.error === 'string') return payload.error.slice(0, 260);
+    return { message: typeof payload?.error === 'string' ? payload.error.slice(0, 260) : fallback, status };
   }
-  return 'Tu pregunta quedó guardada. El asistente no pudo responder en este momento.';
+  return { message: fallback, status: 0 };
 }

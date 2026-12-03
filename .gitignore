@@ -8,6 +8,7 @@ dist/
 *.tsbuildinfo
 .vite/
 .playwright-mcp/
+supabase/.temp/
 
 # Environment secrets (keep the documented example)
 .env

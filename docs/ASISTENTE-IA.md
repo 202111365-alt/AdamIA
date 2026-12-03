@@ -1,5 +1,17 @@
 # Asistente de AdamIA
 
+## AdamIA Core
+
+En el asistente local, marca **Consultar mis datos y preparar acciones**. Por ejemplo, pide «Crea el curso Cálculo Vectorial y agrega en ese curso la tarea Portafolio para el 20 de diciembre de 2030 con prioridad Alta». Para continuar, usa el mismo chat. Puedes revisar y confirmar o descartar el lote antes de que cambien tus datos.
+
+Core consulta y gestiona cursos, tareas y su avance, eventos manuales, notas, recordatorios, recursos, sesiones de estudio y recuerdos con título. Los eventos generados por una tarea se actualizan al editar la tarea. El promedio, la meta y las simulaciones se calculan con las notas reales. Las simulaciones solo devuelven una proyección.
+
+El modelo local interpreta la intención y los campos. El backend valida los valores y encuentra los registros de la cuenta. PostgreSQL aplica un lote confirmado en una sola transacción y revisa que los registros sigan como estaban al prepararlo. El asistente recarga los datos al confirmar. Se admiten hasta ocho acciones por lote y se solicitan nombres más específicos cuando hay ambigüedad. La opción de acciones recibe la instrucción de texto. Los adjuntos se siguen analizando en consultas separadas.
+
+La [migración de Core](../supabase/migrations/20261203223500_adam_core_acciones.sql) está aplicada en el proyecto AdamIA con la versión remota `20261203224231`. Ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-core.mjs` para probar el modelo local y Supabase real con cuentas temporales. `npm test` comprueba los ocho tipos de registro y la reversión de lotes en PostgreSQL local.
+
+El ensayo con Qwen2.5 local y Supabase real comprobó la creación conjunta de un curso y una tarea, la confirmación concurrente sin duplicados, la actualización del calendario, el promedio y la memoria privada. El mismo ensayo llamó directamente las herramientas de eventos, notas, recordatorios, recursos, sesiones y simulaciones. Queda pendiente recorrer todas las acciones desde una sesión autenticada en el navegador.
+
 ## Desarrollo local con Supabase alojado
 
 La etapa activa usa Vite para la interfaz, Deno para `adam-chat` y llama.cpp para la inferencia en la computadora. Supabase conserva Auth, RLS y la persistencia. La publicación de la interfaz y los proveedores externos quedan aplazados hasta terminar el desarrollo.

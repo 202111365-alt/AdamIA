@@ -145,8 +145,45 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await decide(gradeDraft, true), 'stale');
   assert.equal(Number((await db.query('select score from public.adam_grades where id = $1', [grade])).rows[0].score), 17);
 
+  const coreBatch = async actions => {
+    await as('authenticated', identities.first);
+    const message = (await db.query('select public.adam_add_message($1, $2) as entry', [thread, 'Lote de prueba'])).rows[0].entry;
+    await as('service_role');
+    assert.equal((await db.query('select public.adam_claim_ai($1,$2) as result', [identities.first, message.messageId])).rows[0].result, 'claimed');
+    assert.equal(await finishChat(message.messageId, { kind: 'core.batch', actions }), true);
+    await as('authenticated', identities.first);
+    return (await db.query("select id from public.adam_chat_proposals where kind = 'core.batch' and status = 'pending'")).rows[0].id;
+  };
+  const coreCourse = crypto.randomUUID();
+  const coreTask = crypto.randomUUID();
+  const createCore = (entity, data, id = crypto.randomUUID()) => ({ entity, operation: 'create', id, data });
+  const batch = await coreBatch([
+    createCore('course', { name: 'Álgebra Core' }, coreCourse),
+    createCore('task', { course_id: coreCourse, title: 'Práctica Core', due: '2026-12-21', priority: 'Alta', status: 'En progreso', progress: 50 }, coreTask),
+    createCore('event', { course_id: coreCourse, title: 'Clase Core', type: 'Clase', date: '2026-12-21', time: '12:30' }),
+    createCore('grade', { course_id: coreCourse, title: 'Parcial Core', score: 17, weight: 70, assessed_on: '2026-12-01' }),
+    createCore('reminder', { task_id: coreTask, remind_at: '2026-12-20T10:00:00-05:00' }),
+    createCore('resource', { course_id: coreCourse, title: 'Material Core', type: 'Nota', content: 'Capítulo seis' }),
+    createCore('study', { date: '2026-12-21', minutes: 45 }),
+    createCore('memory', { title: 'Horario Core', content: 'Repaso los martes' }),
+  ]);
   await as('authenticated', identities.second);
-  for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages']) {
+  assert.equal(await decide(batch, true), 'missing');
+  await as('authenticated', identities.first);
+  assert.equal((await db.query('select id from public.adam_courses where id = $1', [coreCourse])).rows.length, 0);
+  assert.equal(await decide(batch, true), 'applied');
+  assert.equal(await decide(batch, true), 'applied');
+  assert.equal((await db.query('select * from public.adam_events where course_id = $1', [coreCourse])).rows.length, 2);
+  assert.equal((await db.query('select * from public.adam_memories')).rows.length, 1);
+  const taskBefore = (await db.query('select to_jsonb(t) as row from public.adam_tasks t where id = $1', [coreTask])).rows[0].row;
+  const staleBatch = await coreBatch([createCore('memory', { title: 'Revertir Core', content: 'No debe persistir' }),
+    { entity: 'task', operation: 'update', id: coreTask, before: taskBefore, data: { status: 'Completada', progress: 100 } }]);
+  await db.query("update public.adam_tasks set priority = 'Baja' where id = $1", [coreTask]);
+  assert.equal(await decide(staleBatch, true), 'stale');
+  assert.equal((await db.query("select id from public.adam_memories where title = 'Revertir Core'")).rows.length, 0);
+
+  await as('authenticated', identities.second);
+  for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages', 'memories']) {
     assert.equal((await db.query(`select user_id from public.adam_${table}`)).rows.length, 0);
   }
   assert.equal((await db.query('delete from public.adam_courses where id = $1 returning id', [course])).rows.length, 0);

@@ -386,7 +386,8 @@ export function Assistant() {
     setStatus('Preparando respuesta…');
     try {
       const problem = await requestChat(messageId, { courseId: course?.id, shareAcademic, shareMemory,
-        shareStudyMemory: hasStudyMemory && shareStudyMemory, allowProposals, file });
+        shareStudyMemory: (hasStudyMemory || capabilities?.coreActions === true) && shareStudyMemory,
+        allowProposals: !capabilities?.coreActions && allowProposals, coreActions: capabilities?.coreActions && allowProposals && !file, file });
       if (problem) {
         if ([409, 429].includes(problem.status)) await refresh();
         setStatus(problem.message);
@@ -438,7 +439,7 @@ export function Assistant() {
         {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
           <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
           {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
-            <p><strong>{proposalText(proposal)}</strong></p>
+            <ProposalDetails proposal={proposal}/>
             {proposal.status === 'pending' ? <div className="actions">
               <button className="button secondary" disabled={deciding || generating} onClick={() => setConfirming(proposal)}>Revisar y confirmar</button>
               <button className="button secondary" disabled={deciding || generating} onClick={() => void decide(proposal, false)}>Descartar</button>
@@ -468,12 +469,13 @@ export function Assistant() {
         {capabilities?.privateInput && <div className="assistant-options">
           <label className="check"><input type="checkbox" disabled={generating} checked={shareAcademic} onChange={event => {
             setShareAcademic(event.target.checked);
-            if (!event.target.checked) setAllowProposals(false);
+            if (!event.target.checked && !capabilities.coreActions) setAllowProposals(false);
           }}/> {course ? `Incluir notas, tareas y exámenes de ${course.name}` : 'Incluir cursos, notas, tareas y exámenes'}</label>
           <label className="check"><input type="checkbox" disabled={generating} checked={shareMemory} onChange={event => setShareMemory(event.target.checked)}/> Incluir mensajes de otros chats y análisis privados anteriores</label>
-          {capabilities.studyMemory && hasStudyMemory && <label className="check"><input type="checkbox" disabled={generating}
+          {capabilities.studyMemory && (hasStudyMemory || capabilities.coreActions) && <label className="check"><input type="checkbox" disabled={generating}
             checked={shareStudyMemory} onChange={event => setShareStudyMemory(event.target.checked)}/> Usar mi memoria de estudio guardada</label>}
-          {shareAcademic && <label className="check"><input type="checkbox" disabled={generating} checked={allowProposals} onChange={event => setAllowProposals(event.target.checked)}/> Permitir propuestas de cambio para revisar</label>}
+          {(capabilities.coreActions ? !file : shareAcademic) && <label className="check"><input type="checkbox" disabled={generating} checked={allowProposals}
+            onChange={event => setAllowProposals(event.target.checked)}/> {capabilities.coreActions ? 'Consultar mis datos y preparar acciones' : 'Permitir propuestas de cambio para revisar'}</label>}
           {(capabilities.pdf || capabilities.images) && <>
             <input key={file ? 'attached' : 'empty'} id="assistant-attachment" className="sr-only" type="file" disabled={generating} aria-label="Adjuntar archivo de hasta 3 MB"
               accept={[capabilities.pdf ? 'application/pdf' : '', capabilities.images ? 'image/jpeg,image/png,image/webp' : ''].filter(Boolean).join(',')}
@@ -498,8 +500,8 @@ export function Assistant() {
       </div>
       {capabilities?.studyMemory && user && <StudyMemoryEditor key={user.id} userId={user.id} onAvailable={updateStudyMemory}/>}
     </Card>
-    {confirming && <Modal title="Confirmar cambio académico" onClose={() => setConfirming(null)}>
-      <p>{proposalText(confirming)}</p><p>El cambio se guardará en tu cuenta al confirmar.</p>
+    {confirming && <Modal title={confirming.kind === 'core.batch' ? 'Confirmar acciones' : 'Confirmar cambio académico'} onClose={() => setConfirming(null)}>
+      <ProposalDetails proposal={confirming}/><p>Los cambios se guardarán en tu cuenta al confirmar.</p>
       <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirming(null)}>Cancelar</button>
         <button className="button" disabled={deciding} onClick={() => void decide(confirming, true)}>Aplicar cambio</button></div>
     </Modal>}
@@ -509,11 +511,13 @@ export function Assistant() {
   </div>;
 }
 
-function proposalText(proposal: ChatProposal) {
+function ProposalDetails({ proposal }: { proposal: ChatProposal }) {
+  if (proposal.kind === 'core.batch') return <div>{proposal.payload.actions.map((action, index) => <p key={index}>{action.summary}</p>)}</div>;
   const subject = `«${proposal.payload.title}»${proposal.payload.courseName ? ` en ${proposal.payload.courseName}` : ''}`;
-  return proposal.kind === 'task.create'
+  const text = proposal.kind === 'task.create'
     ? `Crear ${subject} para el ${formatDate(proposal.payload.due)}, prioridad ${proposal.payload.priority}.`
     : `Cambiar ${subject} de ${proposal.payload.expectedScore} a ${proposal.payload.score} sobre 20.`;
+  return <p>{text}</p>;
 }
 
 export function Settings() {

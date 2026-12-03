@@ -66,9 +66,14 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   } };
 }
 
-export async function studentMemory(db: SupabaseClient, userId: string) {
+export async function studentMemory(db: SupabaseClient, userId: string, includeNamed = false) {
   const saved = await read<{ study_context: string } | null>(db.from('adam_study_memory').select('study_context')
     .eq('user_id', userId).maybeSingle());
+  if (includeNamed) {
+    const { data, error } = await db.from('adam_memories').select('title,content').eq('user_id', userId).order('title').limit(8);
+    if (error && error.code !== 'PGRST205') throw error;
+    return [saved?.study_context, ...(data || []).map(row => `${row.title}: ${row.content.slice(0, 400)}`)].filter(Boolean).join('\n') || null;
+  }
   return saved?.study_context ?? null;
 }
 

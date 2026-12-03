@@ -4,6 +4,7 @@ export interface ChatCapabilities {
   available: boolean;
   privateInput: boolean;
   studyMemory?: boolean;
+  coreActions?: boolean;
   localStatus?: 'credentials' | 'ready' | 'model';
   pdf: boolean;
   pdfTextOnly?: boolean;
@@ -13,6 +14,7 @@ type ProposalStatus = 'pending' | 'applied' | 'declined' | 'stale';
 export type ChatProposal = { id: string; message_id: string; thread_id: string; status: ProposalStatus } & (
   | { kind: 'task.create'; payload: { title: string; courseName?: string; due: string; priority: string; courseId: string | null } }
   | { kind: 'grade.update'; payload: { title: string; courseName?: string; expectedScore: number; score: number } }
+  | { kind: 'core.batch'; payload: { actions: { summary: string }[] } }
 );
 
 export async function chatCapabilities() {
@@ -56,7 +58,7 @@ function encode(file: File) {
 }
 
 export async function requestChat(messageId: string, { file, ...options }: {
-  courseId?: string; shareAcademic: boolean; shareMemory: boolean; shareStudyMemory: boolean; allowProposals: boolean; file: File | null;
+  courseId?: string; shareAcademic: boolean; shareMemory: boolean; shareStudyMemory: boolean; allowProposals: boolean; coreActions?: boolean; file: File | null;
 }) {
   const attachment = file ? await encode(file) : undefined;
   const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: { messageId, ...options, attachment } });

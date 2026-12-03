@@ -52,7 +52,7 @@ export async function modelAvailable(provider: Provider | null) {
   }
 }
 
-export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment, timeout = 32_000, structured = false) {
+export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment, timeout = 32_000, structured: boolean | Record<string, unknown> = false) {
   const { kind, key, url, model } = provider;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers[kind === 'gemini' ? 'x-goog-api-key' : 'Authorization'] = kind === 'gemini' ? key : `Bearer ${key}`;
@@ -74,7 +74,8 @@ export async function generate(provider: Provider, instruction: string, history:
       ] : content,
     }))],
     ...(kind === 'cloudflare' ? { max_completion_tokens: 950, store: false } : { max_tokens: 950 }),
-    temperature: provider.temperature ?? .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
+    temperature: provider.temperature ?? .3, stream: false,
+    ...(structured && { response_format: { type: 'json_object', ...(typeof structured === 'object' && { schema: structured }) } }),
   };
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new ProviderError(response.status);

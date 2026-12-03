@@ -5,6 +5,7 @@ import { boundedJson, InvalidInput, modelResult, validateAttachment } from './in
 import { generate, modelAvailable, ProviderError, resolveProvider } from './provider.ts';
 import { chatInstruction, studentTurn } from './instructions.ts';
 import { localPdf } from './pdf.ts';
+import { coreInstruction, coreSchema, groundCorePlan, parseCorePlan, prepareCore } from './core.ts';
 
 function publicKey() {
   try {
@@ -36,7 +37,7 @@ export async function handleAdamChat(request: Request, local = false) {
   const media = { pdf: privateInput, pdfTextOnly: privateInput && provider?.kind !== 'gemini', images };
   if (request.method === 'GET') {
     const localStatus = local ? !adminKey ? 'credentials' : available ? 'ready' : 'model' : undefined;
-    return json({ available, privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
+    return json({ available, privateInput, coreActions: local && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
   }
   if (request.method !== 'POST') return json({ error: 'Método no permitido.' }, 405, cors);
 
@@ -63,10 +64,12 @@ export async function handleAdamChat(request: Request, local = false) {
     const shareStudyMemory = payload.shareStudyMemory === true;
     const selectedCourse = validId(courseId) ? courseId : undefined;
     if (academic && courseId != null && !selectedCourse) return json({ error: 'Curso inválido.' }, 400, cors);
-    const allowProposals = academic && payload.allowProposals === true;
-    if ((academic || memory || shareStudyMemory) && !privateInput) return json({ error: 'El proveedor actual no está autorizado para recibir contexto privado.' }, 403, cors);
+    const core = local && payload.coreActions === true;
+    const allowProposals = !core && academic && payload.allowProposals === true;
+    if ((academic || memory || shareStudyMemory || core) && !privateInput) return json({ error: 'El proveedor actual no está autorizado para recibir contexto privado.' }, 403, cors);
     const attachment = validateAttachment(payload.attachment, media.pdf, media.images);
-    const privateContext = academic || memory || shareStudyMemory || Boolean(attachment);
+    if (core && attachment) return json({ error: 'Envía la instrucción de acción por texto, en una consulta independiente del adjunto.' }, 400, cors);
+    const privateContext = academic || memory || shareStudyMemory || core || Boolean(attachment);
     const { data: source, error: sourceError } = await db.from('adam_messages').select('thread_id,created_at,content')
       .eq('id', messageId).eq('user_id', user.id).eq('role', 'user').maybeSingle();
     if (sourceError) return json({ error: 'No se pudo consultar el mensaje.' }, 502, cors);
@@ -80,10 +83,42 @@ export async function handleAdamChat(request: Request, local = false) {
         .eq('user_id', user.id).select('id').maybeSingle());
       if (!marked) return json({ error: 'Mensaje no disponible.' }, 404, cors);
     }
+    const finish = async (answer: string, proposal: unknown) => {
+      const saved = await read<boolean>(admin.rpc('adam_finish_chat', { account: user.id, request_message: messageId,
+        assistant_text: answer, private_context: privateContext, proposed: proposal }));
+      return saved ? json({ saved: true }, 200, cors) : json({ error: 'No se pudo guardar la respuesta.' }, 502, cors);
+    };
+    if (core) {
+      const followUp = /\b(?:ese|esa|este|esta|dicho|dicha|mismo|misma|anterior|ultimo|ultima)\b|\b(?:completal[ao]|borral[ao]|eliminal[ao]|cambial[ao]|hazlo)\b|^(?:y\s+)?(?:cambia|actualiza|modifica)\s+su\b/i
+        .test(source.content.normalize('NFD').replace(/\p{Diacritic}/gu, ''));
+      const [context, confirmed] = followUp ? await Promise.all([
+        conversationContext(db, user.id, source, true, false),
+        read<{ payload: { actions: { entity: string; id: string; summary: string }[] } }[]>(db.from('adam_chat_proposals')
+          .select('payload').eq('user_id', user.id).eq('thread_id', source.thread_id).eq('kind', 'core.batch')
+          .eq('status', 'applied').order('created_at', { ascending: false }).limit(2)),
+      ]) : [{ turns: [] }, []];
+      const references = confirmed.flatMap(row => row.payload.actions).map(action => ({
+        entity: action.entity, id: action.id, reference: action.summary.split(' · ')[0].slice(0, 240),
+      }));
+      const recent = context.turns.filter(turn => turn.role === 'user').slice(-2).map(turn => turn.content.slice(0, 200));
+      const output = await generate(provider, coreInstruction, [{
+        role: 'user', content: [
+          `Fecha de Lima: ${limaDate()}`,
+          references.length ? `Cambios confirmados, solo como referencia: ${JSON.stringify(references)}` : '',
+          recent.length ? `Peticiones anteriores, solo como referencia: ${JSON.stringify(recent)}` : '',
+          `Interpreta únicamente la instrucción actual: ${source.content}`,
+        ].filter(Boolean).join('\n'),
+      }], undefined, 75_000, provider.kind === 'compatible' ? coreSchema : true);
+      const interpreted = parseCorePlan(output);
+      const actions = groundCorePlan(interpreted.actions, source.content);
+      if (!actions.length) return await finish(interpreted.question || 'Indica la acción y el registro que quieres consultar o cambiar.', null);
+      const prepared = await prepareCore(db, user.id, actions, selectedCourse);
+      return await finish(prepared.answer || 'Indica qué necesitas hacer con el registro.', prepared.proposal);
+    }
     const [history, context, studyContext, document] = await Promise.all([
       conversationContext(db, user.id, source, memory, memory),
       academic ? academicContext(db, user.id, selectedCourse, source.content) : null,
-      shareStudyMemory ? studentMemory(db, user.id) : null,
+      shareStudyMemory ? studentMemory(db, user.id, local) : null,
       localPdf(provider, attachment),
     ]);
     const evidence = { fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory,
@@ -95,11 +130,7 @@ export async function handleAdamChat(request: Request, local = false) {
     }], document ? undefined : attachment, undefined, academic);
     const { answer, proposal } = modelResult(output, context?.courses || [], context?.grades || [], allowProposals);
     if (!answer) return json({ error: 'El modelo no entregó una respuesta utilizable. Tu consulta sigue guardada.' }, 502, cors);
-    const saved = await read<boolean>(admin.rpc('adam_finish_chat', {
-      account: user.id, request_message: messageId, assistant_text: answer, private_context: privateContext, proposed: proposal,
-    }));
-    if (!saved) return json({ error: 'No se pudo guardar la respuesta.' }, 502, cors);
-    return json({ saved: true }, 200, cors);
+    return await finish(answer, proposal);
   } catch (error) {
     if (error instanceof InvalidInput) return json({ error: error.message }, 400, cors);
     if (error instanceof ProviderError && error.status === 429) return json({ error: 'El proveedor alcanzó su límite de consumo. Tu consulta sigue guardada.' }, 429, cors);

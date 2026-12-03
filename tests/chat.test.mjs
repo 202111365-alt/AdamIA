@@ -6,6 +6,7 @@ import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
+import { groundCorePlan, parseCorePlan } from '../supabase/functions/adam-chat/core.ts';
 
 test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', async () => {
   const pdf = { mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4\n').toString('base64') };
@@ -109,4 +110,23 @@ test('la configuración local dirige únicamente adam-chat al servidor de esta c
   assert.equal(incoming[0].headers.get('authorization'), headers.Authorization);
   assert.equal(incoming[0].redirect, 'error');
   assert.equal(await incoming[0].text(), body);
+});
+
+test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo', () => {
+  const suggested = parseCorePlan(JSON.stringify({ actions: [
+    { entity: 'course', operation: 'create', target: 'Cálculo', fields: { teacher: 'Supuesto', units: 5, favorite: true } },
+    { entity: 'task', operation: 'create', target: 'Guía', fields: { due: '2030-12-20', priority: 'Alta' } },
+  ] })).actions;
+  const grounded = groundCorePlan(suggested, 'Crea el curso Cálculo y en ese curso agrega la tarea Guía para el 20 de diciembre de 2030 con prioridad Alta.');
+  assert.deepEqual(grounded[0].fields, { name: 'Cálculo' });
+  assert.equal(grounded[1].course, 'Cálculo');
+  assert.equal(grounded[1].fields.title, 'Guía');
+  const [change] = groundCorePlan([{ entity: 'task', operation: 'update', target: 'Guía', course: 'Guía', fields: { due: '23/12/2030' } }],
+    'Completa la tarea Guía y cambia su fecha al 23 de diciembre de 2030.');
+  assert.equal(change.course, undefined);
+  assert.equal(change.fields.status, 'Completada');
+  assert.equal(change.fields.due, '2030-12-23');
+  assert.deepEqual(groundCorePlan([{ entity: 'course', operation: 'average', target: 'Cálculo' }], 'Calcula mi promedio actual del curso Cálculo.'),
+    [{ entity: 'grade', operation: 'average', course: 'Cálculo' }]);
+  assert.deepEqual(parseCorePlan('{"actions":[{"entity":"sql","operation":"delete"}]}').actions, []);
 });

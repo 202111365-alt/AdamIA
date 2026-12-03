@@ -27,3 +27,7 @@
 .grade-row > span:first-child { flex: 1; }
 .simulation-result { display: grid; gap: 7px; margin-top: 16px; }
 .notification-row .icon-button { margin-left: auto; }
+.qr-access { display: grid; justify-items: start; gap: 8px; }
+.qr-access p { color: var(--muted); }
+.qr-access img { display: block; border-radius: 6px; }
+.qr-code { font-size: 24px; letter-spacing: .14em; font-variant-numeric: tabular-nums; }

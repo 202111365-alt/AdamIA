@@ -8,6 +8,7 @@
 - No se cargan cursos, actividades, notas ni conversaciones de demostración. Las preferencias de apariencia se guardan por cuenta.
 - Calificaciones ponderadas y simulador con meta editable. PostgreSQL impide superar el 100 % de peso por curso. El estudio se registra en minutos.
 - Recordatorios programables y alertas de entregas próximas o vencidas dentro de AdamIA. Los avisos se actualizan mientras la aplicación está abierta. No se envían correos ni notificaciones externas.
+- Acceso QR entre dispositivos. El QR contiene un identificador público. La aprobación requiere una sesión URP y el código que aparece en el otro navegador. El canje es de un solo uso, requiere una prueba de 256 bits y caduca en tres minutos. La Edge Function `adam-qr` debe desplegarse en el proyecto.
 
 ## Entorno y comprobaciones
 

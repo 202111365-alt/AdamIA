@@ -86,4 +86,31 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await db.query('delete from public.adam_tasks where id = $1', [task]);
   assert.equal((await db.query('select * from public.adam_events where task_id = $1', [task])).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_reminders where task_id = $1', [task])).rows.length, 0);
+
+  const challenge = '53b3ea2c-cccb-455a-bc1a-a18faaafe84f';
+  const proof = 'b'.repeat(64);
+  const digits = '804216';
+  await as('anon');
+  await db.query('select public.adam_qr_start($1, $2, $3)', [challenge, proof, digits]);
+  assert.equal((await db.query('select public.adam_qr_status($1,$2) as result', [challenge, 'c'.repeat(64)])).rows[0].result, 'invalid');
+  await assert.rejects(db.query('select public.adam_qr_approve($1,$2)', [challenge, digits]));
+  await as('authenticated', identities.external);
+  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, false);
+  await as('authenticated', identities.first);
+  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, true);
+  await assert.rejects(db.query('select public.adam_qr_redeem($1,$2)', [challenge, proof]));
+  await as('service_role');
+  const redeem = async secret => (await db.query('select public.adam_qr_redeem($1,$2) as owner', [challenge, secret])).rows[0].owner;
+  assert.equal(await redeem('a'.repeat(64)), null);
+  assert.equal(await redeem(proof), identities.first);
+  assert.equal(await redeem(proof), null);
+  await as('anon');
+  await db.query('select public.adam_qr_start($1,$2,$3)', [challenge, proof, digits]);
+  await as('authenticated', identities.first);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    assert.equal((await db.query("select public.adam_qr_approve($1,'000000') as result", [challenge])).rows[0].result, false);
+  }
+  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, false);
+  await as('anon');
+  assert.equal((await db.query('select public.adam_qr_status($1,$2) as result', [challenge, proof])).rows[0].result, 'blocked');
 });

@@ -12,6 +12,7 @@ import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
+import { InstallApp } from './pwa';
 import { supabase } from './supabase';
 import { statusOf, useData } from './store';
 import type { AppData, Course, Priority, Resource, Status, Task } from './types';
@@ -359,5 +360,6 @@ export function Settings() {
       </div>
       <div className="actions"><button type="submit" className="button" disabled={pending}>Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
     </form>
+    <Card><SectionHead title="Instalar AdamIA"/><InstallApp/></Card>
   </div>;
 }

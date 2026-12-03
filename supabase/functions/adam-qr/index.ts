@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { allowOrigin, isUrp, json, validId } from '../_shared/http.ts';
+import { allowOrigin, isUrp, json, supabaseServerKey, validId } from '../_shared/http.ts';
 
 Deno.serve(async request => {
   const cors = allowOrigin(request);
@@ -12,7 +12,7 @@ Deno.serve(async request => {
       return json({ error: 'Solicitud inválida.' }, 400, cors);
     }
     const url = Deno.env.get('SUPABASE_URL');
-    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const serviceKey = supabaseServerKey();
     if (!url || !serviceKey) return json({ error: 'Servicio sin configurar.' }, 503, cors);
     const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: owner, error } = await admin.rpc('adam_qr_redeem', { challenge, device_proof: deviceProof });

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { academicRepository, loadAcademicData } from './academic/repository';
+import { academicRepository, loadAcademicData, type SavedMessage } from './academic/repository';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from './types';
 
 type Mutation = Promise<boolean>;
@@ -21,7 +21,7 @@ interface Store {
   saveReminder: (reminder: Pick<Reminder, 'taskId' | 'remindAt'>) => Mutation;
   dismissReminder: (id: string) => Mutation;
   updateProfile: (profile: Partial<Profile>) => Mutation;
-  saveMessage: (threadId: string | null, content: string) => Promise<string | null>;
+  saveMessage: (threadId: string | null, content: string) => Promise<SavedMessage | null>;
   refresh: () => Promise<void>;
 }
 

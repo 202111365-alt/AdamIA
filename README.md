@@ -1,12 +1,12 @@
 # ADAM IA
 
-Asistente académico responsive construido con React, TypeScript y Vite. Los datos iniciales están marcados como DEMO y los cambios se conservan en `localStorage`.
+Asistente académico para cuentas verificadas de `@urp.edu.pe`, construido con React, TypeScript, Vite y Supabase.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-La interfaz de IA no simula respuestas. Para producción debe conectarse a un endpoint de servidor que lea las variables documentadas en `.env.example`.
+Configura el proyecto con `.env.example` y sigue las [instrucciones de Supabase y despliegue](docs/PROGRESO.md). Ejecuta `npm test` para comprobar la lógica y las migraciones de PostgreSQL.
 
 La [documentación de la interfaz](docs/interfaz.md) describe la navegación, las preferencias de apariencia, el mapa de cursos y las comprobaciones de esta rama.

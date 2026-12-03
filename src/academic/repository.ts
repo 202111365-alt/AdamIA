@@ -14,6 +14,7 @@ type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_
 type ReminderRow = Row<{ id: string; task_id: string; remind_at: string; dismissed_at: string | null }>;
 type ThreadRow = Row<{ id: string; title: string; created_at: string }>;
 type MessageRow = Row<{ id: string; thread_id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
+export interface SavedMessage { threadId: string; messageId: string }
 
 function client() {
   if (!supabase) throw new Error('Supabase no está configurado.');
@@ -128,5 +129,5 @@ export const academicRepository = {
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
     }, { defaultToNull: false })),
   saveMessage: (threadId: string | null, content: string) =>
-    result<string>(client().rpc('adam_add_message', { requested_thread: threadId, message_text: content })),
+    result<SavedMessage>(client().rpc('adam_add_message', { requested_thread: threadId, message_text: content })),
 };

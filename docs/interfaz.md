@@ -1,6 +1,6 @@
 # Interfaz de AdamIA
 
-Rama de trabajo: `frontend/adamia-interacciones`. La interfaz se ejecuta con React 19, TypeScript y Vite.
+Diseño base publicado en `frontend/adamia-interacciones`. La interfaz se ejecuta con React 19, TypeScript y Vite. La [rama funcional](PROGRESO.md) conserva este diseño y cambia el origen de datos.
 
 ## Componentes
 
@@ -11,7 +11,7 @@ Rama de trabajo: `frontend/adamia-interacciones`. La interfaz se ejecuta con Rea
 | `DepthSurface` | Aplica perspectiva a la ilustración del inicio y una iluminación tenue a la superficie bajo el puntero. Actualiza variables CSS como máximo una vez por cuadro. La interacción se desactiva con pantallas táctiles y con movimiento reducido. |
 | `CourseMap` | El mapa 2D muestra el avance real de cada curso. Los cursos con mayor avance se sitúan más cerca del centro. La lista accesible permite seleccionar y abrir todos los cursos mediante teclado. |
 | `CourseScene` | React Three Fiber carga al elegir **Activar 3D**. La cámara gira en pasos discretos y la escena renderiza solo cuando cambia algo, a densidad de píxeles 1. Si falla WebGL, la interfaz vuelve a 2D. |
-| `AppearanceProvider` y `AccentSetting` | Guardan el acento y el estado de la barra por perfil en el navegador. El selector acepta cualquier color y calcula variantes legibles para las superficies claras y oscuras. |
+| `AppearanceProvider` y `AccentSetting` | Guardan el acento y el estado de la barra por perfil. El selector acepta cualquier color y calcula variantes legibles para las superficies claras y oscuras. |
 
 ## Origen y dependencias
 
@@ -22,7 +22,7 @@ Rama de trabajo: `frontend/adamia-interacciones`. La interfaz se ejecuta con Rea
 
 ## Datos y ejecución
 
-Esta revisión del repositorio usa datos de demostración y `localStorage`. No contiene un cliente de Supabase ni flujo de autenticación, por lo que esas integraciones no se pueden validar aquí. El almacenamiento académico y los flujos existentes de cursos, tareas, eventos y recursos conservan su implementación.
+La rama de diseño se publicó con datos de demostración en `localStorage`. En la rama funcional, los datos y las preferencias se guardan en Supabase tras autenticarse. Consulta [la configuración y el estado de integración](PROGRESO.md).
 
 ```sh
 npm ci

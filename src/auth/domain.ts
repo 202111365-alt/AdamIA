@@ -11,3 +11,13 @@ export function safeReturnPath(value: string | null, origin: string) {
   const url = new URL(value, origin);
   return url.origin === origin && url.pathname !== '/acceso' && !url.pathname.startsWith('/auth/callback') ? url.pathname + url.search : '/dashboard';
 }
+
+export function isPublicSupabaseKey(value: string) {
+  if (/^sb_publishable_[\w-]+$/.test(value)) return true;
+  try {
+    const payload = value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(payload)).role === 'anon';
+  } catch {
+    return false;
+  }
+}

@@ -61,9 +61,21 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), /ADAM_PESO_MAXIMO/);
   await db.query("update public.adam_grades set weight = 65 where id = $1", [grade]);
   await db.query("insert into public.adam_reminders(task_id,remind_at) values ($1, '2026-12-17T23:00:00Z')", [task]);
-  const thread = (await db.query("select public.adam_add_message(null, 'Pregunta de prueba') as id")).rows[0].id;
+  const saved = (await db.query("select public.adam_add_message(null, 'Pregunta de prueba') as entry")).rows[0].entry;
+  const thread = saved.threadId;
   assert.equal((await db.query('select role from public.adam_messages')).rows[0].role, 'user');
   await assert.rejects(db.query("insert into public.adam_messages(thread_id, role, content) values ($1,'assistant','Falso')", [thread]));
+  await assert.rejects(db.query('select public.adam_claim_ai($1,$2)', [identities.first, saved.messageId]));
+  await as('service_role');
+  const claim = async account => (await db.query('select public.adam_claim_ai($1,$2) as result', [account, saved.messageId])).rows[0].result;
+  assert.equal(await claim(identities.second), 'missing');
+  assert.equal(await claim(identities.first), 'claimed');
+  assert.equal(await claim(identities.first), 'duplicate');
+  const finish = async () => (await db.query("select public.adam_finish_ai($1,$2,'Respuesta de prueba') as result", [identities.first, saved.messageId])).rows[0].result;
+  assert.equal(await finish(), true);
+  assert.equal(await finish(), false);
+  await as('authenticated', identities.first);
+  assert.deepEqual((await db.query('select role from public.adam_messages order by created_at')).rows.map(row => row.role), ['user', 'assistant']);
 
   await as('authenticated', identities.second);
   assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);

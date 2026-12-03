@@ -11,6 +11,7 @@ import { OrbitArtwork } from './dashboard';
 import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { ReminderEditor } from './academic/reminders';
+import { supabase } from './supabase';
 import { statusOf, useData } from './store';
 import type { AppData, Course, Priority, Resource, Status, Task } from './types';
 
@@ -247,32 +248,82 @@ function ResourceModal({ resource, onClose, onSave }: { resource: Resource | nul
 }
 
 export function Assistant() {
-  const [params] = useSearchParams();
-  const { data } = useData();
+  const [params, setParams] = useSearchParams();
+  const { data, saveMessage, refresh, pending } = useData();
   const course = data.courses.find(item => item.id === params.get('curso'));
-  const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : '');
-  const [sent, setSent] = useState(false);
+  const thread = data.threads.find(item => item.id === params.get('chat'));
+  const history = data.messages.filter(item => item.threadId === thread?.id);
+  const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : course ? `Quiero revisar el curso «${course.name}». ` : '');
+  const [status, setStatus] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const provider = import.meta.env.VITE_ADAM_AI_ENABLED === 'true' && supabase;
   const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Prioriza mis tareas', 'Crea un plan de estudio'];
+
+  function chooseThread(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set('chat', id);
+    else next.delete('chat');
+    setParams(next, { replace: true });
+    setStatus('');
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const question = message.trim();
+    if (!question || pending || generating) return;
+    setStatus('');
+    const saved = await saveMessage(thread?.id || null, question);
+    if (!saved) return;
+    chooseThread(saved.threadId);
+    setMessage('');
+    if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
+    setGenerating(true);
+    setStatus('Preparando respuesta…');
+    try {
+      const request = await provider.functions.invoke('adam-chat', { body: { messageId: saved.messageId } });
+      if (request.error || !request.data?.saved) throw new Error('Respuesta no disponible');
+      await refresh();
+      setStatus('');
+    } catch {
+      setStatus('Tu pregunta quedó guardada. El proveedor no pudo responder en este momento.');
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   return <div className="flow">
     <Title title="Asistente ADAM IA" sub="Prepara preguntas, ejercicios y planes de estudio."/>
     <Card className="assistant">
-      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span><span className="pill neutral"><i/> Proveedor sin configurar</span></div>
-      <div className="assistant-content">
+      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span></div>
+      <div className="assistant-history-toolbar">
+        <label className="inline-select" htmlFor="chat-history">Conversaciones
+          <select id="chat-history" disabled={generating} value={thread?.id || ''} onChange={event => { setMessage(''); chooseThread(event.target.value); }}>
+            <option value="">Nueva conversación</option>
+            {data.threads.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
+        {thread && <button className="button secondary" disabled={generating} onClick={() => { setMessage(''); chooseThread(''); }}>Nueva conversación</button>}
+      </div>
+      {thread ? <div className="assistant-history" aria-label="Mensajes de la conversación">
+        {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
+          <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
+        </article>)}
+      </div> : <div className="assistant-content">
         <OrbitArtwork className="assistant-orbit"/>
         <div className="assistant-welcome">
           <span className="hero-symbol"><Sparkles size={23}/></span>
           <h2>¿Qué quieres estudiar?</h2>
           <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
-          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => { setMessage(prompt); setSent(false); }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
+          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => { setMessage(course ? `${prompt} del curso «${course.name}»` : prompt); setStatus(''); }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
         </div>
-      </div>
+      </div>}
       <div className="assistant-composer">
-        {sent && <p className="notice" role="status"><ShieldAlert size={19}/> Tu consulta quedó en el campo de texto. Para enviarla, ADAM IA necesita un proveedor de IA conectado.</p>}
-        <form onSubmit={event => { event.preventDefault(); if (message.trim()) setSent(true); }}>
+        {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
+        {!provider && !status && <p className="assistant-status">Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.</p>}
+        <form onSubmit={submit}>
           <label className="sr-only" htmlFor="assistant-question">Tu pregunta</label>
-          <textarea id="assistant-question" rows={2} value={message} placeholder="Escribe tu pregunta…" onChange={event => { setMessage(event.target.value); setSent(false); }}/>
-          <button type="submit" className="button send-button" aria-label="Enviar consulta" disabled={!message.trim()}><Send size={19}/></button>
+          <textarea id="assistant-question" rows={2} value={message} maxLength={12000} placeholder="Escribe tu pregunta…" onChange={event => setMessage(event.target.value)}/>
+          <button type="submit" className="button send-button" aria-label={provider ? 'Enviar consulta' : 'Guardar consulta'} disabled={!message.trim() || pending || generating}><Send size={19}/></button>
         </form>
       </div>
     </Card>

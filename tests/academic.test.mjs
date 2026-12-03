@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { finiteAverage, gradeSummary, projectedGrade } from '../src/academic/calculations.ts';
-import { isInstitutionalEmail, safeReturnPath } from '../src/auth/domain.ts';
+import { isInstitutionalEmail, isPublicSupabaseKey, safeReturnPath } from '../src/auth/domain.ts';
 
 test('acepta solo el dominio institucional exacto', () => {
   assert.equal(isInstitutionalEmail(' Alumna@URP.EDU.PE '), true);
@@ -16,6 +16,14 @@ test('preserva rutas internas y rechaza destinos externos o circulares', () => {
   for (const input of ['//otro.example', '/\\otro.example', 'https://otro.example', '/auth/callback', '/acceso']) {
     assert.equal(safeReturnPath(input, origin), '/dashboard');
   }
+});
+
+test('acepta claves publicables o anon y rechaza claves de servicio', () => {
+  const token = role => 'header.' + Buffer.from(JSON.stringify({ role })).toString('base64url') + '.signature';
+  assert.equal(isPublicSupabaseKey('sb_publishable_test'), true);
+  assert.equal(isPublicSupabaseKey(token('anon')), true);
+  assert.equal(isPublicSupabaseKey(token('service_role')), false);
+  assert.equal(isPublicSupabaseKey('sb_secret_test'), false);
 });
 
 test('distingue una calificación de cero de la ausencia de evaluaciones', () => {

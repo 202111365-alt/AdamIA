@@ -59,5 +59,5 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 
 ## Etapas de desarrollo
 
-1. Validar el asistente local con inferencia real, memoria por estudiante, contexto académico y adjuntos. La prueba de extremo a extremo usa cuentas temporales en Supabase y la clave del backend local. [Guía de desarrollo](ASISTENTE-IA.md#desarrollo-local-con-supabase-alojado)
+1. Validación local completada con dos sesiones sintéticas reales en Supabase, inferencia local, memoria por estudiante, contexto académico, PDF e imagen. Las respuestas se guardaron en el historial de prueba y las cuentas temporales se eliminaron. [Guía de desarrollo](ASISTENTE-IA.md#desarrollo-local-con-supabase-alojado)
 2. Desarrollar de forma progresiva modo examen, calculadora con fórmulas personalizables, planificador inteligente, biblioteca de documentos por curso, Pomodoro y análisis de riesgo. Cada función tendrá persistencia por estudiante y pruebas de su flujo en pantallas de escritorio y celular.

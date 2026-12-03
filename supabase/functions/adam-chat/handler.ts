@@ -48,7 +48,10 @@ export async function handleAdamChat(request: Request, local = false) {
   const db = createClient(url, anonKey, { ...options, global: { headers: { Authorization: `Bearer ${token}` } } });
 
   try {
-    const { data: { user }, error: unauthorized } = await admin.auth.getUser(token);
+    const { data: { user }, error: unauthorized } = await db.auth.getUser(token);
+    if (unauthorized && (unauthorized.name === 'AuthRetryableFetchError' || unauthorized.status === 0 || (unauthorized.status ?? 0) >= 500)) {
+      return json({ error: 'No se pudo verificar la sesión con Supabase. Revisa la conexión e inténtalo de nuevo.' }, 502, cors);
+    }
     if (unauthorized || !user?.email_confirmed_at || !isUrp(user.email) || (user.banned_until && Date.parse(user.banned_until) > Date.now())) {
       return json({ error: 'Sesión institucional requerida.' }, 403, cors);
     }

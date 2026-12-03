@@ -1,20 +1,287 @@
-import{useMemo,useState}from'react';import{useNavigate,useParams,Link}from'react-router-dom';import{BookOpen,CheckSquare,Clock,BarChart3,CalendarDays,Library,MessageCircle,Settings as SettingsIcon,Plus,Trash2,Pencil,ExternalLink,Star,Grid2X2,List,ChevronLeft,ChevronRight,Upload,Send,ShieldAlert,GraduationCap}from'lucide-react';import{BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,LineChart,Line,CartesianGrid}from'recharts';import{Card,Modal,Title}from'./components';import{statusOf,useData}from'./store';import type{EventItem,Priority,Resource,Status,Task}from'./types';
-const fmt=(d:string)=>new Date(d+'T12:00').toLocaleDateString('es-PE',{day:'2-digit',month:'short'});const today=()=>new Date().toISOString().slice(0,10);
-export function Dashboard(){const{data}=useData(),nav=useNavigate(),pending=data.tasks.filter(t=>statusOf(t)!=='Completada').length,avg=(data.courses.reduce((a,c)=>a+c.grade,0)/data.courses.length).toFixed(1),upcoming=[...data.tasks].filter(t=>statusOf(t)!=='Completada').sort((a,b)=>a.due.localeCompare(b.due)).slice(0,3);return <><Title icon={HomeIcon} title={`Buenos días, ${data.profile.name.split(' ')[0]}`} sub="Aquí tienes un resumen de tu progreso académico."/><Card className="hero"><div><span className="eyebrow">TU ASISTENTE ACADÉMICO</span><h2>Aprende mejor. Organízate sin estrés.</h2><p>ADAM IA reúne tus cursos, entregas y progreso en un solo lugar.</p><button onClick={()=>nav('/asistente')}>Pregúntame algo</button></div><GraduationCap className="hero-icon"/></Card><div className="stats"><Stat icon={BookOpen} label="Cursos activos" value={data.courses.length}/><Stat icon={CheckSquare} label="Tareas pendientes" value={pending}/><Stat icon={BarChart3} label="Promedio general" value={avg}/><Stat icon={Clock} label="Horas de estudio" value={`${data.studyHours} h`}/></div><div className="split"><Card><h2>Progreso semanal</h2><div className="chart"><ResponsiveContainer><BarChart data={data.weekly.map((v,i)=>({d:['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i],v}))}><XAxis dataKey="d"/><YAxis/><Tooltip/><Bar dataKey="v" fill="#8b5cf6" radius={[7,7,0,0]}/></BarChart></ResponsiveContainer></div></Card><Card><div className="section-head"><h2>Próximas entregas</h2><Link to="/tareas">Ver todas</Link></div>{upcoming.map(t=><div className="row" key={t.id}><div><b>{t.title}</b><small>{data.courses.find(c=>c.id===t.courseId)?.name}</small></div><span className="pill">{fmt(t.due)}</span></div>)}</Card></div><Card><div className="section-head"><h2>Cursos recientes</h2><Link to="/cursos">Ver cursos</Link></div><div className="course-mini">{data.courses.slice(0,3).map(c=><div key={c.id}><b>{c.name}</b><ProgressBar value={c.progress}/><small>{c.progress}% completado</small></div>)}</div></Card></>}
-function HomeIcon(){return <GraduationCap/>}function Stat({icon:I,label,value}:{icon:any;label:string;value:string|number}){return <Card className="stat"><I/><div><small>{label}</small><strong>{value}</strong></div></Card>}function ProgressBar({value}:{value:number}){return <div className="progress"><i style={{width:`${value}%`}}/></div>}
-export function Courses(){const{data}=useData(),[q,setQ]=useState(''),[filter,setFilter]=useState('Todos'),[grid,setGrid]=useState(true);const courses=data.courses.filter(c=>c.name.toLowerCase().includes(q.toLowerCase())&&(filter==='Todos'||filter==='Favoritos'&&c.favorite||filter==='En curso'&&c.progress<100||filter==='Completados'&&c.progress===100));return <><Title icon={BookOpen} title="Mis cursos" sub="Consulta tus cursos actuales, su progreso y próximas actividades."/><div className="toolbar"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar curso..."/><div className="tabs">{['Todos','En curso','Completados','Favoritos'].map(x=><button className={filter===x?'active':''} onClick={()=>setFilter(x)}>{x}</button>)}</div><button className="icon" onClick={()=>setGrid(!grid)}>{grid?<List/>:<Grid2X2/>}</button></div><div className={grid?'courses':'courses list'}>{courses.map(c=><Card className="course" key={c.id}><div className="course-icon" style={{background:c.color}}><BookOpen/></div><div className="section-head"><h2>{c.name}</h2>{c.favorite&&<Star fill="#fbbf24" color="#fbbf24"/>}</div><p>{c.teacher}</p><ProgressBar value={c.progress}/><b>{c.progress}%</b><div className="actions"><Link className="button" to={`/cursos/${c.id}`}>Continuar estudiando</Link><Link className="button ghost" to={`/cursos/${c.id}`}>Ver detalles</Link></div></Card>)}</div></>}
-export function CourseDetail(){const{id}=useParams(),{data}=useData(),c=data.courses.find(x=>x.id===id);if(!c)return <p>Curso no encontrado.</p>;const tasks=data.tasks.filter(t=>t.courseId===c.id),resources=data.resources.filter(r=>r.courseId===c.id);return <><Link to="/cursos">← Volver a cursos</Link><Card className="course-banner"><div><span className="eyebrow">CURSO · {data.profile.semester}</span><h1>{c.name}</h1><p>{c.description}</p><b>{c.teacher}</b></div><div className="score">{c.progress}%<small>avance</small></div></Card><div className="split"><Card><h2>Temas y unidades</h2>{c.units.map((u,i)=><div className="row"><span className="number">{i+1}</span><b>{u}</b></div>)}</Card><Card><h2>Resumen académico</h2><p>Calificación actual: <strong>{c.grade}/20</strong></p><ProgressBar value={c.progress}/><p>{tasks.filter(t=>t.status==='Completada').length} de {tasks.length} tareas completadas</p><Link className="button" to={`/asistente?curso=${c.id}`}>Preguntar a ADAM IA</Link></Card></div><div className="split"><Card><h2>Tareas asociadas</h2>{tasks.map(t=><div className="row"><b>{t.title}</b><span className="pill">{statusOf(t)}</span></div>)}</Card><Card><h2>Materiales</h2>{resources.length?resources.map(r=><div className="row"><b>{r.title}</b><span>{r.type}</span></div>):<p className="muted">Aún no hay materiales.</p>}</Card></div></>}
-export function Tasks(){const{data,saveTask,deleteTask}=useData(),[modal,setModal]=useState<Task|null|undefined>(),[q,setQ]=useState(''),[filter,setFilter]=useState('Todas');const tasks=data.tasks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())&&(filter==='Todas'||statusOf(t)===filter));const counts=['Pendiente','En progreso','Completada','Vencida'].map(s=>[s,data.tasks.filter(t=>statusOf(t)===s).length]);return <><Title icon={CheckSquare} title="Mis tareas" sub="Gestiona actividades, fechas, prioridades y avances."/><div className="stats">{counts.map(([s,n])=><Card className="stat"><CheckSquare/><div><strong>{n}</strong><small>{s}</small></div></Card>)}</div><div className="toolbar"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar tareas..."/><select value={filter} onChange={e=>setFilter(e.target.value)}>{['Todas','Pendiente','En progreso','Completada','Vencida'].map(x=><option>{x}</option>)}</select><button onClick={()=>setModal(null)}><Plus/> Nueva tarea</button></div><Card className="table-card"><div className="table"><div className="tr th"><span>Tarea</span><span>Curso</span><span>Entrega</span><span>Prioridad</span><span>Estado</span><span>Acciones</span></div>{tasks.map(t=><div className="tr"><b>{t.title}</b><span>{data.courses.find(c=>c.id===t.courseId)?.name}</span><span>{fmt(t.due)}</span><span className={`pill ${t.priority.toLowerCase()}`}>{t.priority}</span><button className="status" onClick={()=>saveTask({...t,status:t.status==='Completada'?'Pendiente':'Completada',progress:t.status==='Completada'?0:100})}>{statusOf(t)}</button><span className="actions"><button className="icon" onClick={()=>setModal(t)}><Pencil/></button><button className="icon danger" onClick={()=>confirm('¿Eliminar esta tarea?')&&deleteTask(t.id)}><Trash2/></button></span></div>)}</div></Card>{modal!==undefined&&<TaskModal task={modal} onClose={()=>setModal(undefined)}/>}</>}
-function TaskModal({task,onClose}:{task:Task|null;onClose:()=>void}){const{data,saveTask}=useData();const[t,setT]=useState<Task>(task||{id:crypto.randomUUID(),title:'',courseId:data.courses[0].id,due:today(),priority:'Media',status:'Pendiente',progress:0});const submit=(e:any)=>{e.preventDefault();if(!t.title.trim())return;saveTask(t);onClose()};return <Modal title={task?'Editar tarea':'Nueva tarea'} onClose={onClose}><form onSubmit={submit}><label>Título<input required value={t.title} onChange={e=>setT({...t,title:e.target.value})}/></label><label>Curso<select value={t.courseId} onChange={e=>setT({...t,courseId:e.target.value})}>{data.courses.map(c=><option value={c.id}>{c.name}</option>)}</select></label><div className="form-grid"><label>Entrega<input required type="date" value={t.due} onChange={e=>setT({...t,due:e.target.value})}/></label><label>Prioridad<select value={t.priority} onChange={e=>setT({...t,priority:e.target.value as Priority})}>{['Alta','Media','Baja'].map(x=><option>{x}</option>)}</select></label><label>Estado<select value={t.status} onChange={e=>setT({...t,status:e.target.value as Status})}>{['Pendiente','En progreso','Completada'].map(x=><option>{x}</option>)}</select></label><label>Avance: {t.progress}%<input type="range" min="0" max="100" value={t.progress} onChange={e=>setT({...t,progress:+e.target.value})}/></label></div><button type="submit">Guardar tarea</button></form></Modal>}
+import { useState, type FormEvent } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, Check,
+  CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
+  Link2, Pencil, Plus, Search, Send, Settings2, ShieldAlert, Sparkles, Star, Trash2, Video,
+} from 'lucide-react';
 
-export function Calendar(){const{data,deleteEvent}=useData(),[cursor,setCursor]=useState(()=>new Date()),[view,setView]=useState<'Mes'|'Semana'|'Día'>('Mes'),[modal,setModal]=useState<EventItem|null|undefined>();const year=cursor.getFullYear(),month=cursor.getMonth(),first=new Date(year,month,1),days=new Date(year,month+1,0).getDate(),blanks=(first.getDay()+6)%7;const cells=Array.from({length:blanks+days},(_,i)=>i<blanks?null:i-blanks+1);const shift=(n:number)=>{const d=new Date(cursor);view==='Mes'?d.setMonth(d.getMonth()+n):d.setDate(d.getDate()+n*(view==='Semana'?7:1));setCursor(d)};const selectedEvents=data.events.filter(e=>view==='Mes'?new Date(e.date+'T12:00').getMonth()===month:Math.abs(new Date(e.date).getTime()-cursor.getTime())<(view==='Semana'?604800000:86400000));return <><Title icon={CalendarDays} title="Calendario académico" sub="Organiza clases, exámenes, entregas y sesiones de estudio."/><Card><div className="calendar-head"><button className="icon" onClick={()=>shift(-1)}><ChevronLeft/></button><h2>{cursor.toLocaleDateString('es-PE',{month:'long',year:'numeric'})}</h2><button className="icon" onClick={()=>shift(1)}><ChevronRight/></button><button className="ghost" onClick={()=>setCursor(new Date())}>Hoy</button><div className="tabs">{['Mes','Semana','Día'].map(v=><button className={view===v?'active':''} onClick={()=>setView(v as any)}>{v}</button>)}</div><button onClick={()=>setModal(null)}><Plus/> Agregar evento</button></div>{view==='Mes'?<div className="calendar"><b>Lun</b><b>Mar</b><b>Mié</b><b>Jue</b><b>Vie</b><b>Sáb</b><b>Dom</b>{cells.map((d,i)=><div className="day" key={i}>{d&&<><strong>{d}</strong>{data.events.filter(e=>{const x=new Date(e.date+'T12:00');return x.getFullYear()===year&&x.getMonth()===month&&x.getDate()===d}).map(e=><button className={`event ${e.type.toLowerCase()}`} onClick={()=>setModal(e)}>{e.time} {e.title}</button>)}</>}</div>)}</div>:<div className="agenda">{selectedEvents.length?selectedEvents.sort((a,b)=>a.date.localeCompare(b.date)).map(e=><div className={`row event-line ${e.type.toLowerCase()}`}><div><b>{e.title}</b><small>{fmt(e.date)} · {e.time} · {e.type}</small></div><button className="icon danger" onClick={()=>confirm('¿Eliminar evento?')&&deleteEvent(e.id)}><Trash2/></button></div>):<p className="empty">No hay eventos para esta vista.</p>}</div>}</Card>{modal!==undefined&&<EventModal event={modal} onClose={()=>setModal(undefined)}/>}</>}
-function EventModal({event,onClose}:{event:EventItem|null;onClose:()=>void}){const{data,saveEvent,deleteEvent}=useData(),[e,setE]=useState<EventItem>(event||{id:crypto.randomUUID(),title:'',date:today(),time:'09:00',type:'Clase'});return <Modal title={event?'Editar evento':'Agregar evento'} onClose={onClose}><form onSubmit={x=>{x.preventDefault();saveEvent(e);onClose()}}><label>Título<input required value={e.title} onChange={x=>setE({...e,title:x.target.value})}/></label><div className="form-grid"><label>Fecha<input type="date" required value={e.date} onChange={x=>setE({...e,date:x.target.value})}/></label><label>Hora<input type="time" value={e.time} onChange={x=>setE({...e,time:x.target.value})}/></label><label>Tipo<select value={e.type} onChange={x=>setE({...e,type:x.target.value as EventItem['type']})}>{['Clase','Examen','Tarea','Estudio'].map(x=><option>{x}</option>)}</select></label><label>Curso<select value={e.courseId||''} onChange={x=>setE({...e,courseId:x.target.value||undefined})}><option value="">Sin curso</option>{data.courses.map(c=><option value={c.id}>{c.name}</option>)}</select></label></div><div className="actions"><button type="submit">Guardar</button>{event&&!event.taskId&&<button type="button" className="danger" onClick={()=>{deleteEvent(event.id);onClose()}}>Eliminar</button>}</div>{event?.taskId&&<p className="muted">Este evento está sincronizado con una tarea. Edita la tarea para cambiar su fecha.</p>}</form></Modal>}
+import { BrandMark, Card, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
+import { OrbitArtwork } from './dashboard';
+import { dateKey, formatDate } from './dates';
+import { AccentSetting } from './appearance';
+import { statusOf, useData } from './store';
+import type { AppData, Priority, Resource, Status, Task } from './types';
 
-export function Resources(){const{data,saveResource}=useData(),[q,setQ]=useState(''),[type,setType]=useState('Todos'),[page,setPage]=useState(1),[modal,setModal]=useState(false);const filtered=data.resources.filter(r=>r.title.toLowerCase().includes(q.toLowerCase())&&(type==='Todos'||r.type===type)),shown=filtered.slice((page-1)*6,page*6);return <><Title icon={Library} title="Recursos de estudio" sub="Materiales, guías, videos y enlaces organizados por curso."/><Card className="library-banner"><div><h2>Biblioteca Académica</h2><p>Encuentra y organiza el contenido que necesitas para cada curso.</p></div><button onClick={()=>setModal(true)}><Upload/> Subir recurso</button></Card><div className="toolbar"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar recursos..."/><div className="tabs">{['Todos','PDF','Video','Enlace','Nota'].map(x=><button className={type===x?'active':''} onClick={()=>{setType(x);setPage(1)}}>{x}</button>)}</div></div><div className="resources">{shown.map(r=><Card className="resource"><div className="section-head"><span className="resource-type">{r.type}</span>{r.favorite&&<Star fill="#fbbf24" color="#fbbf24"/>}</div><h3>{r.title}</h3><p>{data.courses.find(c=>c.id===r.courseId)?.name}</p><small>{r.size||'Recurso externo'}</small>{r.url?<a className="button" href={r.url} target="_blank" rel="noreferrer"><ExternalLink/> Abrir recurso</a>:<span className="muted">Sin archivo descargable asociado</span>}</Card>)}</div>{!shown.length&&<p className="empty">No se encontraron recursos.</p>}<div className="pagination"><button disabled={page===1} onClick={()=>setPage(page-1)}>Anterior</button><span>Página {page}</span><button disabled={page*6>=filtered.length} onClick={()=>setPage(page+1)}>Siguiente</button></div>{modal&&<ResourceModal onClose={()=>setModal(false)} onSave={saveResource}/>}</>}
-function ResourceModal({onClose,onSave}:{onClose:()=>void;onSave:(r:Resource)=>void}){const{data}=useData();const[r,setR]=useState<Resource>({id:crypto.randomUUID(),title:'',courseId:data.courses[0].id,type:'Enlace',favorite:false,url:''});return <Modal title="Agregar recurso" onClose={onClose}><form onSubmit={e=>{e.preventDefault();onSave(r);onClose()}}><label>Título<input required value={r.title} onChange={e=>setR({...r,title:e.target.value})}/></label><label>Curso<select value={r.courseId} onChange={e=>setR({...r,courseId:e.target.value})}>{data.courses.map(c=><option value={c.id}>{c.name}</option>)}</select></label><label>Tipo<select value={r.type} onChange={e=>setR({...r,type:e.target.value as Resource['type']})}>{['PDF','Video','Enlace','Nota'].map(x=><option>{x}</option>)}</select></label><label>URL (opcional)<input type="url" value={r.url} onChange={e=>setR({...r,url:e.target.value})} placeholder="https://..."/></label><label className="check"><input type="checkbox" checked={r.favorite} onChange={e=>setR({...r,favorite:e.target.checked})}/> Marcar como favorito</label><button>Guardar recurso</button></form></Modal>}
+const taskStates: Status[] = ['Pendiente', 'En progreso', 'Completada'];
+const priorities: Priority[] = ['Alta', 'Media', 'Baja'];
+const resourceTypes: Resource['type'][] = ['PDF', 'Video', 'Enlace', 'Nota'];
+const resourceIcons = { PDF: FileText, Video, Enlace: Link2, Nota: BookOpen };
 
-export function Progress(){const{data}=useData(),done=data.tasks.filter(t=>t.status==='Completada').length,avg=(data.courses.reduce((a,c)=>a+c.grade,0)/data.courses.length).toFixed(1);return <><Title icon={BarChart3} title="Mi progreso académico" sub="Analiza tu evolución y recibe recomendaciones prácticas."/><Card><div className="section-head"><div><h2>Rendimiento académico</h2><p>Evolución del promedio por período</p></div><span className="pill">{data.profile.semester}</span></div><div className="chart big"><ResponsiveContainer><LineChart data={data.gradeHistory}><CartesianGrid stroke="#334155" strokeDasharray="4"/><XAxis dataKey="label"/><YAxis domain={[0,20]}/><Tooltip/><Line type="monotone" dataKey="value" stroke="#a855f7" strokeWidth={4}/></LineChart></ResponsiveContainer></div></Card><div className="stats"><Stat icon={GraduationCap} label="Promedio actual" value={avg}/><Stat icon={CheckSquare} label="Tareas completadas" value={`${done}/${data.tasks.length}`}/><Stat icon={Clock} label="Horas de estudio" value={`${data.studyHours} h`}/></div><div className="split"><Card><h2>Progreso por curso</h2>{data.courses.map(c=><div className="course-progress"><b>{c.name}</b><ProgressBar value={c.progress}/><span>{c.progress}%</span></div>)}</Card><Card><h2>Recomendaciones de ADAM IA</h2><ul className="recommendations"><li>Refuerza el curso con menor avance.</li><li>Completa primero las tareas de prioridad alta.</li><li>Agenda sesiones de 30 minutos con descansos.</li></ul><Link className="button" to="/asistente">Crear plan de estudio</Link></Card></div></>}
+function SearchField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return <label className="filter-search"><Search size={17}/><input type="search" aria-label={label} placeholder={label} value={value} onChange={event => onChange(event.target.value)}/></label>;
+}
 
-export function Assistant(){const[message,setMessage]=useState(''),[sent,setSent]=useState(false);const quick=['Explica un tema o concepto','Resuelve un ejercicio paso a paso','Prioriza mis tareas','Crea un plan de estudio'];return <><Title icon={MessageCircle} title="Asistente ADAM IA" sub="Tutor, planificador, evaluador y recomendador académico."/><div className="assistant-layout"><Card className="assistant-info"><div className="bot"><GraduationCap/></div><h2>¿Cómo puedo ayudarte?</h2><p>Puedo usar el contexto académico de esta aplicación cuando conectes un proveedor de IA seguro.</p><div className="quick">{quick.map(x=><button onClick={()=>setMessage(x)}>{x}</button>)}</div></Card><Card className="chat"><div className="chat-head"><div className="bot small"><MessageCircle/></div><div><b>ADAM IA</b><small className="offline">Proveedor no configurado</small></div></div><div className="messages"><div className="bubble">Hola. El chat está listo, pero todavía no existe un proveedor de IA conectado.</div>{sent&&<div className="notice"><ShieldAlert/> No se envió tu consulta. Configura el endpoint del servidor y la variable <code>OPENAI_API_KEY</code>. Nunca expongas la clave en el navegador.</div>}</div><form className="composer" onSubmit={e=>{e.preventDefault();if(message.trim())setSent(true)}}><input value={message} onChange={e=>{setMessage(e.target.value);setSent(false)}} placeholder="Escribe tu consulta..."/><button aria-label="Enviar"><Send/></button></form></Card></div></>}
+function FilterButtons({ items, selected, onChange, label }: { items: string[]; selected: string; onChange: (value: string) => void; label: string }) {
+  return <div className="segments" role="group" aria-label={label}>{items.map(item => <button key={item} type="button" aria-pressed={item === selected} onClick={() => onChange(item)}>{item}</button>)}</div>;
+}
 
-export function Settings(){const{data,updateProfile,reset}=useData(),[p,setP]=useState(data.profile),[saved,setSaved]=useState(false);return <><Title icon={SettingsIcon} title="Configuración" sub="Personaliza tu perfil y las preferencias de la aplicación."/><div className="split"><Card><h2>Perfil del estudiante</h2><form onSubmit={e=>{e.preventDefault();updateProfile(p);setSaved(true)}}><label>Nombre<input value={p.name} onChange={e=>setP({...p,name:e.target.value})}/></label><label>Correo<input type="email" value={p.email} onChange={e=>setP({...p,email:e.target.value})}/></label><label>Período académico<input value={p.semester} onChange={e=>setP({...p,semester:e.target.value})}/></label><button>Guardar cambios</button>{saved&&<span className="success">Cambios guardados</span>}</form></Card><Card><h2>Preferencias</h2><label className="check"><input type="checkbox" checked={p.notifications} onChange={e=>setP({...p,notifications:e.target.checked})}/> Notificaciones académicas</label><label>Tema<select value={p.theme} onChange={e=>setP({...p,theme:e.target.value as 'dark'|'light'})}><option value="dark">Oscuro</option><option value="light">Claro</option></select></label><hr/><h3>Datos de demostración</h3><p className="muted">Restaura cursos, tareas, eventos y recursos iniciales.</p><button className="danger" onClick={()=>confirm('¿Restaurar todos los datos DEMO?')&&reset()}>Restaurar datos</button><p className="muted">Esta versión no implementa autenticación; no se muestra un cierre de sesión ficticio.</p></Card></div></>}
+function matches(text: string, query: string) {
+  const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  return normalize(text).includes(normalize(query.trim()));
+}
+
+export function Courses() {
+  const { data } = useData();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('Todos');
+  const [grid, setGrid] = useState(true);
+  const courses = data.courses.filter(course => matches(course.name, query) && (
+    filter === 'Todos' || (filter === 'Favoritos' && course.favorite) ||
+    (filter === 'En curso' && course.progress < 100) || (filter === 'Completados' && course.progress === 100)
+  ));
+  return <div className="flow">
+    <Title title="Mis cursos" sub="Revisa tus materias, materiales y avances." action={<span className="pill neutral">{data.profile.semester}</span>}/>
+    <div className="toolbar">
+      <SearchField label="Buscar cursos" value={query} onChange={setQuery}/>
+      <FilterButtons label="Filtrar cursos" items={['Todos', 'En curso', 'Completados', 'Favoritos']} selected={filter} onChange={setFilter}/>
+      <button className="icon-button secondary" aria-label={grid ? 'Cambiar a vista de lista' : 'Cambiar a vista de cuadrícula'} onClick={() => setGrid(!grid)}>{grid ? <List size={19}/> : <Grid2X2 size={18}/>}</button>
+    </div>
+    {courses.length ? <div className={grid ? 'collection course-grid' : 'collection course-grid list-view'}>{courses.map(course => <Link className="card course-tile" key={course.id} to={`/cursos/${course.id}`}>
+      <div className="tile-top"><span className="course-symbol" style={{ color: course.color }}><BookOpen size={22}/></span>{course.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
+      <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
+      <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name}/></div>
+      <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
+    </Link>)}</div> : <Card><Empty>No hay cursos que coincidan con tu búsqueda.</Empty></Card>}
+  </div>;
+}
+
+export function CourseDetail() {
+  const { id } = useParams();
+  const { data } = useData();
+  const course = data.courses.find(item => item.id === id);
+  if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
+  const tasks = data.tasks.filter(task => task.courseId === course.id);
+  const resources = data.resources.filter(resource => resource.courseId === course.id);
+
+  return <div className="flow">
+    <Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
+    <section className="course-banner">
+      <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{course.teacher} · {data.profile.semester}</small></div>
+      <div className="course-score"><strong>{course.progress}%</strong><span>del curso completado</span><ProgressBar value={course.progress}/></div>
+    </section>
+    <div className="split">
+      <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.map((unit, index) => <div className="row unit-row" key={unit}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>)}</Card>
+      <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p><Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></Card>
+    </div>
+    <div className="split">
+      <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
+        {tasks.length ? tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?q=${encodeURIComponent(task.title)}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>) : <Empty>Aún no hay tareas.</Empty>}
+      </Card>
+      <Card><SectionHead icon={Library} title="Materiales del curso"/>
+        {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?q=${encodeURIComponent(resource.title)}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
+      </Card>
+    </div>
+  </div>;
+}
+
+export function Tasks() {
+  const { data, saveTask, deleteTask } = useData();
+  const [modal, setModal] = useState<Task | null | undefined>();
+  const [remove, setRemove] = useState<Task | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState('Todas');
+  const query = params.get('q') || '';
+  const statuses = [...taskStates, 'Vencida'];
+  const tasks = data.tasks.filter(task => matches(task.title, query) && (filter === 'Todas' || statusOf(task) === filter));
+  const taskStatusClass = (task: Task) => ({ Pendiente: 'neutral', 'En progreso': 'medium', Completada: 'low', Vencida: 'high' }[statusOf(task)]);
+
+  return <div className="flow">
+    <Title title="Mis tareas" sub="Prioriza tus entregas y registra el avance de cada actividad."
+      action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Nueva tarea</button>}/>
+    <CountStrip>{statuses.map(status => <button className="count-item" key={status} aria-pressed={status === filter} onClick={() => setFilter(status === filter ? 'Todas' : status)}>
+      <strong>{data.tasks.filter(task => statusOf(task) === status).length}</strong><span>{status}</span>
+    </button>)}</CountStrip>
+    <div className="toolbar">
+      <SearchField label="Buscar tareas" value={query} onChange={value => setParams(value ? { q: value } : {}, { replace: true })}/>
+      <label className="inline-select"><span id="task-filter-label">Estado</span><select aria-labelledby="task-filter-label" value={filter} onChange={event => setFilter(event.target.value)}>
+        {['Todas', ...statuses].map(status => <option key={status}>{status}</option>)}
+      </select></label>
+    </div>
+    <Card className="task-card">
+      {tasks.length ? <table className="task-table">
+        <thead><tr><th scope="col">Tarea</th><th scope="col">Entrega</th><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+        <tbody>{tasks.map(task => <tr key={task.id}>
+          <td className="task-name"><strong>{task.title}</strong><small>{data.courses.find(course => course.id === task.courseId)?.name}</small></td>
+          <td className="task-date"><time dateTime={task.due}>{formatDate(task.due)}</time></td>
+          <td className="task-priority"><span className={`pill ${task.priority.toLowerCase()}`}>{task.priority}</span></td>
+          <td className="task-status"><button className={`pill status-control ${taskStatusClass(task)}`} aria-label={`${task.status === 'Completada' ? 'Reabrir' : 'Completar'}: ${task.title}`}
+            onClick={() => saveTask({ ...task, status: task.status === 'Completada' ? 'Pendiente' : 'Completada', progress: task.status === 'Completada' ? 0 : 100 })}>
+            {task.status === 'Completada' && <Check size={14}/>} {statusOf(task)}</button></td>
+          <td className="task-actions"><div className="actions"><button className="icon-button" aria-label={`Editar: ${task.title}`} onClick={() => setModal(task)}><Pencil size={16}/></button>
+            <button className="icon-button danger" aria-label={`Eliminar: ${task.title}`} onClick={() => setRemove(task)}><Trash2 size={16}/></button></div></td>
+        </tr>)}</tbody>
+      </table> : <Empty>No hay tareas que coincidan con estos filtros.</Empty>}
+    </Card>
+    {modal !== undefined && <TaskModal task={modal} onClose={() => setModal(undefined)}/>}
+    {remove && <Modal title="Eliminar tarea" onClose={() => setRemove(null)}><p>¿Eliminar «{remove.title}» y su evento del calendario?</p><div className="actions modal-actions">
+      <button className="button secondary" onClick={() => setRemove(null)}>Cancelar</button>
+      <button className="button danger-button" onClick={() => { deleteTask(remove.id); setRemove(null); }}>Eliminar tarea</button>
+    </div></Modal>}
+  </div>;
+}
+
+function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }) {
+  const { data, saveTask } = useData();
+  const [draft, setDraft] = useState<Task>(() => task || { id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', due: dateKey(), priority: 'Media', status: 'Pendiente', progress: 0 });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!draft.title.trim()) return;
+    saveTask({ ...draft, title: draft.title.trim() });
+    onClose();
+  };
+  return <Modal title={task ? 'Editar tarea' : 'Nueva tarea'} onClose={onClose}>
+    <form onSubmit={submit}>
+      <label>Título<input autoFocus required value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
+      <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
+        {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+      </select></label>
+      <div className="form-grid">
+        <label>Entrega<input required type="date" value={draft.due} onChange={event => setDraft({ ...draft, due: event.target.value })}/></label>
+        <label>Prioridad<select value={draft.priority} onChange={event => setDraft({ ...draft, priority: event.target.value as Priority })}>{priorities.map(priority => <option key={priority}>{priority}</option>)}</select></label>
+        <label>Estado<select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>{taskStates.map(state => <option key={state}>{state}</option>)}</select></label>
+        <label>Avance · {draft.progress}%<input type="range" min="0" max="100" value={draft.progress} onChange={event => setDraft({ ...draft, progress: Number(event.target.value) })}/></label>
+      </div>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button">Guardar tarea</button></div>
+    </form>
+  </Modal>;
+}
+
+export function Resources() {
+  const { data, saveResource } = useData();
+  const [params, setParams] = useSearchParams();
+  const [type, setType] = useState('Todos');
+  const [page, setPage] = useState(1);
+  const [modal, setModal] = useState(false);
+  const query = params.get('q') || '';
+  const filtered = data.resources.filter(resource => matches(resource.title, query) && (type === 'Todos' || resource.type === type));
+  const pages = Math.max(1, Math.ceil(filtered.length / 6));
+  const current = Math.min(page, pages);
+  const shown = filtered.slice((current - 1) * 6, current * 6);
+
+  return <div className="flow">
+    <Title title="Recursos de estudio" sub="Encuentra guías, enlaces y apuntes por curso."
+      action={<button className="button" onClick={() => setModal(true)}><Plus size={18}/> Agregar recurso</button>}/>
+    <div className="toolbar">
+      <SearchField label="Buscar recursos" value={query} onChange={value => { setParams(value ? { q: value } : {}, { replace: true }); setPage(1); }}/>
+      <FilterButtons label="Tipo de recurso" items={['Todos', ...resourceTypes]} selected={type} onChange={value => { setType(value); setPage(1); }}/>
+    </div>
+    {shown.length ? <div className="collection">{shown.map(resource => {
+      const Icon = resourceIcons[resource.type];
+      const url = resource.url && /^(https?):\/\//i.test(resource.url) ? resource.url : undefined;
+      return <Card key={resource.id} className="resource-tile">
+        <div className="tile-top"><span className="resource-symbol"><Icon size={21}/></span><span className="pill neutral">{resource.type}</span>{resource.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
+        <div className="tile-copy"><h2>{resource.title}</h2><p>{data.courses.find(course => course.id === resource.courseId)?.name}</p></div>
+        <div className="resource-footer">{url ? <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a> : <span>{resource.size ? `${resource.size} · ` : ''}Sin enlace disponible</span>}</div>
+      </Card>;
+    })}</div> : <Card><Empty>No se encontraron recursos.</Empty></Card>}
+    {pages > 1 && <div className="pagination"><button className="button secondary" disabled={current === 1} onClick={() => setPage(current - 1)}>Anterior</button><span>Página {current} de {pages}</span><button className="button secondary" disabled={current === pages} onClick={() => setPage(current + 1)}>Siguiente</button></div>}
+    {modal && <ResourceModal onClose={() => setModal(false)} onSave={saveResource}/>}
+  </div>;
+}
+
+function ResourceModal({ onClose, onSave }: { onClose: () => void; onSave: (resource: Resource) => void }) {
+  const { data } = useData();
+  const [draft, setDraft] = useState<Resource>(() => ({ id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', type: 'Enlace', favorite: false, url: '' }));
+  return <Modal title="Agregar recurso" onClose={onClose}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!draft.title.trim()) return;
+      onSave({ ...draft, title: draft.title.trim(), url: draft.url?.trim() || undefined });
+      onClose();
+    }}>
+      <label>Título<input autoFocus required value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
+      <div className="form-grid">
+        <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
+          {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+        </select></label>
+        <label>Tipo<select value={draft.type} onChange={event => setDraft({ ...draft, type: event.target.value as Resource['type'] })}>{resourceTypes.map(type => <option key={type}>{type}</option>)}</select></label>
+      </div>
+      <label>URL opcional<input type="url" pattern="https?://.+" placeholder="https://…" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>
+      <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Marcar como favorito</label>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button">Guardar recurso</button></div>
+    </form>
+  </Modal>;
+}
+
+export function Assistant() {
+  const [params] = useSearchParams();
+  const { data } = useData();
+  const course = data.courses.find(item => item.id === params.get('curso'));
+  const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : '');
+  const [sent, setSent] = useState(false);
+  const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Prioriza mis tareas', 'Crea un plan de estudio'];
+
+  return <div className="flow">
+    <Title title="Asistente ADAM IA" sub="Prepara preguntas, ejercicios y planes de estudio."/>
+    <Card className="assistant">
+      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span><span className="pill neutral"><i/> Proveedor sin configurar</span></div>
+      <div className="assistant-content">
+        <OrbitArtwork className="assistant-orbit"/>
+        <div className="assistant-welcome">
+          <span className="hero-symbol"><Sparkles size={23}/></span>
+          <h2>¿Qué quieres estudiar?</h2>
+          <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
+          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => { setMessage(prompt); setSent(false); }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
+        </div>
+      </div>
+      <div className="assistant-composer">
+        {sent && <p className="notice" role="status"><ShieldAlert size={19}/> Tu consulta quedó en el campo de texto. Para enviarla, ADAM IA necesita un proveedor de IA conectado.</p>}
+        <form onSubmit={event => { event.preventDefault(); if (message.trim()) setSent(true); }}>
+          <label className="sr-only" htmlFor="assistant-question">Tu pregunta</label>
+          <textarea id="assistant-question" rows={2} value={message} placeholder="Escribe tu pregunta…" onChange={event => { setMessage(event.target.value); setSent(false); }}/>
+          <button type="submit" className="button send-button" aria-label="Enviar consulta" disabled={!message.trim()}><Send size={19}/></button>
+        </form>
+      </div>
+    </Card>
+  </div>;
+}
+
+export function Settings() {
+  const { data, updateProfile, reset } = useData();
+  const [changes, setChanges] = useState<Partial<AppData['profile']>>({});
+  const [saved, setSaved] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const draft = { ...data.profile, ...changes };
+  const update = (profile: Partial<AppData['profile']>) => { setChanges(current => ({ ...current, ...profile })); setSaved(false); };
+  return <div className="flow">
+    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA."/>
+    <form className="settings-form" onSubmit={event => {
+      event.preventDefault();
+      if (!draft.name.trim()) return;
+      updateProfile({ ...draft, name: draft.name.trim() });
+      setChanges({});
+      setSaved(true);
+    }}>
+      <div className="split">
+        <Card><SectionHead icon={BookOpen} title="Perfil del estudiante"/>
+          <label>Nombre<input required value={draft.name} onChange={event => update({ name: event.target.value })}/></label>
+          <label>Correo<input type="email" value={draft.email} onChange={event => update({ email: event.target.value })}/></label>
+          <label>Período académico<input required value={draft.semester} onChange={event => update({ semester: event.target.value })}/></label>
+        </Card>
+        <Card><SectionHead icon={Settings2} title="Preferencias"/>
+          <label><span id="settings-theme-label">Tema</span><select aria-labelledby="settings-theme-label" value={draft.theme} onChange={event => update({ theme: event.target.value as 'dark' | 'light' })}><option value="dark">Oscuro</option><option value="light">Claro</option></select></label>
+          <AccentSetting/>
+          <label className="check"><input type="checkbox" checked={draft.notifications} onChange={event => update({ notifications: event.target.checked })}/> Mostrar avisos académicos</label>
+        </Card>
+      </div>
+      <div className="actions"><button type="submit" className="button">Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
+    </form>
+    <Card className="reset-card"><SectionHead icon={ShieldAlert} title="Datos de demostración" detail="Restaura el perfil, los cursos, las tareas, los eventos y los recursos iniciales."
+      action={<button className="button secondary danger" onClick={() => setConfirmReset(true)}>Restaurar datos</button>}/></Card>
+    {confirmReset && <Modal title="Restaurar datos de demostración" onClose={() => setConfirmReset(false)}>
+      <p>Esta acción borra los cambios guardados en este navegador.</p>
+      <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirmReset(false)}>Cancelar</button><button className="button danger-button" onClick={() => { reset(); setConfirmReset(false); setSaved(false); setChanges({}); }}>Restaurar datos</button></div>
+    </Modal>}
+  </div>;
+}

@@ -1,15 +1,14 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, GraduationCap, Mail } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import App from '../App';
 import { AppearanceProvider } from '../appearance';
 import { DataProvider } from '../store';
-import { supabase } from '../supabase';
+import { googleIsEnabled, supabase } from '../supabase';
 import { isInstitutionalEmail, normalizeEmail, safeReturnPath } from './domain';
 import { useAuth } from './session';
 import { QrApproval, QrDesktop, validQrId } from './qr';
-
-const returnKey = 'adam-ia:auth-return';
+import { clearGoogleReturnPath, getGoogleReturnPath, googleCallbackMessage, googleOAuthOptions, storeGoogleReturnPath } from './google';
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return <main className="auth-shell"><section className="card auth-card">
@@ -76,15 +75,18 @@ function Login() {
   async function google() {
     if (!configured || pending) return;
     setPending(true);
+    setError('');
     try {
-      sessionStorage.setItem(returnKey, next);
-      const { error } = await configured.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: new URL('/auth/callback', location.origin).href, queryParams: { hd: 'urp.edu.pe', prompt: 'select_account' } },
-      });
-      if (error) { setError('No se pudo abrir el acceso de Google. Inténtalo más tarde.'); setPending(false); }
+      if (!await googleIsEnabled()) {
+        setError('El acceso con Google aún no está habilitado. Puedes ingresar con tu código por correo.');
+        setPending(false);
+        return;
+      }
+      storeGoogleReturnPath(next);
+      const { error } = await configured.auth.signInWithOAuth({ provider: 'google', options: googleOAuthOptions(location.origin) });
+      if (error) throw error;
     } catch {
-      setError('No se pudo abrir el acceso de Google.');
+      setError('No se pudo conectar con Google. Inténtalo de nuevo o ingresa por correo.');
       setPending(false);
     }
   }
@@ -114,12 +116,14 @@ function Login() {
 
 function AuthCallback() {
   const { user, loading, blocked } = useAuth();
-  const [params] = useSearchParams();
+  const { search, hash } = useLocation();
+  const [next] = useState(getGoogleReturnPath);
+  useEffect(() => { if (user) clearGoogleReturnPath(); }, [user]);
   if (loading) return <AuthCard title="Verificando sesión"><p role="status">Finalizando el acceso…</p></AuthCard>;
-  if (user) return <Navigate replace to={safeReturnPath(sessionStorage.getItem(returnKey), location.origin)}/>;
+  if (user) return <Navigate replace to={next}/>;
   return <AuthCard title="Acceso sin completar">
-    <p>{blocked ? 'Selecciona tu cuenta institucional @urp.edu.pe.' : params.has('error') ? 'Google canceló o rechazó el acceso.' : 'La sesión no está disponible.'}</p>
-    <Link to="/acceso" className="button">Volver a ingresar</Link>
+    <p role="alert">{blocked ? 'Selecciona tu cuenta institucional verificada @urp.edu.pe.' : googleCallbackMessage(search, hash)}</p>
+    <Link to={`/acceso?next=${encodeURIComponent(next)}`} className="button">Volver a ingresar</Link>
   </AuthCard>;
 }
 

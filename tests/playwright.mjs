@@ -3,7 +3,7 @@ export default async function checkAdamIA(page) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
-  const base = 'http://127.0.0.1:5193';
+  const base = 'http://127.0.0.1:5194';
   const alerts = [], checks = [];
   const collections = new Map();
   const challenges = new Map();
@@ -16,8 +16,7 @@ export default async function checkAdamIA(page) {
     Buffer.from(JSON.stringify({ sub: userId, role: 'authenticated', exp })).toString('base64url'), 'test'].join('.');
   const session = { access_token: jwt, refresh_token: 'browser-test-refresh', token_type: 'bearer', expires_in: 3600, expires_at: exp, user };
   const uuid = () => crypto.randomUUID();
-  let authorizations = 0, otpRequests = 0, qrRedeems = 0;
-  let googleEnabled = false, googleReturn = 'cancel', qrAvailable = false, pkceExchanges = 0;
+  let otpRequests = 0, qrRedeems = 0, qrAvailable = false;
   const stamp = () => new Date().toISOString();
   const rows = name => { if (!collections.has(name)) collections.set(name, []); return collections.get(name); };
   const unwrap = request => request.postData() ? request.postDataJSON() : {};
@@ -34,7 +33,6 @@ export default async function checkAdamIA(page) {
     };
     const reply = (json, status = 200) => route.fulfill({ status, headers, body: json === undefined ? '' : JSON.stringify(json) });
     if (method === 'OPTIONS') return reply(undefined, 204);
-    if (path === '/auth/v1/settings') return reply({ external: { google: googleEnabled, email: true } });
     if (path === '/auth/v1/otp') { otpRequests++; return reply({}); }
     if (path === '/auth/v1/verify') {
       const body = unwrap(request);
@@ -42,20 +40,7 @@ export default async function checkAdamIA(page) {
       return reply({ code: 'otp_expired', message: 'Invalid code' }, 403);
     }
     if (path === '/auth/v1/user') return reply(user);
-    if (path === '/auth/v1/token' && url.searchParams.get('grant_type') === 'pkce') {
-      const input = unwrap(request);
-      if (input.auth_code !== 'fixture-google-pkce' || !input.code_verifier) throw new Error('Falta el verificador PKCE');
-      pkceExchanges++;
-      return reply({ ...session, user: { ...user, app_metadata: { provider: 'google', providers: ['email', 'google'] } } });
-    }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
-    if (path === '/auth/v1/authorize') {
-      authorizations++;
-      if (url.searchParams.get('provider') !== 'google' || url.searchParams.get('hd') !== 'urp.edu.pe' ||
-          !url.searchParams.get('redirect_to').endsWith('/auth/callback')) throw new Error('Parámetros Google incorrectos');
-      const outcome = googleReturn === 'cancel' ? 'error=access_denied' : 'code=fixture-google-pkce';
-      return route.fulfill({ status: 302, headers: { ...headers, location: base + '/auth/callback?' + outcome } });
-    }
     if (path === '/functions/v1/adam-qr') {
       if (method === 'GET') return reply({ available: qrAvailable });
       const { challenge, deviceProof } = unwrap(request);
@@ -151,13 +136,7 @@ export default async function checkAdamIA(page) {
     await button(tab, 'Enviar código').click();
     await tab.getByRole('alert').getByText('Usa tu correo institucional @urp.edu.pe.').waitFor();
     require(otpRequests === 0, 'El dominio externo llegó a Auth');
-    await button(tab, 'Continuar con Google').click();
-    await tab.getByRole('alert').getByText(/Google aún no está habilitado/).waitFor();
-    require(authorizations === 0, 'Se intentó redirigir a Google con el proveedor desactivado');
-    googleEnabled = true;
-    await button(tab, 'Continuar con Google').click();
-    await heading(tab, 'Acceso sin completar');
-    require(authorizations === 1, 'No se inició OAuth');
+    require(!(await button(tab, 'Continuar con Google').count()), 'El login todavía muestra Google');
     await login(tab, '/tareas');
     const welcome = tab.getByRole('dialog', { name: '¿Cómo quieres que te llamemos?' });
     await welcome.getByLabel('Nombre o apodo').fill('Antonio');
@@ -167,7 +146,7 @@ export default async function checkAdamIA(page) {
     await heading(tab, 'Hola, Antonio.');
     require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
-    checks.push('ruta privada, dominio, inicio Google simulado y sesión OTP');
+    checks.push('ruta privada, dominio institucional y acceso exclusivamente por OTP o QR');
     await tab.goto(base + '/configuracion');
     await tab.getByRole('heading', {name:'Mi perfil'}).waitFor();
     await tab.getByLabel('Nombre o apodo').fill('Anto Pérez');
@@ -177,18 +156,6 @@ export default async function checkAdamIA(page) {
     await heading(tab, 'Hola, Anto Pérez.');
     require(rows('adam_preferences')[0].name === 'Anto Pérez', 'El apodo editado no se guardó en preferencias');
     checks.push('apodo inicial, persistencia y edición desde Mi perfil');
-
-    await tab.goto(base + '/cuenta');
-    await button(tab, 'Cerrar sesión').click();
-    await heading(tab, 'Ingresa a tu espacio académico');
-    googleReturn = 'confirmed';
-    await tab.goto(base + '/acceso?next=%2Fconfiguracion');
-    await button(tab, 'Continuar con Google').click();
-    await heading(tab, 'Configuración');
-    require(pkceExchanges === 1, 'No se completó OAuth PKCE');
-    require(await tab.getByLabel('Nombre o apodo').inputValue() === 'Anto Pérez', 'Google perdió el apodo de la cuenta OTP');
-    require(rows('adam_preferences').length === 1 && rows('adam_preferences')[0].user_id === userId, 'Se duplicaron las preferencias de la cuenta');
-    checks.push('OAuth PKCE y retorno a la misma cuenta institucional ya creada con OTP');
 
     await tab.goto(base + '/cursos');
     await button(tab, 'Nuevo curso').click();
@@ -263,11 +230,45 @@ export default async function checkAdamIA(page) {
     await heading(tab, 'Hola, Anto Pérez.');
     require(qrRedeems === 1, 'El navegador canjeó más de una vez');
     require(await welcome.count() === 0, 'El acceso QR volvió a pedir el apodo guardado');
-    for (const width of [1440, 768, 390]) {
-      await tab.setViewportSize({ width, height: 940 });
-      require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde a ' + width);
+    checks.push('QR en origen HTTPS y confirmación entre dos sesiones aisladas, con un solo canje');
+
+    const routes = [
+      ['/dashboard','Hola, Anto Pérez.'], ['/cursos','Mis cursos'], ['/cursos/' + courseId,'Cálculo QA'],
+      ['/tareas','Mis tareas'], ['/notas','Calificaciones'], ['/calendario','Calendario académico'],
+      ['/recursos','Recursos de estudio'], ['/progreso','Mi progreso'], ['/asistente','Asistente ADAM IA'], ['/configuracion','Configuración'],
+    ];
+    for (const [width, height] of [[1440,900], [768,1024], [390,844], [320,700]]) {
+      await tab.setViewportSize({ width, height });
+      for (const [path, title] of routes) {
+        await tab.goto(base + path);
+        await heading(tab, title);
+        require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde en ' + path + ' a ' + width);
+      }
     }
-    checks.push('QR entre dos contextos, cierre de sesión y layout adaptable');
+    await tab.getByText('Cómo instalar en el celular', { exact: true }).click();
+    await tab.getByText('iPhone o iPad:', { exact: true }).waitFor();
+    await tab.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      Object.defineProperties(event, {
+        prompt: { value: async () => {} },
+        userChoice: { value: Promise.resolve({ outcome: 'accepted' }) },
+      });
+      window.dispatchEvent(event);
+    });
+    await button(tab, 'Instalar aplicación').click();
+    await tab.getByRole('status').getByText('AdamIA ya está instalada en este dispositivo.').waitFor();
+    await tab.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
+    const assets = await tab.evaluate(async () => {
+      const names = await caches.keys();
+      const keys = await Promise.all(names.filter(name => name.startsWith('adamia-offline-')).map(async name => (await (await caches.open(name)).keys()).map(req => new URL(req.url).pathname)));
+      return keys.flat();
+    });
+    require(assets.length === 1 && assets[0] === '/offline.html', 'La PWA almacenó una respuesta distinta del aviso público');
+    await context.setOffline(true);
+    await tab.goto(base + '/tareas');
+    await heading(tab, 'AdamIA está sin conexión');
+    await context.setOffline(false);
+    checks.push('10 rutas en cuatro tamaños, guía iOS, flujo de instalación y aviso sin conexión');
     return { checks, alerts };
   } catch (error) {
     return { checks, alerts, issue: error.message };

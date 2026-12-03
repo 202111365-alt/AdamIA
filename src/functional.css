@@ -51,3 +51,12 @@
 .conversation-message.assistant { background: var(--surface-raised); margin-right: min(6vw, 42px); }
 .conversation-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
 .assistant-status { font-size: 12px; color: var(--muted); padding: 0 0 8px; }
+.install-app { display: grid; justify-items: start; gap: 9px; }
+.install-app summary { min-height: 44px; padding-block: 10px; color: var(--accent-text); cursor: pointer; }
+.install-app ul { margin: 4px 0 0; padding-inline-start: 20px; color: var(--muted); }
+.install-app li + li { margin-top: 6px; }
+@media (max-width: 700px) {
+  :is(.auth-shell, .page, .modal) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) {
+    font-size: 16px;
+  }
+}

@@ -6,6 +6,8 @@
 - El desarrollo funcional continúa en `feature/adamia-funcional`, sobre el mismo diseño.
 - La base del acceso institucional y el almacenamiento académico está en `supabase/migrations/20261203000100_adam_academico.sql`. Auth protege las rutas y las políticas de PostgreSQL aíslan cuentas verificadas de `@urp.edu.pe`. Los cambios de tareas y sus eventos de calendario se aplican juntos.
 - No se cargan cursos, actividades, notas ni conversaciones de demostración. Las preferencias de apariencia se guardan por cuenta.
+- Calificaciones ponderadas y simulador con meta editable. PostgreSQL impide superar el 100 % de peso por curso. El estudio se registra en minutos.
+- Recordatorios programables y alertas de entregas próximas o vencidas dentro de AdamIA. Los avisos se actualizan mientras la aplicación está abierta. No se envían correos ni notificaciones externas.
 
 ## Entorno y comprobaciones
 

@@ -9,6 +9,7 @@ import {
 import { useData, useOptionalData, statusOf } from './store';
 import { formatDate } from './dates';
 import { useAppearance } from './appearance';
+import { useAcademicAlerts } from './academic/alerts';
 
 const enterEase = [0.2, 0.7, 0.3, 1] as const;
 
@@ -23,6 +24,7 @@ const navigation = [
   { label: 'Seguimiento', items: [
     ['/recursos', 'Recursos', Library],
     ['/progreso', 'Mi progreso', ChartNoAxesCombined],
+    ['/notas', 'Calificaciones', ClipboardCheck],
     ['/configuracion', 'Configuración', Settings],
   ] },
 ] as const;
@@ -46,6 +48,7 @@ function Workspace() {
   const [keyboardInRail, setKeyboardInRail] = useState(false);
   const { pinned, setPinned } = useAppearance();
   const { data, updateProfile, error, clearError } = useData();
+  const alerts = useAcademicAlerts(data);
   const location = useLocation();
   const initials = data.profile.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'A';
   const current = navigation.flatMap(group => [...group.items]).find(([path]) => location.pathname.startsWith(path));
@@ -128,7 +131,7 @@ function Workspace() {
         <div className="topbar-actions">
           <button className="search-trigger" onClick={() => setSearch(true)} aria-label="Buscar en ADAM IA"><Search size={17}/><span>Buscar en ADAM IA</span><kbd>Ctrl K</kbd></button>
           <button className="icon-button theme-button" aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
-          <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && data.tasks.some(task => statusOf(task) !== 'Completada') && <i/>}</button>
+          <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
           <Link className="avatar" to="/configuracion" aria-label={`Perfil de ${data.profile.name}`}>{initials}</Link>
         </div>
       </header>
@@ -142,7 +145,7 @@ function Workspace() {
     </div>
     {menu && <Modal title="Navegación" className="mobile-navigation" onClose={() => setMenu(false)}><nav aria-label="Principal móvil">{navGroups}</nav></Modal>}
     {search && <CommandMenu onClose={() => setSearch(false)}/>}
-    {notifications && <Notifications onClose={() => setNotifications(false)}/>}
+    {notifications && <Notifications alerts={alerts} onClose={() => setNotifications(false)}/>}
   </div>;
 }
 
@@ -256,14 +259,20 @@ function CommandMenu({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
-function Notifications({ onClose }: { onClose: () => void }) {
-  const { data } = useData();
-  const tasks = data.tasks.filter(task => statusOf(task) !== 'Completada').sort((a, b) => a.due.localeCompare(b.due)).slice(0, 5);
+function Notifications({ alerts, onClose }: { alerts: ReturnType<typeof useAcademicAlerts>; onClose: () => void }) {
+  const { data, dismissReminder, pending } = useData();
   return <Modal title="Avisos académicos" className="notice-dialog" onClose={onClose}>
-    {data.profile.notifications ? tasks.map(task => <Link key={task.id} className="row notification-row" to={`/tareas?q=${encodeURIComponent(task.title)}`} onClick={onClose}>
-      <span className="notice-row-icon" aria-hidden="true"><CalendarDays size={17}/></span><span><strong>{task.title}</strong><small>{formatDate(task.due)}</small></span><ArrowRight size={17}/>
-    </Link>) : <Empty>Los avisos están desactivados en tu perfil.</Empty>}
-    {data.profile.notifications && !tasks.length && <Empty>Estás al día con tus tareas.</Empty>}
+    {data.profile.notifications ? <>
+      {alerts.reminders.map(({ task, reminder }) => <div key={reminder.id} className="row notification-row">
+        <span className="notice-row-icon" aria-hidden="true"><Bell size={17}/></span>
+        <Link to={`/tareas?q=${encodeURIComponent(task.title)}`} onClick={onClose}><strong>{task.title}</strong><small>Recordatorio programado</small></Link>
+        <button className="icon-button" disabled={pending} onClick={() => void dismissReminder(reminder.id)} aria-label={`Descartar recordatorio: ${task.title}`}><X size={16}/></button>
+      </div>)}
+      {alerts.deliveries.map(task => <Link key={task.id} className="row notification-row" to={`/tareas?q=${encodeURIComponent(task.title)}`} onClick={onClose}>
+        <span className="notice-row-icon" aria-hidden="true"><CalendarDays size={17}/></span><span><strong>{task.title}</strong><small>{statusOf(task) === 'Vencida' ? 'Vencida' : 'Próxima entrega'} · {formatDate(task.due)}</small></span><ArrowRight size={17}/>
+      </Link>)}
+      {!alerts.deliveries.length && !alerts.reminders.length && <Empty>No tienes avisos pendientes.</Empty>}
+    </> : <Empty>Los avisos están desactivados en tu perfil.</Empty>}
     <Link className="button secondary" to="/configuracion" onClick={onClose}>Preferencias</Link>
   </Modal>;
 }

@@ -6,6 +6,7 @@ import { Dashboard } from './dashboard';
 import { Assistant, CourseDetail, Courses, Resources, Settings, Tasks } from './pages';
 
 const Progress = lazy(() => import('./progress'));
+const Grades = lazy(() => import('./academic/grades'));
 
 export default function App() {
   return <Routes>
@@ -18,6 +19,7 @@ export default function App() {
       <Route path="/calendario" element={<Calendar/>}/>
       <Route path="/recursos" element={<Resources/>}/>
       <Route path="/progreso" element={<Suspense fallback={<p role="status">Cargando progreso…</p>}><Progress/></Suspense>}/>
+      <Route path="/notas" element={<Suspense fallback={<p role="status">Cargando calificaciones…</p>}><Grades/></Suspense>}/>
       <Route path="/configuracion" element={<Settings/>}/>
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace/>}/>

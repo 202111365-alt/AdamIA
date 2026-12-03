@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, Check,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
   CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
   Link2, Pencil, Plus, Search, Send, Settings2, ShieldAlert, Sparkles, Star, Trash2, Video,
 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { BrandMark, Card, CountStrip, Empty, Modal, ProgressBar, SectionHead, Ti
 import { OrbitArtwork } from './dashboard';
 import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
+import { ReminderEditor } from './academic/reminders';
 import { statusOf, useData } from './store';
 import type { AppData, Course, Priority, Resource, Status, Task } from './types';
 
@@ -77,7 +78,8 @@ export function CourseDetail() {
     <div className="split">
       <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.map((unit, index) => <div className="row unit-row" key={unit}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>)}</Card>
       <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p>
-        <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></Card>
+        <div className="actions"><Link className="button secondary" to={`/notas?curso=${course.id}`}>Ver calificaciones</Link>
+          <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></div></Card>
     </div>
     <div className="split">
       <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
@@ -160,11 +162,13 @@ export function Tasks() {
 function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }) {
   const { data, saveTask, pending } = useData();
   const [draft, setDraft] = useState<Task>(() => task || { id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', due: dateKey(), priority: 'Media', status: 'Pendiente', progress: 0 });
+  const [reminder, setReminder] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft.title.trim()) return;
     if (await saveTask({ ...draft, title: draft.title.trim() })) onClose();
   };
+  if (reminder && task) return <ReminderEditor task={task} onClose={() => setReminder(false)}/>;
   return <Modal title={task ? 'Editar tarea' : 'Nueva tarea'} onClose={onClose}>
     <form onSubmit={submit}>
       <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
@@ -177,7 +181,8 @@ function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }
         <label>Estado<select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>{taskStates.map(state => <option key={state}>{state}</option>)}</select></label>
         <label>Avance · {draft.progress}%<input type="range" min="0" max="100" value={draft.progress} onChange={event => setDraft({ ...draft, progress: Number(event.target.value) })}/></label>
       </div>
-      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar tarea</button></div>
+      <div className="actions modal-actions">{task && <button type="button" className="button secondary" onClick={() => setReminder(true)}><Bell size={16}/> Recordatorio</button>}
+        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar tarea</button></div>
     </form>
   </Modal>;
 }

@@ -24,3 +24,6 @@
 .data-notice { margin-bottom: 12px; }
 .data-notice .icon-button { margin-left: auto; }
 .resource-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.grade-row > span:first-child { flex: 1; }
+.simulation-result { display: grid; gap: 7px; margin-top: 16px; }
+.notification-row .icon-button { margin-left: auto; }

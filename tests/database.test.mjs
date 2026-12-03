@@ -57,6 +57,10 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await db.query('delete from public.adam_events where task_id = $1 returning id', [task])).rows.length, 0);
   await db.query("insert into public.adam_preferences(accent,sidebar_pinned) values ('#175d97',true)");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
+  const grade = (await db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Parcial',16,60,'2026-12-01') returning id", [course])).rows[0].id;
+  await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), /ADAM_PESO_MAXIMO/);
+  await db.query("update public.adam_grades set weight = 65 where id = $1", [grade]);
+  await db.query("insert into public.adam_reminders(task_id,remind_at) values ($1, '2026-12-17T23:00:00Z')", [task]);
   const thread = (await db.query("select public.adam_add_message(null, 'Pregunta de prueba') as id")).rows[0].id;
   assert.equal((await db.query('select role from public.adam_messages')).rows[0].role, 'user');
   await assert.rejects(db.query("insert into public.adam_messages(thread_id, role, content) values ($1,'assistant','Falso')", [thread]));
@@ -66,6 +70,8 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_preferences')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_messages')).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_grades')).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_reminders')).rows.length, 0);
   await assert.rejects(db.query("insert into public.adam_tasks(course_id,title,due,priority,status) values ($1,'Cruce','2026-12-18','Alta','Pendiente')", [course]));
   await assert.rejects(db.query("select public.adam_add_message($1, 'Cruce')", [thread]));
 
@@ -79,4 +85,5 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await as('authenticated', identities.first);
   await db.query('delete from public.adam_tasks where id = $1', [task]);
   assert.equal((await db.query('select * from public.adam_events where task_id = $1', [task])).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_reminders where task_id = $1', [task])).rows.length, 0);
 });

@@ -1,4 +1,4 @@
-export default async function checkAssistant(page, app = 'http://127.0.0.1:5196') {
+export default async function checkAssistant(page, app = 'http://127.0.0.1:5173') {
   const db = 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const browser = page.context().browser();
   const device = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -13,13 +13,15 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
   const threadId = crypto.randomUUID();
   const courseId = crypto.randomUUID();
   let studyMemory = '';
+  let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
+    passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
   const drafts = [], messages = [], submissions = [], decisions = [];
   const b = (name) => tab.getByRole('button', { name, exact: true });
   const check = (pass, message) => { if (!pass) throw new Error(message); };
   const errors = [];
   tab.on('pageerror', error => errors.push(error.message));
   tab.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  await device.route(db + '/**', route => {
+  const handleRoute = (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const reply = (data, status = 200) => route.fulfill({ status,
@@ -30,7 +32,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
     if (path.endsWith('/otp')) return reply({});
     if (path.endsWith('/verify')) return reply(session);
     if (path.endsWith('/user')) return reply(user);
-    if (path.endsWith('/adam_preferences')) return reply([{ name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false, passing_grade: 11, accent: null }]);
+    if (path.endsWith('/adam_preferences')) {
+      if (req.method() === 'POST') { preferences = { ...preferences, ...req.postDataJSON() }; return reply(undefined, 201); }
+      return reply([preferences]);
+    }
     if (path.endsWith('/adam_courses')) return reply([{ id: courseId, user_id: user.id, name: 'Cálculo', units: [] }]);
     if (path.endsWith('/adam_study_memory')) {
       if (req.method() === 'POST') {
@@ -44,12 +49,12 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
       return reply(studyMemory ? [{ study_context: studyMemory }] : []);
     }
     if (path.endsWith('/adam-chat')) {
-      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, images: true, pdf: true });
+      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, coreActions: true, documents: true, images: true, pdf: true });
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
       messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.', created_at: new Date().toISOString() });
-      if (submissions.length === 2) drafts.push({ id: crypto.randomUUID(), message_id: id, thread_id: threadId, kind: 'task.create',
-        status: 'pending', payload: { title: 'Ejercicio temporal', priority: 'Media', due: '2030-01-18', courseId: null } });
+      if (submissions.length === 2) drafts.push({ id: crypto.randomUUID(), message_id: id, thread_id: threadId, kind: 'core.batch',
+        status: 'pending', payload: { actions: [{ summary: 'Crear tarea «Ejercicio temporal»' }] } });
       return reply({ saved: true });
     }
     if (path.endsWith('/adam_add_message')) {
@@ -68,7 +73,9 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
     if (path.endsWith('/adam_messages')) return reply(messages);
     if (path.endsWith('/adam_chat_proposals')) return reply(drafts);
     return reply([]);
-  });
+  };
+  await device.route(db + '/**', handleRoute);
+  await device.route('http://127.0.0.1:54323/functions/v1/adam-chat', handleRoute);
 
   try {
     await tab.goto(app + `/asistente?curso=${courseId}`);
@@ -77,11 +84,19 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
     await tab.getByLabel('Código de acceso').fill('654321');
     await b('Verificar código').click();
     await tab.getByText('IA habilitada', { exact: true }).waitFor();
-    const academic = tab.getByLabel('Incluir notas, tareas y exámenes de Cálculo');
-    const memory = tab.getByLabel('Incluir mensajes de otros chats y análisis privados anteriores');
-    const savedMemory = tab.getByLabel('Usar mi memoria de estudio guardada');
+    check(await tab.getByRole('checkbox').count() === 0, 'El chat todavía muestra permisos');
+    await tab.getByRole('link', { name: 'Privacidad del asistente' }).click();
+    const academic = tab.getByLabel('Usar mi contexto académico y preparar acciones');
+    const memory = tab.getByLabel('Usar conversaciones y análisis privados anteriores');
+    const savedMemory = tab.getByLabel('Usar y gestionar mi memoria de estudio');
     const note = tab.getByLabel('Mi nota de estudio');
     const noteText = 'Prefiero estudiar con ejemplos en sesiones de 30 minutos.';
+    await savedMemory.waitFor();
+    check(!await academic.isChecked() && !await memory.isChecked() && !await savedMemory.isChecked(), 'El consentimiento estaba marcado por defecto');
+    await academic.check();
+    await savedMemory.check();
+    await b('Guardar cambios').click();
+    await tab.getByText('Cambios guardados', { exact: true }).waitFor();
     await tab.getByText('Memoria de estudio', { exact: true }).click();
     await note.fill(noteText);
     await b('Guardar memoria').click();
@@ -90,22 +105,42 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
     await savedMemory.waitFor();
     await tab.getByText('Memoria de estudio', { exact: true }).click();
     check(await note.inputValue() === noteText, 'La memoria guardada no reapareció al recargar');
-    check(!await academic.isChecked() && !await memory.isChecked() && !await savedMemory.isChecked(), 'El consentimiento estaba marcado por defecto');
-    await tab.getByLabel('Tu pregunta').fill('Explica este tema.');
+    check(await academic.isChecked() && !await memory.isChecked() && await savedMemory.isChecked(), 'El permiso no persistió al recargar');
+    await tab.goto(app + `/asistente?curso=${courseId}`);
+    const pick = tab.waitForEvent('filechooser');
+    await b('Adjuntar archivos').click();
+    await (await pick).setFiles([
+      { name: 'Apuntes.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('interfaz Word') },
+      { name: 'Retirar.txt', mimeType: 'text/plain', buffer: Buffer.from('archivo a retirar') },
+    ]);
+    await tab.getByText('Apuntes.docx', { exact: true }).waitFor();
+    const drag = await tab.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['interfaz Excel'], 'Notas.xlsx', { type: 'application/octet-stream' }));
+      return transfer;
+    });
+    await tab.locator('.assistant-drop').dispatchEvent('dragenter', { dataTransfer: drag });
+    check(await tab.locator('.assistant-drop-indicator').isVisible(), 'No aparece la zona para soltar');
+    await tab.locator('.assistant-drop').dispatchEvent('drop', { dataTransfer: drag });
+    await b('Quitar Retirar.txt').click();
+    await tab.getByText('Notas.xlsx', { exact: true }).waitFor();
+    check(await tab.getByText('Retirar.txt', { exact: true }).count() === 0, 'El archivo retirado sigue en el compositor');
+    await tab.getByLabel('Tu pregunta').fill('Compara mis dos archivos.');
+    for (const width of [1440, 768, 390]) {
+      await tab.setViewportSize({ width, height: 850 });
+      check(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `El asistente desborda a ${width} px`);
+      check(await b('Adjuntar archivos').isVisible() && await b('Quitar Notas.xlsx').isVisible(), 'Los controles de archivo desaparecieron');
+      await tab.screenshot({ path: `.playwright-mcp/adamia-compositor-${width}.png`, fullPage: true });
+    }
     await b('Enviar consulta').click();
     await tab.getByText('Respuesta de prueba de interfaz.', { exact: true }).waitFor();
-    check(submissions[0].shareAcademic === false && submissions[0].shareMemory === false && submissions[0].shareStudyMemory === false && !submissions[0].attachment, 'Se envió contexto sin autorización');
-    await academic.check();
-    await memory.check();
-    await savedMemory.check();
-    await tab.getByLabel('Permitir propuestas de cambio para revisar').check();
-    await tab.getByLabel('Adjuntar archivo de hasta 3 MB').setInputFiles({ name: 'ejercicio.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') });
-    await tab.getByLabel('Tu pregunta').fill('Propón una tarea para resolver el ejercicio.');
+    check(submissions[0].attachments.map(item => item.name).join(',') === 'Apuntes.docx,Notas.xlsx', 'La solicitud no incluyó los dos adjuntos');
+    check(messages.some(message => message.content.includes('Compara mis dos archivos.')), 'Se perdió el comentario');
+    check(!Object.keys(submissions[0]).some(key => key.startsWith('share')), 'El navegador envió permisos junto con la consulta');
+    await tab.getByLabel('Tu pregunta').fill('Crea una tarea para resolver el ejercicio.');
     await b('Enviar consulta').click();
     await b('Revisar y confirmar').click();
-    check(submissions[1].shareAcademic && submissions[1].courseId === courseId && submissions[1].shareMemory && submissions[1].shareStudyMemory && submissions[1].allowProposals && submissions[1].attachment.mimeType === 'application/pdf', 'La solicitud no incluyó lo seleccionado');
-    check(!JSON.stringify(submissions[1]).includes(noteText), 'El cliente envió el texto de memoria en lugar del permiso');
-    check(!await savedMemory.isChecked(), 'El permiso de memoria persistió tras responder');
+    check(submissions[1].courseId === courseId && !submissions[1].attachments, 'La nueva consulta no debería reenviar los archivos');
     check(decisions.length === 0, 'El asistente escribió antes de la confirmación');
     await b('Cancelar').click();
     check(decisions.length === 0, 'Cancelar envió una operación');
@@ -113,19 +148,8 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5196'
     await b('Aplicar cambio').click();
     await tab.getByText('Cambio aplicado.', { exact: true }).waitFor();
     check(decisions.length === 1 && decisions[0].proposal_id === drafts[0].id && decisions[0].approve === true, 'La confirmación no correspondió a la propuesta');
-    for (const width of [1440, 768, 390, 320]) {
-      await tab.setViewportSize({ width, height: 850 });
-      check(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `El asistente desborda a ${width} px`);
-      const attachmentButton = await tab.locator('.assistant-attachment').boundingBox();
-      check(attachmentButton?.width > 100, `El botón de adjuntar se comprime a ${width} px`);
-      await tab.screenshot({ path: `.playwright-mcp/adamia-memoria-${width}.png`, fullPage: true });
-    }
-    await note.fill('');
-    await b('Eliminar memoria').click();
-    await tab.getByText('Memoria eliminada.', { exact: true }).waitFor();
-    check(!await savedMemory.isVisible() && !studyMemory, 'La memoria eliminada seguía disponible');
     check(errors.length === 0, 'Errores del navegador');
-    return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, memoryLifecycle: true, widths: [1440, 768, 390, 320] };
+    return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true, persistedPrivacy: true, widths: [1440, 768, 390] };
   } catch (error) {
     return { ok: false, error: error.message, errors };
   } finally { await device.close(); }

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createClient } from '@supabase/supabase-js';
-import { boundedJson, modelResult, validateAttachment } from '../supabase/functions/adam-chat/input.ts';
+import { boundedJson, modelResult, validateAttachment, validateAttachments } from '../supabase/functions/adam-chat/input.ts';
+import { officeText } from '../supabase/functions/adam-chat/office.ts';
+import { officeFiles } from './office-fixture.mjs';
+import { strToU8, zipSync } from 'fflate';
 import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
-import { groundCorePlan, parseCorePlan } from '../supabase/functions/adam-chat/core.ts';
+import { groundCorePlan, parseCorePlan, wantsCore } from '../supabase/functions/adam-chat/core.ts';
 
 test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', async () => {
   const pdf = { mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4\n').toString('base64') };
@@ -113,6 +116,9 @@ test('la configuración local dirige únicamente adam-chat al servidor de esta c
 });
 
 test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo', () => {
+  assert.equal(wantsCore('¿Puedes crear un curso de álgebra?'), true);
+  assert.equal(wantsCore('¿Puedes crear un plan de estudio con mis tareas?'), false);
+  assert.equal(wantsCore('Explícame cómo organizar mis tareas.'), false);
   const suggested = parseCorePlan(JSON.stringify({ actions: [
     { entity: 'course', operation: 'create', target: 'Cálculo', fields: { teacher: 'Supuesto', units: 5, favorite: true } },
     { entity: 'task', operation: 'create', target: 'Guía', fields: { due: '2030-12-20', priority: 'Alta' } },
@@ -129,4 +135,27 @@ test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo
   assert.deepEqual(groundCorePlan([{ entity: 'course', operation: 'average', target: 'Cálculo' }], 'Calcula mi promedio actual del curso Cálculo.'),
     [{ entity: 'grade', operation: 'average', course: 'Cálculo' }]);
   assert.deepEqual(parseCorePlan('{"actions":[{"entity":"sql","operation":"delete"}]}').actions, []);
+});
+test('extrae texto de Word, celdas de Excel y bloquea archivos Office inválidos', () => {
+  const [word, excel] = validateAttachments(officeFiles(), undefined, { documents: true, pdf: true, images: false });
+  assert.match(officeText(Buffer.from(word.data, 'base64'), word.format, 2000).text, /Faro Esmeralda & Equipo Norte/);
+  const sheet = officeText(Buffer.from(excel.data, 'base64'), excel.format, 2000).text;
+  assert.match(sheet, /Hoja «Abastos»/);
+  assert.match(sheet, /A1: Presupuesto \| B1: 4821 \| C1: \[sin valor guardado\]/);
+  assert.throws(() => officeText(Buffer.from('No es un ZIP'), 'docx', 100), /No se pudo leer/);
+  const xml = '<!DOCTYPE document [<!ENTITY private SYSTEM "file:///secret">]><document><p><t>&private;</t></p></document>';
+  assert.throws(() => officeText(zipSync({ 'word/document.xml': strToU8(xml) }), 'docx', 100), /No se pudo leer/);
+  assert.throws(() => validateAttachments([word], undefined, { documents: false, pdf: true, images: false }), /no está habilitado/);
+  assert.throws(() => validateAttachments([word, word, word, word, word], undefined, { documents: true, pdf: true, images: false }), /hasta 4/);
+});
+
+test('extrae el texto de PowerPoint en el orden definido por la presentación', () => {
+  const slide = text => strToU8(`<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:sld>`);
+  const content = zipSync({
+    'ppt/presentation.xml': strToU8('<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="257" r:id="segundo"/><p:sldId id="256" r:id="primero"/></p:sldIdLst></p:presentation>'),
+    'ppt/_rels/presentation.xml.rels': strToU8('<Relationships><Relationship Id="primero" Target="slides/slide1.xml"/><Relationship Id="segundo" Target="slides/slide2.xml"/></Relationships>'),
+    'ppt/slides/slide1.xml': slide('Conclusión'),
+    'ppt/slides/slide2.xml': slide('Introducción'),
+  });
+  assert.equal(officeText(content, 'pptx', 2000).text, 'Diapositiva 1\nIntroducción\n\nDiapositiva 2\nConclusión');
 });

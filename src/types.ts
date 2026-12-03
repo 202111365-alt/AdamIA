@@ -17,6 +17,9 @@ export interface Profile {
   accent: string | null;
   sidebarPinned: boolean;
   passingGrade: number;
+  chatAcademic: boolean;
+  chatHistory: boolean;
+  chatStudyMemory: boolean;
 }
 export interface AppData {
   profile: Profile;

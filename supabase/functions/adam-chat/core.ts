@@ -52,6 +52,19 @@ const word = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 const normalized = (value: unknown) => word(value).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const isRecord = (value: unknown): value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+export function wantsCore(source: string) {
+  const text = normalized(source);
+  if (/\b(?:crea(?:r)?|prepara(?:r)?|elabora(?:r)?|disena(?:r)?) (?:un |mi )?plan de estudio\b/.test(text) &&
+    !/\by (?:registra|programa|agrega|crea)\b/.test(text)) return false;
+  if (/^[¿¡]?(?:explica(?:me)?|dime|muestra(?:me)?|ensena(?:me)?) (?:como|por que|que significa)\b/.test(text)) return false;
+  if (/^(?:por favor,? )?recuerda que\b/.test(text)) return true;
+  const record = /\b(cursos?|tareas?|eventos?|recordatorios?|recuerdos?|recursos?|sesiones?|memoria|notas?|calificaciones?|promedios?|calendario|avance|prioridad)\b/.test(text);
+  const request = /\b(?:(?:crea|agrega|anota|programa|registra|guarda|recuerda|actualiza|cambia|edita|modifica|renombra|elimina|borra|quita|completa|termina|marca|cancela|reprograma|muestra|lista|consulta|calcula|simula|busca)(?:r|me|le)?|anade|anadir|pon|poner|dame|dime|mostrar)\b/.test(text);
+  const reference = /\b(completal[ao]|eliminal[ao]|borral[ao]|cambial[ao]|cancelal[ao])\b/.test(text);
+  const personalQuery = /\b(?:mis|mi) (?:cursos?|tareas?|eventos?|recordatorios?|recuerdos?|notas?|calificaciones?|promedios?|recursos?|sesiones?)\b/.test(text);
+  return reference || (record && (request || personalQuery));
+}
+
 export function parseCorePlan(output: string): { actions: Intent[]; question: string } {
   try {
     const parsed: unknown = JSON.parse(output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));

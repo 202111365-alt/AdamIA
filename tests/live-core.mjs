@@ -34,7 +34,7 @@ async function chat(account, message, thread = null) {
   const { messageId, threadId } = read(await account.db.rpc('adam_add_message', { requested_thread: thread, message_text: message }), 'Guardar consulta');
   const response = await fetch(localChatEndpoint, { method: 'POST', headers: {
     Origin: origin, Authorization: `Bearer ${account.token}`, 'Content-Type': 'application/json',
-  }, body: JSON.stringify({ messageId, coreActions: true }), signal: AbortSignal.timeout(90_000) });
+  }, body: JSON.stringify({ messageId }), signal: AbortSignal.timeout(90_000) });
   const payload = await response.json();
   assert.equal(response.status, 200, payload.error || 'Falló el backend local.');
   const answer = read(await account.db.from('adam_messages').select('id,content').eq('thread_id', threadId).eq('role', 'assistant')
@@ -135,6 +135,8 @@ async function checkTools(second) {
 try {
   const first = await student();
   const second = await student();
+  read(await first.db.from('adam_preferences').upsert({ user_id: first.id, chat_academic: true, chat_study_memory: true },
+    { defaultToNull: false }), 'Permisos persistentes de Core');
   await Promise.allSettled([checkTools(second), checkModel(first, second)]).then(results => {
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   });

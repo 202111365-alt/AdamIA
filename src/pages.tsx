@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
   CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
-  Link2, Paperclip, Pencil, Plus, Search, Send, Settings2, ShieldAlert, Sparkles, Star, Trash2, Video, X,
+  Link2, Pencil, Plus, Search, Settings2, Shield, ShieldAlert, Sparkles, Star, Trash2, Video,
 } from 'lucide-react';
 
 import { BrandMark, Card, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
@@ -14,6 +14,8 @@ import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
+import { attachmentProblem } from './academic/attachments';
+import { ChatComposer } from './academic/chat-composer';
 import { localAssistant } from './supabase';
 import { StudyMemoryEditor } from './academic/study-memory';
 import { useAuth } from './auth/session';
@@ -288,7 +290,6 @@ function ConfirmRemoval({ title, children, onClose, onRemove, pending }: { title
 export function Assistant() {
   const [params, setParams] = useSearchParams();
   const { data, saveMessage, deleteThread, refresh, pending } = useData();
-  const { user } = useAuth();
   const course = data.courses.find(item => item.id === params.get('curso'));
   const thread = data.threads.find(item => item.id === params.get('chat'));
   const history = data.messages.filter(item => item.threadId === thread?.id);
@@ -297,27 +298,45 @@ export function Assistant() {
   const [generating, setGenerating] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
-  const [shareAcademic, setShareAcademic] = useState(false);
-  const [shareMemory, setShareMemory] = useState(false);
-  const [shareStudyMemory, setShareStudyMemory] = useState(false);
-  const [hasStudyMemory, setHasStudyMemory] = useState(false);
-  const [allowProposals, setAllowProposals] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [retry, setRetry] = useState<{ messageId: string; files: File[] } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
+  const dragDepth = useRef(0);
+  const historyPanel = useRef<HTMLDivElement>(null);
+  const nearEnd = useRef(true);
+  const activeThread = useRef<string | undefined>(undefined);
+  const sending = useRef(false);
   const [proposals, setProposals] = useState<ChatProposal[]>([]);
   const [confirming, setConfirming] = useState<ChatProposal | null>(null);
   const [deciding, setDeciding] = useState(false);
   const configured = import.meta.env.VITE_ADAM_AI_ENABLED === 'true';
   const provider = capabilities?.available === true;
+  const busy = pending || generating || deciding;
   const localHint = capabilities?.localStatus === 'credentials'
     ? 'Configura la clave de servidor de Supabase en .env.adam-chat.local y reinicia el backend.'
     : capabilities?.localStatus === 'model' ? 'Inicia el modelo local con el alias configurado para AdamIA.'
       : 'Inicia el backend local de AdamIA.';
   const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
   const lastMessage = history.at(-1);
-  const updateStudyMemory = useCallback((available: boolean) => {
-    setHasStudyMemory(available);
-    if (!available) setShareStudyMemory(false);
-  }, []);
+  const attachmentMarker = '\n\nArchivos adjuntos:\n';
+  const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
+  const latestActivity = new Map(data.messages.map(item => [item.threadId, item.createdAt]));
+  const threads = [...data.threads].sort((a, b) =>
+    (latestActivity.get(b.id) || b.createdAt).localeCompare(latestActivity.get(a.id) || a.createdAt));
+
+  function scrollToEnd() {
+    const panel = historyPanel.current;
+    if (panel) panel.scrollTop = panel.scrollHeight;
+    nearEnd.current = true;
+    setAwayFromEnd(false);
+  }
+
+  useEffect(() => {
+    const changedThread = activeThread.current !== thread?.id;
+    activeThread.current = thread?.id;
+    if (changedThread || nearEnd.current) scrollToEnd();
+  }, [thread?.id, lastMessage?.id, proposals]);
 
   useEffect(() => {
     if (!configured) return;
@@ -358,47 +377,59 @@ export function Assistant() {
 
   function switchThread(id: string) {
     setMessage('');
-    setShareAcademic(false);
-    setShareMemory(false);
-    setShareStudyMemory(false);
-    setAllowProposals(false);
-    setFile(null);
+    setFiles([]);
+    setRetry(null);
     chooseThread(id);
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const prompt = message.trim() || (file ? 'Analiza el archivo adjunto.' : '');
-    const question = file ? `${prompt.slice(0, 11700)}\n\nAdjunto: ${file.name.replace(/[\r\n]/g, ' ').slice(0, 180)}` : prompt;
-    if (!question || pending || generating) return;
-    setStatus('');
-    const saved = await saveMessage(thread?.id || null, question);
-    if (!saved) return;
-    chooseThread(saved.threadId);
-    setMessage('');
-    if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
-    await requestAnswer(saved.messageId);
+    if (busy || sending.current || (files.length && !provider)) return;
+    const prompt = message.trim() || (files.length ? 'Analiza los archivos adjuntos.' : '');
+    if (!prompt) return;
+    if (files.length && prompt.length > 11100) { setStatus('Acorta el comentario a 11 100 caracteres para enviarlo con los archivos.'); return; }
+    const question = files.length ? `${prompt}${attachmentMarker}${files.map(file => `• ${file.name}`).join('\n')}` : prompt;
+    sending.current = true;
+    try {
+      setStatus('');
+      const saved = await saveMessage(thread?.id || null, question);
+      if (!saved) return;
+      scrollToEnd();
+      chooseThread(saved.threadId);
+      setMessage('');
+      setFiles([]);
+      setRetry({ messageId: saved.messageId, files });
+      if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
+      await requestAnswer(saved.messageId, files);
+    } finally { sending.current = false; }
   }
 
-  async function requestAnswer(messageId: string) {
+  function addFiles(incoming: File[]) {
+    if (!incoming.length || busy || sending.current) return;
+    if (!provider || !capabilities) { setStatus('Inicia el asistente para adjuntar archivos.'); return; }
+    const next = [...files];
+    for (const file of incoming) {
+      if (!next.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) next.push(file);
+    }
+    const problem = attachmentProblem(next, capabilities);
+    if (problem) { setStatus(problem); return; }
+    setFiles(next);
+    setStatus('');
+  }
+
+  async function requestAnswer(messageId: string, attachments: File[] = []) {
     if (!provider || generating) return;
     setGenerating(true);
     setStatus('Preparando respuesta…');
     try {
-      const problem = await requestChat(messageId, { courseId: course?.id, shareAcademic, shareMemory,
-        shareStudyMemory: (hasStudyMemory || capabilities?.coreActions === true) && shareStudyMemory,
-        allowProposals: !capabilities?.coreActions && allowProposals, coreActions: capabilities?.coreActions && allowProposals && !file, file });
+      const problem = await requestChat(messageId, course?.id, attachments);
       if (problem) {
         if ([409, 429].includes(problem.status)) await refresh();
         setStatus(problem.message);
         return;
       }
       const loaded = await refresh();
-      setFile(null);
-      setShareAcademic(false);
-      setShareMemory(false);
-      setShareStudyMemory(false);
-      setAllowProposals(false);
+      setRetry(null);
       setStatus(loaded ? '' : 'La respuesta se guardó. Recarga el historial para verla.');
     } catch {
       setStatus('Tu pregunta quedó guardada. El proveedor no pudo responder en este momento.');
@@ -423,19 +454,50 @@ export function Assistant() {
 
   return <div className="flow assistant-page">
     <Title title="Asistente ADAM IA" sub="Prepara preguntas, ejercicios y planes de estudio."/>
+    <div className={`assistant-drop${dragging ? ' is-dragging' : ''}`}
+      onDragEnter={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        dragDepth.current++;
+        if (!busy) setDragging(true);
+      }}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busy || !provider ? 'none' : 'copy';
+      }}
+      onDragLeave={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDragging(false);
+      }}
+      onDrop={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        addFiles(Array.from(event.dataTransfer.files));
+      }}>
     <Card className="assistant">
-      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span></div>
+      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span>
+        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span>
+          <Link className="icon-button" aria-label="Privacidad del asistente" title="Privacidad del asistente" to="/configuracion#privacidad"><Shield size={17}/></Link></div></div>
       <div className="assistant-history-toolbar">
         <label className="inline-select" htmlFor="chat-history">Conversaciones
           <select id="chat-history" disabled={generating || pending || deciding} value={thread?.id || ''} onChange={event => switchThread(event.target.value)}>
             <option value="">Nueva conversación</option>
-            {data.threads.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+            {threads.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label>
         {thread && <div className="actions"><button className="button secondary" disabled={generating || pending || deciding} onClick={() => switchThread('')}>Nueva conversación</button>
           <button className="icon-button danger" disabled={generating || pending} aria-label="Eliminar conversación" onClick={() => setRemoving(true)}><Trash2 size={16}/></button></div>}
       </div>
-      {thread ? <div className="assistant-history" aria-label="Mensajes de la conversación">
+      {thread ? <div ref={historyPanel} className="assistant-history" role="region" tabIndex={0} aria-label="Mensajes de la conversación"
+        onScroll={event => {
+          const panel = event.currentTarget;
+          nearEnd.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 85;
+          setAwayFromEnd(!nearEnd.current);
+        }}>
         {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
           <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
           {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
@@ -454,59 +516,34 @@ export function Assistant() {
           <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
           <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => {
             const subject = course ? `${prompt} del curso «${course.name}»` : prompt;
-            setMessage(prompt === prompts[2] && !shareAcademic ? `${subject}. Estas son las tareas y sus fechas: ` : subject);
+            setMessage(prompt === prompts[2] && !data.profile.chatAcademic ? `${subject}. Estas son las tareas y sus fechas: ` : subject);
             setStatus('');
           }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
         </div>
       </div>}
       <div className="assistant-composer">
+        {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
         {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
-        {provider && lastMessage?.role === 'user' && !generating && <button className="button secondary" disabled={pending} onClick={() => void requestAnswer(lastMessage.id)}>Solicitar respuesta</button>}
+        {provider && lastMessage?.role === 'user' && !generating && (needsFiles
+          ? <p className="assistant-status">Vuelve a adjuntar los archivos en un nuevo mensaje para retomar el análisis.</p>
+          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [])}>Solicitar respuesta</button>)}
         {!provider && !status && <p className="assistant-status">{localAssistant
           ? `Puedes guardar preguntas. ${localHint}`
           : 'Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.'}</p>}
-        {provider && <p className="assistant-status">El modelo recibe tu mensaje, parte del historial del chat y el contexto que autorices para esta consulta.</p>}
-        {capabilities?.privateInput && <div className="assistant-options">
-          <label className="check"><input type="checkbox" disabled={generating} checked={shareAcademic} onChange={event => {
-            setShareAcademic(event.target.checked);
-            if (!event.target.checked && !capabilities.coreActions) setAllowProposals(false);
-          }}/> {course ? `Incluir notas, tareas y exámenes de ${course.name}` : 'Incluir cursos, notas, tareas y exámenes'}</label>
-          <label className="check"><input type="checkbox" disabled={generating} checked={shareMemory} onChange={event => setShareMemory(event.target.checked)}/> Incluir mensajes de otros chats y análisis privados anteriores</label>
-          {capabilities.studyMemory && (hasStudyMemory || capabilities.coreActions) && <label className="check"><input type="checkbox" disabled={generating}
-            checked={shareStudyMemory} onChange={event => setShareStudyMemory(event.target.checked)}/> Usar mi memoria de estudio guardada</label>}
-          {(capabilities.coreActions ? !file : shareAcademic) && <label className="check"><input type="checkbox" disabled={generating} checked={allowProposals}
-            onChange={event => setAllowProposals(event.target.checked)}/> {capabilities.coreActions ? 'Consultar mis datos y preparar acciones' : 'Permitir propuestas de cambio para revisar'}</label>}
-          {(capabilities.pdf || capabilities.images) && <>
-            <input key={file ? 'attached' : 'empty'} id="assistant-attachment" className="sr-only" type="file" disabled={generating} aria-label="Adjuntar archivo de hasta 3 MB"
-              accept={[capabilities.pdf ? 'application/pdf' : '', capabilities.images ? 'image/jpeg,image/png,image/webp' : ''].filter(Boolean).join(',')}
-              onChange={event => {
-                const next = event.target.files?.[0];
-                if (!next) return;
-                if (next.size > 3 * 1024 * 1024 || next.size === 0) { setStatus('Elige un archivo de hasta 3 MB.'); event.target.value = ''; return; }
-                setFile(next); setStatus('');
-              }}/>
-            <div className="actions"><label className="button secondary assistant-attachment" htmlFor="assistant-attachment"><Paperclip size={16}/> Adjuntar {capabilities.pdf ? capabilities.images ? 'PDF o imagen' : 'PDF' : 'imagen'}</label>
-              {file && <><span className="assistant-file">{file.name}</span><button className="icon-button" disabled={generating} aria-label="Quitar adjunto" onClick={() => setFile(null)}><X size={16}/></button></>}</div>
-            <p className="assistant-status">{capabilities.pdfTextOnly
-              ? `${capabilities.images ? 'Las imágenes se envían al modelo. ' : ''}De los PDF se envía el texto extraído. El análisis queda en el historial.`
-              : 'El archivo se envía al modelo y su análisis queda en el historial. AdamIA no guarda el archivo original.'}</p>
-          </>}
-        </div>}
-        <form onSubmit={submit}>
-          <label className="sr-only" htmlFor="assistant-question">Tu pregunta</label>
-          <textarea id="assistant-question" rows={2} value={message} maxLength={12000} placeholder="Escribe tu pregunta…" onChange={event => setMessage(event.target.value)}/>
-          <button type="submit" className="button send-button" aria-label={provider ? 'Enviar consulta' : 'Guardar consulta'} disabled={(!message.trim() && !file) || pending || generating || deciding}><Send size={19}/></button>
-        </form>
+        <ChatComposer files={files} value={message} onChange={setMessage} onAdd={addFiles} onSubmit={submit}
+          onRemove={index => { setFiles(current => current.filter((_, position) => position !== index)); setStatus(''); }}
+          capabilities={capabilities} online={provider} busy={busy}/>
       </div>
-      {capabilities?.studyMemory && user && <StudyMemoryEditor key={user.id} userId={user.id} onAvailable={updateStudyMemory}/>}
     </Card>
+    {dragging && <div className="assistant-drop-indicator" aria-hidden="true">Suelta los archivos para adjuntarlos</div>}
+    </div>
     {confirming && <Modal title={confirming.kind === 'core.batch' ? 'Confirmar acciones' : 'Confirmar cambio académico'} onClose={() => setConfirming(null)}>
       <ProposalDetails proposal={confirming}/><p>Los cambios se guardarán en tu cuenta al confirmar.</p>
       <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirming(null)}>Cancelar</button>
         <button className="button" disabled={deciding} onClick={() => void decide(confirming, true)}>Aplicar cambio</button></div>
     </Modal>}
     {removing && thread && <ConfirmRemoval title="Eliminar conversación" pending={pending} onClose={() => setRemoving(false)} onRemove={async () => {
-      if (await deleteThread(thread.id)) { setRemoving(false); setMessage(''); chooseThread(''); }
+      if (await deleteThread(thread.id)) { setRemoving(false); switchThread(''); }
     }}><p>Se eliminarán permanentemente todos los mensajes de «{thread.title}».</p></ConfirmRemoval>}
   </div>;
 }
@@ -522,9 +559,13 @@ function ProposalDetails({ proposal }: { proposal: ChatProposal }) {
 
 export function Settings() {
   const { data, updateProfile, pending } = useData();
+  const { user } = useAuth();
+  const { hash } = useLocation();
   const [changes, setChanges] = useState<Partial<AppData['profile']>>({});
   const [saved, setSaved] = useState(false);
   const draft = { ...data.profile, ...changes };
+  const privacy = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (hash === '#privacidad') privacy.current?.scrollIntoView({ block: 'start' }); }, [hash]);
   const update = (profile: Partial<AppData['profile']>) => { setChanges(current => ({ ...current, ...profile })); setSaved(false); };
   return <div className="flow">
     <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Gestionar sesión</Link>}/>
@@ -546,8 +587,19 @@ export function Settings() {
           <label className="check"><input type="checkbox" checked={draft.notifications} onChange={event => update({ notifications: event.target.checked })}/> Mostrar avisos académicos</label>
         </Card>
       </div>
+      <div id="privacidad" ref={privacy}><Card>
+        <SectionHead icon={Shield} title="Privacidad del asistente"/>
+        <label className="check"><input type="checkbox" checked={draft.chatAcademic}
+          onChange={event => update({ chatAcademic: event.target.checked })}/> Usar mi contexto académico y preparar acciones</label>
+        <label className="check"><input type="checkbox" checked={draft.chatStudyMemory}
+          onChange={event => update({ chatStudyMemory: event.target.checked })}/> Usar y gestionar mi memoria de estudio</label>
+        <label className="check"><input type="checkbox" checked={draft.chatHistory}
+          onChange={event => update({ chatHistory: event.target.checked })}/> Usar conversaciones y análisis privados anteriores</label>
+        <p className="assistant-status">Estas preferencias se guardan en tu cuenta. AdamIA te pedirá confirmar antes de cambiar tus datos.</p>
+      </Card></div>
       <div className="actions"><button type="submit" className="button" disabled={pending || !normalizeProfileName(draft.name)}>Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
     </form>
+    {user && <Card><StudyMemoryEditor key={user.id} userId={user.id}/></Card>}
     <Card><SectionHead title="Instalar AdamIA"/><InstallApp/></Card>
   </div>;
 }

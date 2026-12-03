@@ -9,6 +9,7 @@ export interface ChatCapabilities {
   pdf: boolean;
   pdfTextOnly?: boolean;
   images: boolean;
+  documents?: boolean;
 }
 type ProposalStatus = 'pending' | 'applied' | 'declined' | 'stale';
 export type ChatProposal = { id: string; message_id: string; thread_id: string; status: ProposalStatus } & (
@@ -49,19 +50,17 @@ export async function saveStudyMemory(userId: string, note: string) {
 }
 
 function encode(file: File) {
-  return new Promise<{ data: string; mimeType: string }>((resolve, reject) => {
+  return new Promise<{ data: string; name: string }>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
-    reader.onload = () => resolve({ data: String(reader.result).split(',')[1], mimeType: file.type });
+    reader.onload = () => resolve({ data: String(reader.result).split(',')[1], name: file.name });
     reader.readAsDataURL(file);
   });
 }
 
-export async function requestChat(messageId: string, { file, ...options }: {
-  courseId?: string; shareAcademic: boolean; shareMemory: boolean; shareStudyMemory: boolean; allowProposals: boolean; coreActions?: boolean; file: File | null;
-}) {
-  const attachment = file ? await encode(file) : undefined;
-  const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: { messageId, ...options, attachment } });
+export async function requestChat(messageId: string, courseId: string | undefined, files: File[]) {
+  const attachments = files.length ? await Promise.all(files.map(encode)) : undefined;
+  const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: { messageId, courseId, attachments } });
   if (result?.data?.saved) return null;
   const fallback = 'Tu pregunta quedó guardada. El asistente no pudo responder en este momento.';
   if (result?.error?.context instanceof Response) {

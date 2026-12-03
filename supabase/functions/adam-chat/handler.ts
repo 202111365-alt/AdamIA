@@ -1,11 +1,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { allowOrigin, isUrp, json, supabaseServerKey, validId } from '../_shared/http.ts';
 import { academicContext, conversationContext, limaDate, read, studentMemory } from './context.ts';
-import { boundedJson, InvalidInput, modelResult, validateAttachment } from './input.ts';
+import { boundedJson, InvalidInput, modelResult, validateAttachments } from './input.ts';
 import { generate, modelAvailable, ProviderError, resolveProvider } from './provider.ts';
 import { chatInstruction, studentTurn } from './instructions.ts';
-import { localPdf } from './pdf.ts';
-import { coreInstruction, coreSchema, groundCorePlan, parseCorePlan, prepareCore } from './core.ts';
+import { analyzeAttachments } from './documents.ts';
+import { coreInstruction, coreSchema, groundCorePlan, parseCorePlan, prepareCore, wantsCore } from './core.ts';
 
 function publicKey() {
   try {
@@ -34,7 +34,7 @@ export async function handleAdamChat(request: Request, local = false) {
   const available = configured && (!local || request.method !== 'GET' || await modelAvailable(provider));
   const privateInput = available && Deno.env.get('ADAM_AI_PRIVATE_INPUT') === 'true';
   const images = privateInput && (vision ? request.method !== 'GET' || await modelAvailable(vision) : provider?.images === true);
-  const media = { pdf: privateInput, pdfTextOnly: privateInput && provider?.kind !== 'gemini', images };
+  const media = { pdf: privateInput, pdfTextOnly: privateInput && provider?.kind !== 'gemini', images, documents: privateInput };
   if (request.method === 'GET') {
     const localStatus = local ? !adminKey ? 'credentials' : available ? 'ready' : 'model' : undefined;
     return json({ available, privateInput, coreActions: local && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
@@ -59,21 +59,25 @@ export async function handleAdamChat(request: Request, local = false) {
     const payload = await boundedJson(request);
     const { messageId, courseId } = payload;
     if (!validId(messageId)) return json({ error: 'Mensaje inválido.' }, 400, cors);
-    const academic = payload.shareAcademic === true;
-    const memory = payload.shareMemory === true;
-    const shareStudyMemory = payload.shareStudyMemory === true;
     const selectedCourse = validId(courseId) ? courseId : undefined;
-    if (academic && courseId != null && !selectedCourse) return json({ error: 'Curso inválido.' }, 400, cors);
-    const core = local && payload.coreActions === true;
-    const allowProposals = !core && academic && payload.allowProposals === true;
-    if ((academic || memory || shareStudyMemory || core) && !privateInput) return json({ error: 'El proveedor actual no está autorizado para recibir contexto privado.' }, 403, cors);
-    const attachment = validateAttachment(payload.attachment, media.pdf, media.images);
-    if (core && attachment) return json({ error: 'Envía la instrucción de acción por texto, en una consulta independiente del adjunto.' }, 400, cors);
-    const privateContext = academic || memory || shareStudyMemory || core || Boolean(attachment);
-    const { data: source, error: sourceError } = await db.from('adam_messages').select('thread_id,created_at,content')
-      .eq('id', messageId).eq('user_id', user.id).eq('role', 'user').maybeSingle();
+    if (courseId != null && !selectedCourse) return json({ error: 'Curso inválido.' }, 400, cors);
+    const files = validateAttachments(payload.attachments, payload.attachment, media);
+    const [{ data: source, error: sourceError }, prefs] = await Promise.all([
+      db.from('adam_messages').select('thread_id,created_at,content')
+        .eq('id', messageId).eq('user_id', user.id).eq('role', 'user').maybeSingle(),
+      read<{ chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean } | null>(db.from('adam_preferences')
+        .select('chat_academic,chat_history,chat_study_memory').eq('user_id', user.id).maybeSingle()),
+    ]);
     if (sourceError) return json({ error: 'No se pudo consultar el mensaje.' }, 502, cors);
     if (!source) return json({ error: 'Mensaje no disponible.' }, 404, cors);
+    const academic = privateInput && prefs?.chat_academic === true;
+    const memory = privateInput && prefs?.chat_history === true;
+    const shareStudyMemory = privateInput && prefs?.chat_study_memory === true;
+    const core = local && !files.length && wantsCore(source.content);
+    const canUseCoreEntity = (entity: string) => entity === 'memory' ? shareStudyMemory : academic;
+    const allowProposals = !local && academic && !files.length;
+    const privateContext = academic || memory || shareStudyMemory || files.length > 0;
+    const { extracted, media: visual } = await analyzeAttachments(provider, files);
 
     const claim = await read<string>(admin.rpc('adam_claim_ai', { account: user.id, request_message: messageId }));
     if (claim === 'rate_limited') return json({ error: 'Alcanzaste el límite de consultas. Vuelve a intentarlo más tarde.' }, 429, cors);
@@ -89,15 +93,16 @@ export async function handleAdamChat(request: Request, local = false) {
       return saved ? json({ saved: true }, 200, cors) : json({ error: 'No se pudo guardar la respuesta.' }, 502, cors);
     };
     if (core) {
+      if (!academic && !shareStudyMemory) return await finish('Para consultar o preparar acciones sobre tus datos, habilita el permiso correspondiente en Configuración → Privacidad.', null);
       const followUp = /\b(?:ese|esa|este|esta|dicho|dicha|mismo|misma|anterior|ultimo|ultima)\b|\b(?:completal[ao]|borral[ao]|eliminal[ao]|cambial[ao]|hazlo)\b|^(?:y\s+)?(?:cambia|actualiza|modifica)\s+su\b/i
         .test(source.content.normalize('NFD').replace(/\p{Diacritic}/gu, ''));
       const [context, confirmed] = followUp ? await Promise.all([
-        conversationContext(db, user.id, source, true, false),
+        conversationContext(db, user.id, source, memory, false),
         read<{ payload: { actions: { entity: string; id: string; summary: string }[] } }[]>(db.from('adam_chat_proposals')
           .select('payload').eq('user_id', user.id).eq('thread_id', source.thread_id).eq('kind', 'core.batch')
           .eq('status', 'applied').order('created_at', { ascending: false }).limit(2)),
       ]) : [{ turns: [] }, []];
-      const references = confirmed.flatMap(row => row.payload.actions).map(action => ({
+      const references = confirmed.flatMap(row => row.payload.actions).filter(action => canUseCoreEntity(action.entity)).map(action => ({
         entity: action.entity, id: action.id, reference: action.summary.split(' · ')[0].slice(0, 240),
       }));
       const recent = context.turns.filter(turn => turn.role === 'user').slice(-2).map(turn => turn.content.slice(0, 200));
@@ -112,22 +117,24 @@ export async function handleAdamChat(request: Request, local = false) {
       const interpreted = parseCorePlan(output);
       const actions = groundCorePlan(interpreted.actions, source.content);
       if (!actions.length) return await finish(interpreted.question || 'Indica la acción y el registro que quieres consultar o cambiar.', null);
-      const prepared = await prepareCore(db, user.id, actions, selectedCourse);
+      if (actions.some(action => !canUseCoreEntity(action.entity))) return await finish('Habilita el permiso de contexto académico o de memoria de estudio correspondiente en Configuración → Privacidad.', null);
+      const prepared = await prepareCore(db, user.id, actions, academic ? selectedCourse : undefined);
       return await finish(prepared.answer || 'Indica qué necesitas hacer con el registro.', prepared.proposal);
     }
-    const [history, context, studyContext, document] = await Promise.all([
+    const [history, context, studyContext] = await Promise.all([
       conversationContext(db, user.id, source, memory, memory),
       academic ? academicContext(db, user.id, selectedCourse, source.content) : null,
       shareStudyMemory ? studentMemory(db, user.id, local) : null,
-      localPdf(provider, attachment),
     ]);
+    const metadata = files.length ? source.content.lastIndexOf('\n\nArchivos adjuntos:\n') : -1;
+    const question = metadata >= 0 ? source.content.slice(0, metadata) : source.content;
     const evidence = { fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory,
-      preferenciasDeEstudio: studyContext, ...(document && { documento: document }), cambiosAutorizados: allowProposals };
-    const focusedMemory = local && !academic && !memory && Boolean(studyContext) && !attachment;
-    const inference = vision && attachment?.mimeType.startsWith('image/') ? vision : provider;
+      preferenciasDeEstudio: studyContext, ...(files.length && { adjuntos: extracted }), cambiosAutorizados: allowProposals };
+    const focusedMemory = local && !academic && !memory && Boolean(studyContext) && !files.length;
+    const inference = vision && visual.length ? vision : provider;
     const output = await generate(inference, chatInstruction(academic, allowProposals, focusedMemory), [...history.turns, {
-      role: 'user', content: studentTurn(evidence, source.content, focusedMemory),
-    }], document ? undefined : attachment, undefined, academic);
+      role: 'user', content: studentTurn(evidence, question, focusedMemory),
+    }], visual, files.length ? 75_000 : undefined, academic && !visual.length);
     const { answer, proposal } = modelResult(output, context?.courses || [], context?.grades || [], allowProposals);
     if (!answer) return json({ error: 'El modelo no entregó una respuesta utilizable. Tu consulta sigue guardada.' }, 502, cors);
     return await finish(answer, proposal);

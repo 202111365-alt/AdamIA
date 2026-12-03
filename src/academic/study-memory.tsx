@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadStudyMemory, saveStudyMemory } from './chat';
 
-export function StudyMemoryEditor({ userId, onAvailable }: { userId: string; onAvailable: (available: boolean) => void }) {
+export function StudyMemoryEditor({ userId }: { userId: string }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -15,16 +15,15 @@ export function StudyMemoryEditor({ userId, onAvailable }: { userId: string; onA
       if (!active) return;
       setSaved(memory);
       setDraft(memory);
-      onAvailable(Boolean(memory));
     }).catch(() => {
       if (active) setStatus('No se pudo cargar tu memoria de estudio.');
     });
     return () => { active = false; };
-  }, [userId, onAvailable, loadAttempt]);
+  }, [userId, loadAttempt]);
 
   return <details className="study-memory">
     <summary>Memoria de estudio</summary>
-    <p className="assistant-status" id="study-memory-help">Guarda tus metas, tu disponibilidad y cómo prefieres aprender. Decide en cada consulta si AdamIA puede usar esta nota.</p>
+    <p className="assistant-status" id="study-memory-help">Guarda tus metas, tu disponibilidad y cómo prefieres aprender. El permiso de memoria controla cuándo puede usarla el asistente.</p>
     {saved === null ? <>
       {status ? <button type="button" className="button secondary" onClick={() => { setStatus(''); setLoadAttempt(value => value + 1); }}>Reintentar</button> : <p role="status">Cargando memoria…</p>}
     </> : <form className="functional-form" onSubmit={async event => {
@@ -36,7 +35,6 @@ export function StudyMemoryEditor({ userId, onAvailable }: { userId: string; onA
         await saveStudyMemory(userId, note);
         setSaved(note);
         setDraft(note);
-        onAvailable(Boolean(note));
         setStatus(note ? 'Memoria guardada.' : 'Memoria eliminada.');
       } catch {
         setStatus('No se pudo guardar tu memoria. Vuelve a intentarlo.');

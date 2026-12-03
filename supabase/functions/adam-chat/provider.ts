@@ -52,25 +52,26 @@ export async function modelAvailable(provider: Provider | null) {
   }
 }
 
-export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment, timeout = 32_000, structured: boolean | Record<string, unknown> = false) {
+export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment | Attachment[], timeout = 32_000, structured: boolean | Record<string, unknown> = false) {
   const { kind, key, url, model } = provider;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers[kind === 'gemini' ? 'x-goog-api-key' : 'Authorization'] = kind === 'gemini' ? key : `Bearer ${key}`;
   const last = history.length - 1;
+  const attachments = Array.isArray(attachment) ? attachment : attachment ? [attachment] : [];
   const body = kind === 'gemini' ? {
     systemInstruction: { parts: [{ text: instruction }] },
     contents: history.map(({ role, content }, index) => ({
       role: role === 'assistant' ? 'model' : 'user',
-      parts: index === last && attachment ? [{ text: content }, { inlineData: attachment }] : [{ text: content }],
+      parts: index === last ? [{ text: content }, ...attachments.map(inlineData => ({ inlineData }))] : [{ text: content }],
     })),
     generationConfig: { maxOutputTokens: 1000, temperature: .3, ...(structured && { responseMimeType: 'application/json' }) },
   } : {
     model,
     messages: [{ role: 'system', content: instruction }, ...history.map(({ role, content }, index) => ({
       role,
-      content: index === last && attachment ? [
+      content: index === last && attachments.length ? [
         { type: 'text', text: content },
-        { type: 'image_url', image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` } },
+        ...attachments.map(file => ({ type: 'image_url', image_url: { url: `data:${file.mimeType};base64,${file.data}` } })),
       ] : content,
     }))],
     ...(kind === 'cloudflare' ? { max_completion_tokens: 950, store: false } : { max_tokens: 950 }),

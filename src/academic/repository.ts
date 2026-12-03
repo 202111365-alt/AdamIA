@@ -6,7 +6,9 @@ import { normalizeProfileName } from './profile-name';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
-type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & { sidebar_pinned: boolean; passing_grade: number }>;
+type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
+  sidebar_pinned: boolean; passing_grade: number; chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean;
+}>;
 type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
@@ -48,7 +50,7 @@ const remove = (table: string, id: string) => changed(client().from(table).delet
 function defaultProfile(user: User): Profile {
   return {
     name: '', email: user.email || '', semester: '', theme: 'dark', notifications: true,
-    sidebarPinned: false, accent: null, passingGrade: 11,
+    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: false, chatHistory: false, chatStudyMemory: false,
   };
 }
 
@@ -78,6 +80,8 @@ export async function loadAcademicData(user: User): Promise<AppData> {
       name: normalizeProfileName(preference.name), semester: preference.semester, theme: preference.theme,
       notifications: preference.notifications, accent: preference.accent,
       sidebarPinned: preference.sidebar_pinned, passingGrade: Number(preference.passing_grade),
+      chatAcademic: preference.chat_academic === true, chatHistory: preference.chat_history === true,
+      chatStudyMemory: preference.chat_study_memory === true,
     });
   }
   const tasks = taskRows.map(({ id, title, course_id, due, priority, status, progress }) => ({
@@ -152,6 +156,7 @@ export const academicRepository = {
     result(client().from('adam_preferences').upsert({
       user_id: id, name: profile.name, semester: profile.semester, theme: profile.theme,
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
+      chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
     }, { defaultToNull: false })),
   saveMessage: (threadId: string | null, content: string) =>
     result<SavedMessage>(client().rpc('adam_add_message', { requested_thread: threadId, message_text: content })),

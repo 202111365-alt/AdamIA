@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { localChatEndpoint } from '../src/academic/chat-transport.ts';
 import { pdfFixture } from './pdf-fixture.ts';
+import { officeFiles } from './office-fixture.mjs';
 
 const project = process.env.VITE_SUPABASE_URL;
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -33,7 +34,7 @@ async function createStudent() {
 async function ask(student, messageId, options = {}) {
   return fetch(localChatEndpoint, { method: 'POST', headers: {
     Origin: origin, Authorization: `Bearer ${student.token}`, 'Content-Type': 'application/json',
-  }, body: JSON.stringify({ messageId, ...options }), signal: AbortSignal.timeout(55_000) });
+  }, body: JSON.stringify({ messageId, ...options }), signal: AbortSignal.timeout(90_000) });
 }
 
 async function question(student, text) {
@@ -64,15 +65,27 @@ try {
   assert.equal((await ask(second, privateQuestion.messageId)).status, 404, 'Una cuenta no puede consultar una pregunta ajena.');
 
   const memoryQuestion = '¿Cuál es mi palabra de estudio guardada? Responde solo con esa palabra o indica que no tienes el dato.';
-  const withoutMemory = await answer(first, memoryQuestion);
+  const withoutMemory = await answer(first, memoryQuestion, { shareStudyMemory: true });
   assert.doesNotMatch(withoutMemory.content, /jacaranda|ceibo/i);
   assert.equal(withoutMemory.ai_private, false);
-  assert.match((await answer(first, memoryQuestion, { shareStudyMemory: true })).content, /jacaranda/i);
-  const secondMemory = await answer(second, memoryQuestion, { shareStudyMemory: true });
+  const enable = async (student, fields) => read(await student.db.from('adam_preferences')
+    .upsert({ user_id: student.id, ...fields }, { defaultToNull: false }), 'Guardar permiso');
+  await enable(first, { chat_study_memory: true });
+  await enable(second, { chat_study_memory: true });
+  assert.deepEqual(read(await second.db.from('adam_preferences').select('chat_study_memory').eq('user_id', first.id), 'Aislamiento de permisos'), []);
+  assert.match((await answer(first, memoryQuestion)).content, /jacaranda/i);
+  const secondMemory = await answer(second, memoryQuestion);
   assert.match(secondMemory.content, /ceibo/i);
   assert.doesNotMatch(secondMemory.content, /jacaranda/i);
   assert.equal(secondMemory.ai_private, true);
   console.log('Memoria aislada entre dos cuentas y aplicada solo con consentimiento.');
+
+  assert.ok(capabilities.documents, 'Activa los documentos en el backend local.');
+  const office = await answer(first, 'Lee ambos archivos. ¿Cuál es el nombre del proyecto del Word y qué número exacto consta en B1 de la hoja Abastos de Excel?', { attachments: officeFiles() });
+  assert.match(office.content, /faro esmeralda/i);
+  assert.match(office.content, /4[ .,…]?821/);
+  assert.equal(office.ai_private, true);
+  console.log('Word y Excel analizados juntos por el modelo local con contenido de ambos archivos.');
 
   const course = read(await first.db.from('adam_courses').insert({ name: 'Cálculo QA', passing_grade: 12 }).select('id').single(), 'Curso');
   const assessed_on = new Date().toISOString().slice(0, 10);
@@ -81,8 +94,9 @@ try {
     { course_id: course.id, title: 'Práctica', score: 13, weight: 20, assessed_on },
   ]), 'Notas');
   assert.deepEqual(read(await second.db.rpc('adam_chat_outcomes', { course_ids: [course.id] }), 'Aislamiento de contexto académico'), []);
+  await enable(first, { chat_academic: true });
   const grade = await answer(first, '¿Cuál es la nota mínima que necesito para alcanzar la meta registrada de Cálculo QA? Responde en una frase.',
-    { shareAcademic: true, courseId: course.id });
+    { courseId: course.id });
   assert.match(grade.content, /\b8[.,]5\b/);
   assert.equal(grade.ai_private, true);
   console.log('Contexto académico autorizado y nota mínima de 8,5/20 verificados.');

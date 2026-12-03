@@ -3,11 +3,23 @@ import test from 'node:test';
 import { finiteAverage, gradeSummary, projectedGrade } from '../src/academic/calculations.ts';
 import { isInstitutionalEmail, isPublicSupabaseKey, safeReturnPath } from '../src/auth/domain.ts';
 import { normalizeProfileName } from '../src/academic/profile-name.ts';
+import { qrApprovalOrigin } from '../src/auth/qr-origin.ts';
 
 test('normaliza un apodo conservando todas sus palabras', () => {
   assert.equal(normalizeProfileName('  Anto   Pérez  '), 'Anto Pérez');
   assert.equal(normalizeProfileName(' \n\t '), '');
   assert.equal(normalizeProfileName('Jose\u0301'), 'José');
+});
+
+test('el QR utiliza un origen HTTPS y rechaza localizadores de bucle local', () => {
+  const local = 'http://localhost:5173';
+  assert.equal(qrApprovalOrigin(local), null);
+  assert.equal(qrApprovalOrigin('https://[::1]:5173'), null);
+  assert.equal(qrApprovalOrigin(local, 'http://192.168.1.5'), null);
+  assert.equal(qrApprovalOrigin(local, 'https://admin:clave@adamia.example'), null);
+  assert.equal(qrApprovalOrigin(local, 'https://adamia.example/configuracion'), null);
+  assert.equal(qrApprovalOrigin(local, 'https://adamia.example'), 'https://adamia.example');
+  assert.equal(qrApprovalOrigin('https://adamia.example'), 'https://adamia.example');
 });
 
 test('acepta solo el dominio institucional exacto', () => {

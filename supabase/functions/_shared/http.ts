@@ -1,13 +1,13 @@
 const permittedHeaders = 'authorization, x-client-info, apikey, content-type';
 
-export function allowOrigin(request: Request): Record<string, string> | null {
+export function allowOrigin(request: Request, methods = 'POST, OPTIONS'): Record<string, string> | null {
   const origin = request.headers.get('origin');
   const configured = (Deno.env.get('ADAM_APP_ORIGIN') || '').split(',').map(value => value.trim()).filter(Boolean);
   if (!origin || !configured.includes(origin)) return null;
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': permittedHeaders,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': methods,
     'Vary': 'Origin',
   };
 }

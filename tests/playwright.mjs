@@ -3,7 +3,7 @@ export default async function checkAdamIA(page) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
-  const base = 'http://127.0.0.1:5175';
+  const base = 'http://127.0.0.1:5193';
   const alerts = [], checks = [];
   const collections = new Map();
   const challenges = new Map();
@@ -17,6 +17,7 @@ export default async function checkAdamIA(page) {
   const session = { access_token: jwt, refresh_token: 'browser-test-refresh', token_type: 'bearer', expires_in: 3600, expires_at: exp, user };
   const uuid = () => crypto.randomUUID();
   let authorizations = 0, otpRequests = 0, qrRedeems = 0;
+  let googleEnabled = false, googleReturn = 'cancel', qrAvailable = false, pkceExchanges = 0;
   const stamp = () => new Date().toISOString();
   const rows = name => { if (!collections.has(name)) collections.set(name, []); return collections.get(name); };
   const unwrap = request => request.postData() ? request.postDataJSON() : {};
@@ -33,6 +34,7 @@ export default async function checkAdamIA(page) {
     };
     const reply = (json, status = 200) => route.fulfill({ status, headers, body: json === undefined ? '' : JSON.stringify(json) });
     if (method === 'OPTIONS') return reply(undefined, 204);
+    if (path === '/auth/v1/settings') return reply({ external: { google: googleEnabled, email: true } });
     if (path === '/auth/v1/otp') { otpRequests++; return reply({}); }
     if (path === '/auth/v1/verify') {
       const body = unwrap(request);
@@ -40,14 +42,22 @@ export default async function checkAdamIA(page) {
       return reply({ code: 'otp_expired', message: 'Invalid code' }, 403);
     }
     if (path === '/auth/v1/user') return reply(user);
+    if (path === '/auth/v1/token' && url.searchParams.get('grant_type') === 'pkce') {
+      const input = unwrap(request);
+      if (input.auth_code !== 'fixture-google-pkce' || !input.code_verifier) throw new Error('Falta el verificador PKCE');
+      pkceExchanges++;
+      return reply({ ...session, user: { ...user, app_metadata: { provider: 'google', providers: ['email', 'google'] } } });
+    }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
     if (path === '/auth/v1/authorize') {
       authorizations++;
       if (url.searchParams.get('provider') !== 'google' || url.searchParams.get('hd') !== 'urp.edu.pe' ||
           !url.searchParams.get('redirect_to').endsWith('/auth/callback')) throw new Error('Parámetros Google incorrectos');
-      return route.fulfill({ status: 302, headers: { ...headers, location: base + '/auth/callback?error=access_denied' } });
+      const outcome = googleReturn === 'cancel' ? 'error=access_denied' : 'code=fixture-google-pkce';
+      return route.fulfill({ status: 302, headers: { ...headers, location: base + '/auth/callback?' + outcome } });
     }
     if (path === '/functions/v1/adam-qr') {
+      if (method === 'GET') return reply({ available: qrAvailable });
       const { challenge, deviceProof } = unwrap(request);
       const current = challenges.get(challenge);
       if (current?.device_proof !== deviceProof || !current.approved || current.redeemed) return reply({}, 409);
@@ -60,8 +70,10 @@ export default async function checkAdamIA(page) {
     if (table.startsWith('rpc/')) {
       const payload = unwrap(request);
       if (table.endsWith('adam_qr_start')) {
-        challenges.set(payload.challenge, { ...payload, approved: false, redeemed: false });
-        return reply(new Date(Date.now() + 180_000).toISOString());
+        if (payload.challenge) throw new Error('El cliente intentó asignar el identificador de un QR');
+        const challenge = uuid();
+        challenges.set(challenge, { ...payload, approved: false, redeemed: false });
+        return reply({ challenge, expiresAt: new Date(Date.now() + 180_000).toISOString() });
       }
       if (table.endsWith('adam_qr_status')) {
         const c = challenges.get(payload.challenge);
@@ -140,6 +152,10 @@ export default async function checkAdamIA(page) {
     await tab.getByRole('alert').getByText('Usa tu correo institucional @urp.edu.pe.').waitFor();
     require(otpRequests === 0, 'El dominio externo llegó a Auth');
     await button(tab, 'Continuar con Google').click();
+    await tab.getByRole('alert').getByText(/Google aún no está habilitado/).waitFor();
+    require(authorizations === 0, 'Se intentó redirigir a Google con el proveedor desactivado');
+    googleEnabled = true;
+    await button(tab, 'Continuar con Google').click();
     await heading(tab, 'Acceso sin completar');
     require(authorizations === 1, 'No se inició OAuth');
     await login(tab, '/tareas');
@@ -161,6 +177,18 @@ export default async function checkAdamIA(page) {
     await heading(tab, 'Hola, Anto Pérez.');
     require(rows('adam_preferences')[0].name === 'Anto Pérez', 'El apodo editado no se guardó en preferencias');
     checks.push('apodo inicial, persistencia y edición desde Mi perfil');
+
+    await tab.goto(base + '/cuenta');
+    await button(tab, 'Cerrar sesión').click();
+    await heading(tab, 'Ingresa a tu espacio académico');
+    googleReturn = 'confirmed';
+    await tab.goto(base + '/acceso?next=%2Fconfiguracion');
+    await button(tab, 'Continuar con Google').click();
+    await heading(tab, 'Configuración');
+    require(pkceExchanges === 1, 'No se completó OAuth PKCE');
+    require(await tab.getByLabel('Nombre o apodo').inputValue() === 'Anto Pérez', 'Google perdió el apodo de la cuenta OTP');
+    require(rows('adam_preferences').length === 1 && rows('adam_preferences')[0].user_id === userId, 'Se duplicaron las preferencias de la cuenta');
+    checks.push('OAuth PKCE y retorno a la misma cuenta institucional ya creada con OTP');
 
     await tab.goto(base + '/cursos');
     await button(tab, 'Nuevo curso').click();
@@ -214,15 +242,27 @@ export default async function checkAdamIA(page) {
     await button(tab, 'Cerrar sesión').click();
     await heading(tab, 'Ingresa a tu espacio académico');
     await button(tab, 'Ingresar con QR').click();
+    await tab.getByRole('alert').getByText(/QR aún no está habilitado/).waitFor();
+    require(challenges.size === 0, 'Se creó un QR cuando el servidor no estaba disponible');
+    qrAvailable = true;
+    await button(tab, 'Ingresar con QR').click();
     await tab.getByRole('img', { name: /Código QR/ }).waitFor();
     const [id, challenge] = [...challenges.entries()][0];
-    await mobile.goto(base + '/auth/qr?id=' + id);
+    const link = await tab.getByRole('link', { name: 'Abrir confirmación en otra pestaña' }).getAttribute('href');
+    const approvalUrl = new URL(link);
+    require(approvalUrl.origin === 'https://adamia-browser.example' && approvalUrl.pathname === '/auth/qr'
+      && approvalUrl.search === '?id=' + id, 'El QR contiene un origen local o expone la prueba privada');
+    await mobile.goto(base + approvalUrl.pathname + approvalUrl.search);
     await heading(mobile, 'Aprobar acceso con QR');
+    await mobile.getByLabel('Código que ves en el otro navegador').fill(challenge.approval_code === '000000' ? '999999' : '000000');
+    await button(mobile, 'Aprobar este acceso').click();
+    await mobile.getByRole('alert').getByText(/código es incorrecto/).waitFor();
     await mobile.getByLabel('Código que ves en el otro navegador').fill(challenge.approval_code);
     await button(mobile, 'Aprobar este acceso').click();
     await mobile.getByRole('status').getByText(/Acceso aprobado/).waitFor();
     await heading(tab, 'Hola, Anto Pérez.');
     require(qrRedeems === 1, 'El navegador canjeó más de una vez');
+    require(await welcome.count() === 0, 'El acceso QR volvió a pedir el apodo guardado');
     for (const width of [1440, 768, 390]) {
       await tab.setViewportSize({ width, height: 940 });
       require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde a ' + width);

@@ -35,6 +35,13 @@
 .qr-access p { color: var(--muted); }
 .qr-access img { display: block; border-radius: 6px; }
 .qr-code { font-size: 24px; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .auth-card .notice, .qr-access img { animation: auth-entry 160ms ease-out both; }
+  @keyframes auth-entry {
+    from { opacity: .6; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
 .assistant-history-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 0; }
 .assistant-history-toolbar label { min-width: 0; }
 .assistant-history-toolbar select { min-width: 0; max-width: min(54vw, 360px); }

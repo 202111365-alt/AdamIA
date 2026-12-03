@@ -104,17 +104,23 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await db.query('select * from public.adam_events where task_id = $1', [task])).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_reminders where task_id = $1', [task])).rows.length, 0);
 
-  const challenge = '53b3ea2c-cccb-455a-bc1a-a18faaafe84f';
   const proof = 'b'.repeat(64);
   const digits = '804216';
+  const startQr = async () => (await db.query('select public.adam_qr_start($1,$2) as entry', [proof, digits])).rows[0].entry;
+  const qrStatus = async (challenge, secret = proof) =>
+    (await db.query('select public.adam_qr_status($1,$2) as result', [challenge, secret])).rows[0].result;
+  const approveQr = async (challenge, code = digits) =>
+    (await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, code])).rows[0].result;
   await as('anon');
-  await db.query('select public.adam_qr_start($1, $2, $3)', [challenge, proof, digits]);
-  assert.equal((await db.query('select public.adam_qr_status($1,$2) as result', [challenge, 'c'.repeat(64)])).rows[0].result, 'invalid');
-  await assert.rejects(db.query('select public.adam_qr_approve($1,$2)', [challenge, digits]));
+  const { challenge, expiresAt } = await startQr();
+  assert.ok(Date.parse(expiresAt) > Date.now());
+  assert.equal(await qrStatus(challenge, 'c'.repeat(64)), 'invalid');
+  await assert.rejects(approveQr(challenge));
   await as('authenticated', identities.external);
-  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, false);
+  assert.equal(await approveQr(challenge), false);
   await as('authenticated', identities.first);
-  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, true);
+  assert.equal(await approveQr(challenge), true);
+  assert.equal(await approveQr(challenge), false);
   await assert.rejects(db.query('select public.adam_qr_redeem($1,$2)', [challenge, proof]));
   await as('service_role');
   const redeem = async secret => (await db.query('select public.adam_qr_redeem($1,$2) as owner', [challenge, secret])).rows[0].owner;
@@ -122,12 +128,22 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await redeem(proof), identities.first);
   assert.equal(await redeem(proof), null);
   await as('anon');
-  await db.query('select public.adam_qr_start($1,$2,$3)', [challenge, proof, digits]);
+  await assert.rejects(db.query('select public.adam_qr_start($1::uuid,$2::text,$3::text)', [challenge, proof, digits]));
+  const retry = (await startQr()).challenge;
+  assert.notEqual(retry, challenge);
+  assert.equal(await qrStatus(challenge), 'invalid');
   await as('authenticated', identities.first);
   for (let attempt = 0; attempt < 5; attempt++) {
-    assert.equal((await db.query("select public.adam_qr_approve($1,'000000') as result", [challenge])).rows[0].result, false);
+    assert.equal(await approveQr(retry, '000000'), false);
   }
-  assert.equal((await db.query('select public.adam_qr_approve($1,$2) as result', [challenge, digits])).rows[0].result, false);
+  assert.equal(await approveQr(retry), false);
   await as('anon');
-  assert.equal((await db.query('select public.adam_qr_status($1,$2) as result', [challenge, proof])).rows[0].result, 'blocked');
+  assert.equal(await qrStatus(retry), 'blocked');
+  const expiring = (await startQr()).challenge;
+  await db.exec('reset role');
+  await db.query("update adam_private.qr_requests set expires_at = now() - interval '1 second' where id = $1", [expiring]);
+  await as('authenticated', identities.first);
+  assert.equal(await approveQr(expiring), false);
+  await as('anon');
+  assert.equal(await qrStatus(expiring), 'invalid');
 });

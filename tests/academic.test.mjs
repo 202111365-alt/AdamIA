@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { finiteAverage, gradeSummary, projectedGrade } from '../src/academic/calculations.ts';
 import { isInstitutionalEmail, isPublicSupabaseKey, safeReturnPath } from '../src/auth/domain.ts';
+import { normalizeProfileName } from '../src/academic/profile-name.ts';
+
+test('normaliza un apodo conservando todas sus palabras', () => {
+  assert.equal(normalizeProfileName('  Anto   Pérez  '), 'Anto Pérez');
+  assert.equal(normalizeProfileName(' \n\t '), '');
+  assert.equal(normalizeProfileName('Jose\u0301'), 'José');
+});
 
 test('acepta solo el dominio institucional exacto', () => {
   assert.equal(isInstitutionalEmail(' Alumna@URP.EDU.PE '), true);

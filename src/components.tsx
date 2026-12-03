@@ -10,6 +10,7 @@ import { useData, useOptionalData, statusOf } from './store';
 import { formatDate } from './dates';
 import { useAppearance } from './appearance';
 import { useAcademicAlerts } from './academic/alerts';
+import { normalizeProfileName } from './academic/profile-name';
 
 const enterEase = [0.2, 0.7, 0.3, 1] as const;
 
@@ -132,7 +133,7 @@ function Workspace() {
           <button className="search-trigger" onClick={() => setSearch(true)} aria-label="Buscar en ADAM IA"><Search size={17}/><span>Buscar en ADAM IA</span><kbd>Ctrl K</kbd></button>
           <button className="icon-button theme-button" aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
           <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
-          <Link className="avatar" to="/configuracion" aria-label={`Perfil de ${data.profile.name}`}>{initials}</Link>
+          <Link className="avatar" to="/configuracion" aria-label="Mi perfil">{initials}</Link>
         </div>
       </header>
       <main id="contenido" className="page" ref={main} tabIndex={-1}>
@@ -146,6 +147,7 @@ function Workspace() {
     {menu && <Modal title="Navegación" className="mobile-navigation" onClose={() => setMenu(false)}><nav aria-label="Principal móvil">{navGroups}</nav></Modal>}
     {search && <CommandMenu onClose={() => setSearch(false)}/>}
     {notifications && <Notifications alerts={alerts} onClose={() => setNotifications(false)}/>}
+    {!data.profile.name && <WelcomeProfile/>}
   </div>;
 }
 
@@ -157,7 +159,7 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <section className={`card ${className}`}>{children}</section>;
 }
 
-export function Modal({ title, children, onClose, className = '' }: { title: string; children: ReactNode; onClose: () => void; className?: string }) {
+export function Modal({ title, children, onClose, className = '' }: { title: string; children: ReactNode; onClose?: () => void; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement>(null);
   const store = useOptionalData();
@@ -182,15 +184,36 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
     };
   }, []);
   return <dialog ref={ref} className={`modal ${className}`} aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    onCancel={event => { event.preventDefault(); onClose?.(); }}
+    onClick={event => { if (event.target === event.currentTarget) onClose?.(); }}>
     <m.div className="modal-content" initial={reducedMotion ? false : { opacity: .65, y: 5 }}
       animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .16, ease: enterEase }}>
-      <div className="modal-head"><h2 id={titleId}>{title}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20}/></button></div>
+      <div className="modal-head"><h2 id={titleId}>{title}</h2>{onClose && <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20}/></button>}</div>
       {store?.error && <p className="notice" role="alert">{store.error}</p>}
       {children}
     </m.div>
   </dialog>;
+}
+
+function WelcomeProfile() {
+  const { updateProfile, pending } = useData();
+  const [value, setValue] = useState('');
+  const name = normalizeProfileName(value);
+  return <Modal title="¿Cómo quieres que te llamemos?" className="welcome-profile">
+    <p>Elige el nombre o apodo que verás en AdamIA. Puedes cambiarlo después en Mi perfil.</p>
+    <form className="functional-form" onSubmit={event => {
+      event.preventDefault();
+      if (name && !pending) void updateProfile({ name });
+    }}>
+      <label htmlFor="welcome-name">Nombre o apodo</label>
+      <input id="welcome-name" value={value} autoComplete="nickname" required maxLength={120}
+        onChange={event => setValue(event.target.value)}/>
+      <div className="actions">
+        <button className="button" disabled={!name || pending}>{pending ? 'Guardando…' : 'Guardar y continuar'}<ArrowRight size={16}/></button>
+        <Link className="text-link" to="/cuenta">Gestionar sesión</Link>
+      </div>
+    </form>
+  </Modal>;
 }
 
 export function SectionHead({ icon: Icon, title, detail, action }: { icon?: LucideIcon; title: string; detail?: string; action?: ReactNode }) {

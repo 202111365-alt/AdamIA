@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { addDays, asDate, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
+import { normalizeProfileName } from './profile-name';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
@@ -27,12 +28,10 @@ async function result<T>(request: PromiseLike<{ data: unknown; error: { message:
   return data as T;
 }
 
-export function defaultProfile(user: User): Profile {
-  const email = user.email || '';
-  const displayName = user.user_metadata.full_name;
+function defaultProfile(user: User): Profile {
   return {
-    name: typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 120) : email.split('@')[0],
-    email, semester: '', theme: 'dark', notifications: true, sidebarPinned: false, accent: null, passingGrade: 11,
+    name: '', email: user.email || '', semester: '', theme: 'dark', notifications: true,
+    sidebarPinned: false, accent: null, passingGrade: 11,
   };
 }
 
@@ -54,7 +53,7 @@ export async function loadAcademicData(user: User): Promise<AppData> {
   const profile = defaultProfile(user);
   if (preference) {
     Object.assign(profile, {
-      name: preference.name || profile.name, semester: preference.semester, theme: preference.theme,
+      name: normalizeProfileName(preference.name), semester: preference.semester, theme: preference.theme,
       notifications: preference.notifications, accent: preference.accent,
       sidebarPinned: preference.sidebar_pinned, passingGrade: Number(preference.passing_grade),
     });

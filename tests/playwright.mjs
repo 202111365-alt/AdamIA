@@ -143,11 +143,24 @@ export default async function checkAdamIA(page) {
     await heading(tab, 'Acceso sin completar');
     require(authorizations === 1, 'No se inició OAuth');
     await login(tab, '/tareas');
+    const welcome = tab.getByRole('dialog', { name: '¿Cómo quieres que te llamemos?' });
+    await welcome.getByLabel('Nombre o apodo').fill('Antonio');
+    await button(tab, 'Guardar y continuar').click();
     await heading(tab, 'Mis tareas');
     await tab.goto(base + '/dashboard');
-    await heading(tab, 'Hola, Estudiante.');
+    await heading(tab, 'Hola, Antonio.');
+    require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
     checks.push('ruta privada, dominio, inicio Google simulado y sesión OTP');
+    await tab.goto(base + '/configuracion');
+    await tab.getByRole('heading', {name:'Mi perfil'}).waitFor();
+    await tab.getByLabel('Nombre o apodo').fill('Anto Pérez');
+    await button(tab, /Guardar cambios/).click();
+    await tab.getByText('Cambios guardados', {exact:true}).waitFor();
+    await tab.goto(base + '/dashboard');
+    await heading(tab, 'Hola, Anto Pérez.');
+    require(rows('adam_preferences')[0].name === 'Anto Pérez', 'El apodo editado no se guardó en preferencias');
+    checks.push('apodo inicial, persistencia y edición desde Mi perfil');
 
     await tab.goto(base + '/cursos');
     await button(tab, 'Nuevo curso').click();
@@ -196,7 +209,7 @@ export default async function checkAdamIA(page) {
 
     const mobile = await newPage(phone);
     await login(mobile);
-    await heading(mobile, 'Hola, Estudiante.');
+    await heading(mobile, 'Hola, Anto Pérez.');
     await tab.goto(base + '/cuenta');
     await button(tab, 'Cerrar sesión').click();
     await heading(tab, 'Ingresa a tu espacio académico');
@@ -208,7 +221,7 @@ export default async function checkAdamIA(page) {
     await mobile.getByLabel('Código que ves en el otro navegador').fill(challenge.approval_code);
     await button(mobile, 'Aprobar este acceso').click();
     await mobile.getByRole('status').getByText(/Acceso aprobado/).waitFor();
-    await heading(tab, 'Hola, Estudiante.');
+    await heading(tab, 'Hola, Anto Pérez.');
     require(qrRedeems === 1, 'El navegador canjeó más de una vez');
     for (const width of [1440, 768, 390]) {
       await tab.setViewportSize({ width, height: 940 });

@@ -11,6 +11,7 @@ import { OrbitArtwork } from './dashboard';
 import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { ReminderEditor } from './academic/reminders';
+import { normalizeProfileName } from './academic/profile-name';
 import { supabase } from './supabase';
 import { statusOf, useData } from './store';
 import type { AppData, Course, Priority, Resource, Status, Task } from './types';
@@ -340,12 +341,13 @@ export function Settings() {
     <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Gestionar sesión</Link>}/>
     <form className="settings-form" onSubmit={async event => {
       event.preventDefault();
-      if (!draft.name.trim()) return;
-      if (await updateProfile({ ...changes, name: draft.name.trim() })) { setChanges({}); setSaved(true); }
+      const name = normalizeProfileName(draft.name);
+      if (!name) return;
+      if (await updateProfile({ ...changes, name })) { setChanges({}); setSaved(true); }
     }}>
       <div className="split">
-        <Card><SectionHead icon={BookOpen} title="Perfil del estudiante"/>
-          <label>Nombre<input required maxLength={120} value={draft.name} onChange={event => update({ name: event.target.value })}/></label>
+        <Card><SectionHead icon={BookOpen} title="Mi perfil"/>
+          <label>Nombre o apodo<input required maxLength={120} autoComplete="nickname" value={draft.name} onChange={event => update({ name: event.target.value })}/></label>
           <label>Correo<input type="email" readOnly value={draft.email}/></label>
           <label>Período académico<input maxLength={30} value={draft.semester} onChange={event => update({ semester: event.target.value })}/></label>
         </Card>

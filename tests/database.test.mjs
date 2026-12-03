@@ -55,7 +55,7 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await db.query("update public.adam_tasks set title = 'Entrega corregida' where id = $1", [task]);
   assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega corregida');
   assert.equal((await db.query('delete from public.adam_events where task_id = $1 returning id', [task])).rows.length, 0);
-  await db.query("insert into public.adam_preferences(accent,sidebar_pinned) values ('#175d97',true)");
+  await db.query("insert into public.adam_preferences(name,accent,sidebar_pinned) values ('Anto Pérez','#175d97',true)");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
   const grade = (await db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Parcial',16,60,'2026-12-01') returning id", [course])).rows[0].id;
   await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), /ADAM_PESO_MAXIMO/);
@@ -81,6 +81,8 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_preferences')).rows.length, 0);
+  await db.query("insert into public.adam_preferences(name) values ('Nombre de la segunda cuenta')");
+  assert.equal((await db.query('select name from public.adam_preferences')).rows[0].name, 'Nombre de la segunda cuenta');
   assert.equal((await db.query('select * from public.adam_messages')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_grades')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_reminders')).rows.length, 0);
@@ -95,6 +97,9 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await as('anon');
   await assert.rejects(db.query('select * from public.adam_courses'));
   await as('authenticated', identities.first);
+  assert.deepEqual((await db.query('select name,accent,sidebar_pinned from public.adam_preferences')).rows, [
+    { name: 'Anto Pérez', accent: '#175d97', sidebar_pinned: true },
+  ]);
   await db.query('delete from public.adam_tasks where id = $1', [task]);
   assert.equal((await db.query('select * from public.adam_events where task_id = $1', [task])).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_reminders where task_id = $1', [task])).rows.length, 0);

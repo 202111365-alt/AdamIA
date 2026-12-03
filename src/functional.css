@@ -21,6 +21,10 @@
   color: var(--text);
 }
 .auth-action { width: 100%; justify-content: space-between; }
+.welcome-profile { width: min(calc(100% - 28px), 470px); }
+.welcome-profile .actions { margin-top: 8px; }
+.welcome-profile .modal-head h2 { font-size: 26px; }
+.dashboard-heading h1 { overflow-wrap: anywhere; }
 .data-notice { margin-bottom: 12px; }
 .data-notice .icon-button { margin-left: auto; }
 .resource-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }

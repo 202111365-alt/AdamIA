@@ -62,7 +62,7 @@ export function Dashboard() {
   const [mapOpen, setMapOpen] = useState(false);
   const now = new Date();
   const today = dateKey(now);
-  const firstName = data.profile.name.trim().split(/\s+/)[0];
+  const profileName = data.profile.name;
   const pending = data.tasks.filter(task => statusOf(task) !== 'Completada').sort((a, b) => a.due.localeCompare(b.due));
   const upcoming = pending.filter(task => task.due >= today);
   const next = upcoming[0] || pending[0];
@@ -78,7 +78,7 @@ export function Dashboard() {
 
   return <div className="dashboard">
     <div className="page-heading dashboard-heading">
-      <div><h1>{firstName ? `Hola, ${firstName}.` : 'Hola.'}</h1><p>Organiza tus entregas y sigue tu progreso académico.</p></div>
+      <div><h1>{profileName ? `Hola, ${profileName}.` : 'Hola.'}</h1><p>Organiza tus entregas y sigue tu progreso académico.</p></div>
       <div className="date-meta"><CalendarDays size={16}/><time dateTime={today}>{formatLongDate(now)}</time></div>
     </div>
     <div className="dashboard-top">

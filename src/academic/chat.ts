@@ -1,6 +1,6 @@
 import { supabase } from '../supabase';
 
-export interface ChatCapabilities { available: boolean; privateInput: boolean; studyMemory?: boolean; pdf: boolean; images: boolean }
+export interface ChatCapabilities { available: boolean; privateInput: boolean; studyMemory?: boolean; pdf: boolean; pdfTextOnly?: boolean; images: boolean }
 type ProposalStatus = 'pending' | 'applied' | 'declined' | 'stale';
 export type ChatProposal = { id: string; message_id: string; thread_id: string; status: ProposalStatus } & (
   | { kind: 'task.create'; payload: { title: string; courseName?: string; due: string; priority: string; courseId: string | null } }

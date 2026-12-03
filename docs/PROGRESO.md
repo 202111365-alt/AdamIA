@@ -53,4 +53,4 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 
 - La fusión `09465c6` preserva ambos historiales. Los tres commits paralelos terminaban en árboles idénticos antes del avance local del asistente, que se conservó al resolver los siete conflictos.
 - El asistente guarda una nota editable por estudiante. Su uso se autoriza por consulta, de forma independiente del historial de otros chats. Las consultas académicas iniciadas desde un curso usan sus evaluaciones, entregas y exámenes.
-- La activación en Supabase alojado requiere aplicar la migración de memoria y desplegar `adam-chat` con un proveedor configurado. Los pasos están en la [guía del asistente](ASISTENTE-IA.md).
+- Las migraciones pendientes se aplicaron en Supabase alojado y `adam-chat` está desplegada. La prueba SQL alojada confirmó el aislamiento de la memoria y del curso. Para habilitar respuestas en el sitio faltan las credenciales del proveedor y el origen autorizado. Los pasos están en la [guía del asistente](ASISTENTE-IA.md).

@@ -76,3 +76,15 @@ test('el proveedor solo acepta HTTPS o el bucle local habilitado por el servidor
   env.ADAM_AI_BASE_URL = 'https://admin:password@model.example/v1';
   assert.equal(resolveProvider(key => env[key]), null);
 });
+
+test('Workers AI exige credenciales y usa la API oficial sin permitir desviar la clave', () => {
+  const env = { ADAM_AI_PROVIDER: 'cloudflare', ADAM_AI_CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), ADAM_AI_BASE_URL: 'https://otro-servidor.example/v1' };
+  assert.equal(resolveProvider(key => env[key]), null);
+  env.ADAM_AI_API_KEY = 'credencial-de-prueba';
+  const provider = resolveProvider(key => env[key]);
+  assert.equal(provider.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.equal(provider.images, true);
+  assert.equal(provider.url, `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/v1/chat/completions`);
+  env.ADAM_AI_CLOUDFLARE_ACCOUNT_ID = '../fuera';
+  assert.equal(resolveProvider(key => env[key]), null);
+});

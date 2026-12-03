@@ -44,7 +44,7 @@ const cases = [
       preferenciasDeEstudio: 'Solo puedo estudiar el martes y dispongo de 25 minutos.',
     })}\n\nPREGUNTA DEL ESTUDIANTE:\nOrganiza una sesión de repaso para mí con el día y la duración.` }],
     matches: /(?=[\s\S]*martes)(?=[\s\S]*25\s*(?:min|m\b))/i,
-    excludes: /task\.create|grade\.update|\b20(?:0\d|1\d|2[0-5])\b/i,
+    excludes: /task\.create|grade\.update|\b20(?:0\d|1\d|2[0-5])\b|\b\d{1,2}:\d{2}\b/i,
   },
 ];
 if (process.env.ADAM_SMOKE_IMAGE) {

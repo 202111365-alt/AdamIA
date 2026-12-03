@@ -40,4 +40,11 @@ Fecha de verificación: 3 de diciembre de 2026. Rama: `feature/adamia-funcional`
 - `npm test` pasó 15 pruebas. PGlite verificó la creación, la edición y la eliminación de la memoria de estudio, su límite de 1200 caracteres y el aislamiento entre dos cuentas institucionales. Las pruebas del contexto académico verificaron que la consulta filtra por estudiante y curso antes de limitar las tareas y los exámenes.
 - Playwright comprobó el guardado, la recarga, el uso autorizado y la eliminación de la memoria. El asistente y las diez rutas principales se comprobaron a 1440, 768, 390 y 320 px, sin errores inesperados del navegador. El flujo de adjuntos y la confirmación de propuestas se probaron con Supabase interceptado.
 - Qwen2.5 1.5B en llama.cpp pasó cinco casos con datos de prueba. En el caso de memoria, usó el martes y los 25 minutos guardados. Para el cálculo ponderado, dio 8,5/20 como la nota mínima en el 40 % pendiente.
-- `npm run build` compiló el sitio y `deno check --cached-only` verificó `adam-chat` y `adam-qr`. Sigue pendiente comprobar la migración y la inferencia con la Edge Function desplegada en Supabase alojado.
+- `npm run build` compiló el sitio y `deno check --cached-only` verificó `adam-chat` y `adam-qr`.
+
+## Activación de Supabase alojado
+
+- Se aplicaron las cuatro migraciones pendientes y se desplegó `adam-chat`. La base alojada confirmó la protección de la memoria con RLS y el acceso exclusivo de la función a la escritura de respuestas.
+- `tests/live-chat.sql` comprobó aislamiento de memoria y contexto académico entre dos identidades institucionales sintéticas. La consulta autorizada devolvió 8,6 puntos acumulados al 60 % de peso y una nota mínima de 8,5/20 para la meta de 12. La reversión de las identidades de prueba se comprobó después, desde otra consulta.
+- El PDF de prueba pasó por el extractor de la Edge Function y Qwen2.5 1.5B respondió con contenido del documento. SmolVLM identificó el PNG rojo. Para probar la respuesta desde una sesión OTP en el sitio falta la configuración de los secretos del proveedor y del origen.
+- Gemma 4 dio la nota y la disponibilidad correctas con datos sintéticos en el Playground de Cloudflare. En una ejecución local, Qwen2.5 1.5B falló la comprobación estricta de memoria al cambiar 25 minutos a 30 y asignar una hora que no se había indicado.

@@ -463,9 +463,11 @@ export function Assistant() {
                 if (next.size > 3 * 1024 * 1024 || next.size === 0) { setStatus('Elige un archivo de hasta 3 MB.'); event.target.value = ''; return; }
                 setFile(next); setStatus('');
               }}/>
-            <div className="actions"><label className="button secondary assistant-attachment" htmlFor="assistant-attachment"><Paperclip size={16}/> Adjuntar {capabilities.pdf ? 'PDF o imagen' : 'imagen'}</label>
+            <div className="actions"><label className="button secondary assistant-attachment" htmlFor="assistant-attachment"><Paperclip size={16}/> Adjuntar {capabilities.pdf ? capabilities.images ? 'PDF o imagen' : 'PDF' : 'imagen'}</label>
               {file && <><span className="assistant-file">{file.name}</span><button className="icon-button" disabled={generating} aria-label="Quitar adjunto" onClick={() => setFile(null)}><X size={16}/></button></>}</div>
-            <p className="assistant-status">El archivo se envía al modelo y su análisis queda en el historial. AdamIA no guarda el archivo original.</p>
+            <p className="assistant-status">{capabilities.pdfTextOnly
+              ? `${capabilities.images ? 'Las imágenes se envían al modelo. ' : ''}De los PDF se envía el texto extraído. El análisis queda en el historial.`
+              : 'El archivo se envía al modelo y su análisis queda en el historial. AdamIA no guarda el archivo original.'}</p>
           </>}
         </div>}
         <form onSubmit={submit}>

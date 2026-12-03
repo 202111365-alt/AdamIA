@@ -1,11 +1,18 @@
 export type Turn = { role: 'user' | 'assistant'; content: string };
 export type Attachment = { mimeType: string; data: string };
-export type Provider = { kind: 'gemini' | 'compatible'; model: string; url: string; key?: string; images: boolean };
+export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare'; model: string; url: string; key?: string; images: boolean };
 
 export function resolveProvider(env: (name: string) => string | undefined): Provider | null {
   const kind = env('ADAM_AI_PROVIDER');
   const model = env('ADAM_AI_MODEL');
   const key = env('ADAM_AI_API_KEY');
+  if (kind === 'cloudflare') {
+    const account = env('ADAM_AI_CLOUDFLARE_ACCOUNT_ID');
+    const selected = model || '@cf/google/gemma-4-26b-a4b-it';
+    if (!key || !account || !/^[a-f0-9]{32}$/i.test(account) || !/^@cf\/[\w-]+\/[\w.-]+$/.test(selected)) return null;
+    return { kind, model: selected, key, images: model ? env('ADAM_AI_IMAGES') === 'true' : true,
+      url: `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions` };
+  }
   if (!model || !/^[\w./:-]{1,120}$/.test(model)) return null;
   if (kind === 'gemini' && key && /^[\w.-]+$/.test(model)) {
     return { kind, model, key, url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, images: true };
@@ -50,7 +57,8 @@ export async function generate(provider: Provider, instruction: string, history:
         { type: 'image_url', image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` } },
       ] : content,
     }))],
-    max_tokens: 950, temperature: .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
+    ...(kind === 'cloudflare' ? { max_completion_tokens: 950, store: false } : { max_tokens: 950 }),
+    temperature: .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
   };
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new ProviderError(response.status);

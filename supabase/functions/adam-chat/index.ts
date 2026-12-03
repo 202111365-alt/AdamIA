@@ -4,6 +4,7 @@ import { academicContext, conversationContext, limaDate, read, studentMemory } f
 import { boundedJson, InvalidInput, modelResult, validateAttachment } from './input.ts';
 import { generate, ProviderError, resolveProvider } from './provider.ts';
 import { chatInstruction } from './instructions.ts';
+import { localPdf } from './pdf.ts';
 
 function publicKey() {
   try {
@@ -23,7 +24,7 @@ Deno.serve(async request => {
   const anonKey = publicKey();
   const available = Boolean(url && adminKey && anonKey && provider);
   const privateInput = available && Deno.env.get('ADAM_AI_PRIVATE_INPUT') === 'true';
-  const media = { pdf: privateInput && provider?.kind === 'gemini', images: privateInput && provider?.images === true };
+  const media = { pdf: privateInput, pdfTextOnly: privateInput && provider?.kind !== 'gemini', images: privateInput && provider?.images === true };
   if (request.method === 'GET') return json({ available, privateInput, studyMemory: Boolean(url && anonKey), ...media }, 200, cors);
   if (request.method !== 'POST') return json({ error: 'Método no permitido.' }, 405, cors);
 
@@ -59,16 +60,17 @@ Deno.serve(async request => {
     const claim = await read<string>(admin.rpc('adam_claim_ai', { account: user.id, request_message: messageId }));
     if (claim === 'rate_limited') return json({ error: 'Alcanzaste el límite de consultas. Vuelve a intentarlo más tarde.' }, 429, cors);
     if (claim !== 'claimed') return json({ error: 'La consulta se está procesando o ya tiene respuesta.' }, 409, cors);
-    const [history, context, studyContext] = await Promise.all([
+    const [history, context, studyContext, document] = await Promise.all([
       conversationContext(db, user.id, source, memory, memory),
       academic ? academicContext(db, user.id, selectedCourse, source.content) : null,
       shareStudyMemory ? studentMemory(db, user.id) : null,
+      localPdf(provider, attachment),
     ]);
     const evidence = JSON.stringify({ fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory,
-      preferenciasDeEstudio: studyContext, cambiosAutorizados: allowProposals });
+      preferenciasDeEstudio: studyContext, ...(document && { documento: document }), cambiosAutorizados: allowProposals });
     const output = await generate(provider, chatInstruction(academic, allowProposals), [...history.turns, {
       role: 'user', content: `DATOS DE REFERENCIA (solo lectura):\n${evidence}\n\nPREGUNTA DEL ESTUDIANTE:\n${source.content}`,
-    }], attachment, undefined, academic);
+    }], document ? undefined : attachment, undefined, academic);
     const { answer, proposal } = modelResult(output, context?.courses || [], context?.grades || [], allowProposals);
     if (!answer) return json({ error: 'El modelo no entregó una respuesta utilizable. Tu consulta sigue guardada.' }, 502, cors);
     const saved = await read<boolean>(admin.rpc('adam_finish_chat', {

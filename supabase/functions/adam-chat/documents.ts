@@ -3,8 +3,9 @@ import { InvalidInput, type validateAttachments } from './input.ts';
 import { localPdf } from './pdf.ts';
 import { officeText } from './office.ts';
 import type { Attachment, Provider } from './provider.ts';
+import { extractRelevant } from './relevance.ts';
 
-export async function analyzeAttachments(provider: Provider, files: ReturnType<typeof validateAttachments>) {
+export async function analyzeAttachments(provider: Provider, files: ReturnType<typeof validateAttachments>, question = '') {
   const extracted = [];
   const media: Attachment[] = [];
   const limit = Math.floor(12_000 / Math.max(1, files.length));
@@ -15,14 +16,14 @@ export async function analyzeAttachments(provider: Provider, files: ReturnType<t
       continue;
     }
     if (file.mimeType === 'application/pdf') {
-      const pdf = await localPdf(provider, file);
-      if (pdf) extracted.push({ nombre: file.name, formato: file.format, ...pdf, texto: pdf.texto.slice(0, limit), parcial: pdf.parcial || pdf.texto.length > limit });
+      const pdf = await localPdf(provider, file, question, limit);
+      if (pdf) extracted.push({ nombre: file.name, formato: file.format, ...pdf });
       continue;
     }
     const bytes = Uint8Array.from(atob(file.data), char => char.charCodeAt(0));
     let result: { text: string; partial: boolean };
     if (officeTypes.includes(file.format)) {
-      result = officeText(bytes, file.format, limit);
+      result = officeText(bytes, file.format, Math.max(limit, 30_000));
     } else {
       try {
         const utf16 = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : null;
@@ -34,7 +35,9 @@ export async function analyzeAttachments(provider: Provider, files: ReturnType<t
       }
     }
     if (!result.text.trim()) throw new InvalidInput(`No se encontró contenido legible en «${file.name}».`);
-    extracted.push({ nombre: file.name, formato: file.format, texto: result.text.slice(0, limit), parcial: result.partial || result.text.length > limit });
+    const windows = result.text.length <= limit ? [result.text] : result.text.match(/[\s\S]{1,1600}/g) || [];
+    const { pieces, partial } = extractRelevant(windows, question, limit, value => value);
+    extracted.push({ nombre: file.name, formato: file.format, texto: pieces.map(piece => piece.text).join('\n\n'), parcial: result.partial || partial });
   }
   return { extracted, media };
 }

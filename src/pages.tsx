@@ -296,6 +296,7 @@ export function Assistant() {
   const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : course ? `Quiero revisar el curso «${course.name}». ` : '');
   const [status, setStatus] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [partialAnswer, setPartialAnswer] = useState('');
   const [removing, setRemoving] = useState(false);
   const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -336,7 +337,7 @@ export function Assistant() {
     const changedThread = activeThread.current !== thread?.id;
     activeThread.current = thread?.id;
     if (changedThread || nearEnd.current) scrollToEnd();
-  }, [thread?.id, lastMessage?.id, proposals]);
+  }, [thread?.id, lastMessage?.id, proposals, partialAnswer]);
 
   useEffect(() => {
     if (!configured) return;
@@ -420,9 +421,10 @@ export function Assistant() {
   async function requestAnswer(messageId: string, attachments: File[] = []) {
     if (!provider || generating) return;
     setGenerating(true);
+    setPartialAnswer('');
     setStatus('Preparando respuesta…');
     try {
-      const problem = await requestChat(messageId, course?.id, attachments);
+      const problem = await requestChat(messageId, course?.id, attachments, delta => setPartialAnswer(current => current + delta));
       if (problem) {
         if ([409, 429].includes(problem.status)) await refresh();
         setStatus(problem.message);
@@ -434,6 +436,7 @@ export function Assistant() {
     } catch {
       setStatus('Tu pregunta quedó guardada. El proveedor no pudo responder en este momento.');
     } finally {
+      setPartialAnswer('');
       setGenerating(false);
     }
   }
@@ -508,6 +511,9 @@ export function Assistant() {
             </div> : <p>{proposal.status === 'applied' ? 'Cambio aplicado.' : proposal.status === 'declined' ? 'Propuesta descartada.' : 'La propuesta caducó o el registro cambió.'}</p>}
           </div>)}
         </article>)}
+        {partialAnswer && history.at(-1)?.role === 'user' && <article className="conversation-message assistant" aria-busy="true">
+          <strong>ADAM IA</strong><p>{partialAnswer}</p>
+        </article>}
       </div> : <div className="assistant-content">
         <OrbitArtwork className="assistant-orbit"/>
         <div className="assistant-welcome">
@@ -523,7 +529,7 @@ export function Assistant() {
       </div>}
       <div className="assistant-composer">
         {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
-        {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
+        {status && !partialAnswer && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
         {provider && lastMessage?.role === 'user' && !generating && (needsFiles
           ? <p className="assistant-status">Vuelve a adjuntar los archivos en un nuevo mensaje para retomar el análisis.</p>
           : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [])}>Solicitar respuesta</button>)}

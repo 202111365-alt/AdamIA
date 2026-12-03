@@ -1,5 +1,32 @@
 # Asistente de AdamIA
 
+## Enrutamiento de GPT-OSS y preparación para Netlify
+
+El selector funciona en el servidor sin gastar una consulta en clasificar. GPT-OSS 20B atiende solicitudes breves. GPT-OSS 120B es el candidato para matemáticas, programación, varias acciones y análisis de documentos. Los modelos tienen presupuestos separados de 1400 y 3200 tokens de salida. Ante una cuota agotada o un fallo recuperable, AdamIA puede pasar al proveedor base configurado si todavía no mostró texto. El modelo base sigue siendo el local en desarrollo.
+
+Las respuestas conversacionales compatibles llegan por SSE. AdamIA guarda la respuesta completa una vez y conserva las propuestas de Core como lotes que deben confirmarse. Los recuerdos siguen siendo privados y se recuperan por relevancia para la pregunta. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
+
+| Proveedor | Uso previsto sin contratar un plan | Privacidad documentada |
+| --- | --- | --- |
+| **GroqCloud** | Primera opción para ambos tamaños. La tabla Free indica 30 solicitudes/min, 1000/día, 8000 tokens/min y 200 000/día para cada modelo. Verifica los límites reales de la organización. | La inferencia estándar no suele almacenarse. Groq puede registrar entradas y salidas para fiabilidad o abuso hasta 30 días, con posibles obligaciones legales. Revisa y configura los controles de datos antes de enviar información académica. [Cuotas](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |
+| **Cloudflare Workers AI** | Alternativa para 20B y 120B. Workers Free incluye 10 000 neuronas diarias y bloquea el exceso. | La inferencia estándar sin estado tiene retención cero y el contenido no se usa para entrenamiento. Hay excepciones legales y de seguridad. Batch, almacenamiento y registros o caché de AI Gateway tienen sus propias condiciones. [Cuotas](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Datos](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
+
+### Configuración para una publicación posterior
+
+1. `netlify.toml` prepara `npm run build`, el directorio `dist` y la redirección para las rutas de la SPA. En Netlify se configurarán `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true`. El build de Netlify desactiva la redirección a localhost. [Vite en Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+2. El backend seguirá en la función `adam-chat` de Supabase. Para usar solo inferencia alojada deja sin proveedor base local y configura `ADAM_AI_ROUTE_PROVIDER=groq` con `ADAM_AI_GROQ_API_KEY`. Para Cloudflare usa `ADAM_AI_ROUTE_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` y `ADAM_AI_CLOUDFLARE_API_TOKEN`. Guarda estas credenciales como secretos de la función y verifica que la cuenta permanezca gratuita. [Claves GroqCloud](https://console.groq.com/keys) · [Tokens Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Secretos de funciones Supabase](https://supabase.com/docs/guides/functions/secrets)
+3. Añade el origen HTTPS exacto de Netlify a `ADAM_APP_ORIGIN` y a los orígenes de redirección de Supabase Auth. Habilita `ADAM_AI_CORE_ACTIONS=true` para los lotes de Core en la función alojada. El backend exige un JWT institucional y respeta el acceso por cuenta. [Autenticación de funciones](https://supabase.com/docs/guides/functions/auth-headers)
+4. Antes de habilitar contexto académico, memoria o archivos en un proveedor alojado, comprueba sus controles y añade `ADAM_AI_PRIVATE_INPUT=true` y `ADAM_AI_CLOUD_PRIVATE_INPUT=true`. Cada estudiante debe conservar los permisos que elija en Configuración. El enrutador deja el contexto privado con el proveedor base autorizado si el nuevo proveedor carece de esa habilitación.
+5. GPT-OSS recibe texto. Para imágenes en el despliegue configura un proveedor visual aprobado mediante `ADAM_AI_VISION_PROVIDER`, `ADAM_AI_VISION_MODEL` y `ADAM_AI_VISION_API_KEY`; un endpoint compatible también requiere `ADAM_AI_VISION_BASE_URL` HTTPS. AdamIA combina la evidencia visual con el modelo de texto. Las claves de proveedor quedan en Supabase y el sitio futuro no requiere la computadora del estudiante.
+
+### Comparación inicial con problemas universitarios
+
+La prueba usa el ajuste por mínimos cuadrados del examen final de **MIT 18.06** y los ejercicios 2-1(c) y 2-3 de **MIT 6.006**. La pauta exige que el ajuste dé `C=8` y `D=-2` con residuo cero, la recurrencia dé `Θ(n log² n)` y la búsqueda acote desde ambos extremos antes de la búsqueda binaria. [Examen de álgebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/resources/mit18_06s10_final_answers/) · [Soluciones de algoritmos](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/b06b8a8baf9b15f98947e75bae55b8bf_MIT6_006S20_ps2-solutions.pdf)
+
+Qwen2.5 1.5B local obtuvo **0 de 3** en una sola consulta. Cambió el modelo exponencial, no llegó a la cota correcta y omitió la búsqueda. El ensayo es pequeño y solo orienta la selección. `node --env-file=.env.adam-chat.local tests/benchmark-core.mjs` repite la prueba. Si se configura uno de los proveedores alojados, el script pide confirmar la cuota gratuita con `ADAM_BENCH_FREE_CONFIRMED=true` antes de enviar la misma consulta a los dos tamaños.
+
+Los ensayos de GPT-OSS 20B y 120B en el Playground público de Workers AI terminaron sin una respuesta final puntuable. La demostración de OpenAI pidió iniciar sesión en Hugging Face. La comparación por API espera una clave de una cuenta Free. El código y las pruebas locales funcionan sin esa clave. [Playground de Workers AI](https://playground.ai.cloudflare.com/models) · [Demo de GPT-OSS](https://gpt-oss.com/)
+
 ## AdamIA Core
 
 En **Configuración → Privacidad del asistente**, habilita y guarda los permisos que quieras conceder. Por ejemplo, con contexto académico, pide «Crea el curso Cálculo Vectorial y agrega en ese curso la tarea Portafolio para el 20 de diciembre de 2030 con prioridad Alta». AdamIA identifica la acción desde el chat. Revisa y confirma o descarta el lote antes de que cambien tus datos.

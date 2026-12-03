@@ -1,11 +1,19 @@
+import { chatEvents } from '../../../src/academic/chat-events.ts';
+
 export type Turn = { role: 'user' | 'assistant'; content: string };
 export type Attachment = { mimeType: string; data: string };
-export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare'; model: string; url: string; key?: string; images: boolean; temperature?: number };
+export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare' | 'groq'; model: string; url: string; key?: string; images: boolean; temperature?: number; effort?: 'low' | 'medium'; maxTokens?: number };
+export type GenerationOptions = { onDelta?: (value: string) => void; signal?: AbortSignal; send?: typeof fetch };
 
 export function resolveProvider(env: (name: string) => string | undefined): Provider | null {
   const kind = env('ADAM_AI_PROVIDER');
   const model = env('ADAM_AI_MODEL');
   const key = env('ADAM_AI_API_KEY');
+  if (kind === 'groq') {
+    const selected = model || 'openai/gpt-oss-20b';
+    if (!key || !/^openai\/gpt-oss-(?:20|120)b$/.test(selected)) return null;
+    return { kind, model: selected, key, images: false, url: 'https://api.groq.com/openai/v1/chat/completions' };
+  }
   if (kind === 'cloudflare') {
     const account = env('ADAM_AI_CLOUDFLARE_ACCOUNT_ID');
     const selected = model || '@cf/google/gemma-4-26b-a4b-it';
@@ -52,12 +60,14 @@ export async function modelAvailable(provider: Provider | null) {
   }
 }
 
-export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment | Attachment[], timeout = 32_000, structured: boolean | Record<string, unknown> = false) {
+export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment | Attachment[], timeout = 32_000, structured: boolean | Record<string, unknown> = false, options: GenerationOptions = {}) {
   const { kind, key, url, model } = provider;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers[kind === 'gemini' ? 'x-goog-api-key' : 'Authorization'] = kind === 'gemini' ? key : `Bearer ${key}`;
   const last = history.length - 1;
   const attachments = Array.isArray(attachment) ? attachment : attachment ? [attachment] : [];
+  const streaming = Boolean(options.onDelta && kind !== 'gemini' && !structured);
+  const gptOss = /(?:^|\/)gpt-oss-(?:20|120)b$/.test(model);
   const body = kind === 'gemini' ? {
     systemInstruction: { parts: [{ text: instruction }] },
     contents: history.map(({ role, content }, index) => ({
@@ -74,12 +84,36 @@ export async function generate(provider: Provider, instruction: string, history:
         ...attachments.map(file => ({ type: 'image_url', image_url: { url: `data:${file.mimeType};base64,${file.data}` } })),
       ] : content,
     }))],
-    ...(kind === 'cloudflare' ? { max_completion_tokens: 950, store: false } : { max_tokens: 950 }),
-    temperature: provider.temperature ?? .3, stream: false,
-    ...(structured && { response_format: { type: 'json_object', ...(typeof structured === 'object' && { schema: structured }) } }),
+    ...(kind === 'cloudflare' || kind === 'groq' ? { max_completion_tokens: provider.maxTokens ?? 950 } : { max_tokens: provider.maxTokens ?? 950 }),
+    ...(kind === 'cloudflare' && { store: false }),
+    ...(gptOss && { reasoning_effort: provider.effort || 'low' }),
+    ...(kind === 'groq' && { include_reasoning: false }),
+    temperature: provider.temperature ?? .3, stream: streaming,
+    ...(structured && { response_format: { type: 'json_object', ...(kind === 'compatible' && typeof structured === 'object' && { schema: structured }) } }),
   };
-  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeout) });
+  const limit = AbortSignal.timeout(timeout);
+  const signal = options.signal ? AbortSignal.any([limit, options.signal]) : limit;
+  const response = await (options.send || fetch)(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal });
   if (!response.ok) throw new ProviderError(response.status);
+  if (streaming && response.body && response.headers.get('content-type')?.includes('text/event-stream')) {
+    let content = '';
+    let finished = false;
+    for await (const event of chatEvents(response.body)) {
+      if (event === '[DONE]') { finished = true; break; }
+      const chunk = JSON.parse(event);
+      if (chunk.error) throw new ProviderError(502);
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason === 'stop') finished = true;
+      const delta = choice?.delta?.content;
+      if (typeof delta !== 'string') continue;
+      const text = delta.slice(0, 12_000 - content.length);
+      content += text;
+      if (text) options.onDelta?.(text);
+      if (content.length >= 12_000) return content.trim();
+    }
+    if (!finished) throw new ProviderError(502);
+    return content.trim();
+  }
   if (kind === 'gemini') {
     const data = await response.json() as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
     return data.candidates?.[0]?.content?.parts?.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('\n').trim() || '';

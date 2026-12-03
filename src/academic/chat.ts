@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { chatEvents } from './chat-events';
 
 export interface ChatCapabilities {
   available: boolean;
@@ -58,11 +59,20 @@ function encode(file: File) {
   });
 }
 
-export async function requestChat(messageId: string, courseId: string | undefined, files: File[]) {
+export async function requestChat(messageId: string, courseId: string | undefined, files: File[], onDelta?: (text: string) => void) {
   const attachments = files.length ? await Promise.all(files.map(encode)) : undefined;
-  const result = await supabase?.functions.invoke<{ saved: boolean }>('adam-chat', { body: { messageId, courseId, attachments } });
-  if (result?.data?.saved) return null;
+  const result = await supabase?.functions.invoke<{ saved: boolean } | Response>('adam-chat', { body: { messageId, courseId, attachments, stream: Boolean(onDelta) } });
   const fallback = 'Tu pregunta quedó guardada. El asistente no pudo responder en este momento.';
+  if (result?.data instanceof Response) {
+    if (result.data.body) for await (const event of chatEvents(result.data.body)) {
+      const part = JSON.parse(event);
+      if (typeof part.delta === 'string') onDelta?.(part.delta);
+      if (part.saved === true) return null;
+      if (typeof part.error === 'string') return { message: part.error.slice(0, 260), status: Number(part.status) || 0 };
+    }
+    return { message: 'La respuesta se interrumpió. Tu pregunta sigue en el historial.', status: 0 };
+  }
+  if (result?.data?.saved) return null;
   if (result?.error?.context instanceof Response) {
     const { status } = result.error.context;
     const payload = await result.error.context.json().catch(() => null);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { localChatEndpoint } from '../src/academic/chat-transport.ts';
+import { chatEvents } from '../src/academic/chat-events.ts';
 import { pdfFixture } from './pdf-fixture.ts';
 import { officeFiles } from './office-fixture.mjs';
 
@@ -58,6 +59,24 @@ assert.ok(capabilities.available && capabilities.privateInput, 'Verifica la clav
 try {
   const first = await createStudent();
   const second = await createStudent();
+  const streaming = await question(first, '¿Cuánto es 7 por 8? Responde en una frase.');
+  const liveResponse = await ask(first, streaming.messageId, { stream: true });
+  assert.equal(liveResponse.status, 200);
+  assert.match(liveResponse.headers.get('content-type') || '', /text\/event-stream/);
+  let progressive = '', saved = false;
+  for await (const chunk of chatEvents(liveResponse.body)) {
+    const event = JSON.parse(chunk);
+    if (typeof event.delta === 'string') {
+      assert.equal(saved, false, 'El texto debe llegar antes de la confirmación de persistencia.');
+      progressive += event.delta;
+    }
+    if (event.saved) saved = true;
+  }
+  assert.ok(saved && /56/.test(progressive), 'La respuesta real debe transmitirse y guardarse.');
+  const streamedMessage = read(await first.db.from('adam_messages').select('content').eq('thread_id', streaming.threadId)
+    .eq('role', 'assistant').single(), 'Leer respuesta transmitida');
+  assert.equal(streamedMessage.content, progressive.trim());
+  console.log('Respuesta real recibida por fragmentos y guardada una vez en Supabase.');
   read(await first.db.from('adam_study_memory').insert({ user_id: first.id, study_context: 'Mi palabra de estudio es Jacaranda.' }), 'Memoria A');
   read(await second.db.from('adam_study_memory').insert({ user_id: second.id, study_context: 'Mi palabra de estudio es Ceibo.' }), 'Memoria B');
   assert.deepEqual(read(await second.db.from('adam_study_memory').select('study_context').eq('user_id', first.id), 'Aislamiento de memoria'), []);
@@ -107,8 +126,9 @@ try {
 
   if (process.env.ADAM_SMOKE_IMAGE) {
     assert.ok(capabilities.images, 'Habilita la visión en el modelo local.');
+    await enable(second, { chat_academic: true });
     const attachment = { mimeType: 'image/png', data: (await readFile(process.env.ADAM_SMOKE_IMAGE)).toString('base64') };
-    assert.match((await answer(first, '¿Cuál es el color predominante de esta imagen?', { attachment })).content, /\b(rojo|roja|red)\b/i);
+    assert.match((await answer(second, '¿Cuál es el color predominante de esta imagen?', { attachment })).content, /\b(rojo|roja|red)\b/i);
     console.log('Imagen roja de prueba analizada por el modelo local.');
   }
 } finally {

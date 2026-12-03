@@ -53,6 +53,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
       messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.', created_at: new Date().toISOString() });
+      if (submissions.length === 1 && submissions[0].stream === true) return route.fulfill({
+        headers: { 'access-control-allow-origin': '*', 'content-type': 'text/event-stream' },
+        body: 'data: {"delta":"Respuesta de prueba"}\n\ndata: {"delta":" de interfaz."}\n\ndata: {"saved":true,"status":200}\n\n',
+      });
       if (submissions.length === 2) drafts.push({ id: crypto.randomUUID(), message_id: id, thread_id: threadId, kind: 'core.batch',
         status: 'pending', payload: { actions: [{ summary: 'Crear tarea «Ejercicio temporal»' }] } });
       return reply({ saved: true });
@@ -135,6 +139,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await b('Enviar consulta').click();
     await tab.getByText('Respuesta de prueba de interfaz.', { exact: true }).waitFor();
     check(submissions[0].attachments.map(item => item.name).join(',') === 'Apuntes.docx,Notas.xlsx', 'La solicitud no incluyó los dos adjuntos');
+    check(submissions[0].stream === true, 'El cliente no solicitó respuesta progresiva');
     check(messages.some(message => message.content.includes('Compara mis dos archivos.')), 'Se perdió el comentario');
     check(!Object.keys(submissions[0]).some(key => key.startsWith('share')), 'El navegador envió permisos junto con la consulta');
     await tab.getByLabel('Tu pregunta').fill('Crea una tarea para resolver el ejercicio.');

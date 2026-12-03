@@ -1,6 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { InvalidInput } from './input.ts';
 import type { Turn } from './provider.ts';
+import { rankRelevant } from './relevance.ts';
 
 export const limaDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
 
@@ -66,26 +67,28 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   } };
 }
 
-export async function studentMemory(db: SupabaseClient, userId: string, includeNamed = false) {
+export async function studentMemory(db: SupabaseClient, userId: string, includeNamed = false, question = '') {
   const saved = await read<{ study_context: string } | null>(db.from('adam_study_memory').select('study_context')
     .eq('user_id', userId).maybeSingle());
   if (includeNamed) {
-    const { data, error } = await db.from('adam_memories').select('title,content').eq('user_id', userId).order('title').limit(8);
+    const { data, error } = await db.from('adam_memories').select('title,content').eq('user_id', userId).order('title').order('id').limit(120);
     if (error && error.code !== 'PGRST205') throw error;
-    return [saved?.study_context, ...(data || []).map(row => `${row.title}: ${row.content.slice(0, 400)}`)].filter(Boolean).join('\n') || null;
+    const relevant = rankRelevant(data || [], question, row => `${row.title} ${row.content}`).slice(0, 6);
+    return [saved?.study_context, ...relevant.map(row => `${row.title}: ${row.content.slice(0, 400)}`)].filter(Boolean).join('\n') || null;
   }
   return saved?.study_context ?? null;
 }
 
-export async function conversationContext(db: SupabaseClient, userId: string, source: { thread_id: string; created_at: string }, includePrivate: boolean, includePrevious: boolean) {
+export async function conversationContext(db: SupabaseClient, userId: string, source: { thread_id: string; created_at: string; content?: string }, includePrivate: boolean, includePrevious: boolean) {
   const same = db.from('adam_messages').select('role,content').eq('user_id', userId).eq('thread_id', source.thread_id)
     .lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(10);
   if (!includePrivate) same.eq('ai_private', false);
-  const older = includePrevious ? read<Turn[]>(db.from('adam_messages').select('role,content').eq('user_id', userId)
-    .neq('thread_id', source.thread_id).lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(6)) : [];
+  const older = includePrevious ? read<(Turn & { created_at: string })[]>(db.from('adam_messages').select('role,content,created_at').eq('user_id', userId)
+    .neq('thread_id', source.thread_id).lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(36)) : [];
   const [turns, other] = await Promise.all([read<Turn[]>(same), older]);
   return {
     turns: turns.reverse().map(turn => ({ ...turn, content: turn.content.slice(0, 1100) })),
-    memory: other.reverse().map(turn => ({ ...turn, content: turn.content.slice(0, 600) })),
+    memory: rankRelevant(other, source.content || '', turn => turn.content).slice(0, 6).sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map(({ role, content }) => ({ role, content: content.slice(0, 600) })),
   };
 }

@@ -1,5 +1,7 @@
 # Progreso funcional de AdamIA
 
+La [guía del asistente](ASISTENTE-IA.md) documenta los modelos evaluados, los permisos sobre datos privados y los pasos de activación en Supabase.
+
 La [matriz de auditoría funcional](AUDITORIA-FUNCIONAL.md) contiene los resultados del 3 de diciembre de 2026 y distingue Supabase alojado, PostgreSQL local y Playwright.
 
 ## Publicación HTTPS y QR

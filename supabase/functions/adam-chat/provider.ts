@@ -1,0 +1,63 @@
+export type Turn = { role: 'user' | 'assistant'; content: string };
+export type Attachment = { mimeType: string; data: string };
+export type Provider = { kind: 'gemini' | 'compatible'; model: string; url: string; key?: string; images: boolean };
+
+export function resolveProvider(env: (name: string) => string | undefined): Provider | null {
+  const kind = env('ADAM_AI_PROVIDER');
+  const model = env('ADAM_AI_MODEL');
+  const key = env('ADAM_AI_API_KEY');
+  if (!model || !/^[\w./:-]{1,120}$/.test(model)) return null;
+  if (kind === 'gemini' && key && /^[\w.-]+$/.test(model)) {
+    return { kind, model, key, url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, images: true };
+  }
+  if (kind !== 'compatible') return null;
+  try {
+    const url = new URL(env('ADAM_AI_BASE_URL') || '');
+    const local = env('ADAM_AI_ALLOW_LOCALHOST') === 'true' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) return null;
+    return { kind, model, key, images: env('ADAM_AI_IMAGES') === 'true', url: `${url.href.replace(/\/$/, '')}/chat/completions` };
+  } catch {
+    return null;
+  }
+}
+
+export class ProviderError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super('El proveedor no respondió.');
+    this.status = status;
+  }
+}
+
+export async function generate(provider: Provider, instruction: string, history: Turn[], attachment?: Attachment, timeout = 32_000, structured = false) {
+  const { kind, key, url, model } = provider;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (key) headers[kind === 'gemini' ? 'x-goog-api-key' : 'Authorization'] = kind === 'gemini' ? key : `Bearer ${key}`;
+  const last = history.length - 1;
+  const body = kind === 'gemini' ? {
+    systemInstruction: { parts: [{ text: instruction }] },
+    contents: history.map(({ role, content }, index) => ({
+      role: role === 'assistant' ? 'model' : 'user',
+      parts: index === last && attachment ? [{ text: content }, { inlineData: attachment }] : [{ text: content }],
+    })),
+    generationConfig: { maxOutputTokens: 1000, temperature: .3, ...(structured && { responseMimeType: 'application/json' }) },
+  } : {
+    model,
+    messages: [{ role: 'system', content: instruction }, ...history.map(({ role, content }, index) => ({
+      role,
+      content: index === last && attachment ? [
+        { type: 'text', text: content },
+        { type: 'image_url', image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` } },
+      ] : content,
+    }))],
+    max_tokens: 950, temperature: .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
+  };
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) throw new ProviderError(response.status);
+  if (kind === 'gemini') {
+    const data = await response.json() as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+    return data.candidates?.[0]?.content?.parts?.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('\n').trim() || '';
+  }
+  const data = await response.json() as { choices?: { message?: { content?: string } }[] };
+  return data.choices?.[0]?.message?.content?.trim() || '';
+}

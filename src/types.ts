@@ -1,5 +1,5 @@
 export type Status='Pendiente'|'En progreso'|'Completada';export type Priority='Alta'|'Media'|'Baja';
-export interface Course{id:string;name:string;teacher:string;progress:number;color:string;favorite:boolean;description:string;units:string[];grade:number|null}
+export interface Course{id:string;name:string;teacher:string;progress:number;color:string;favorite:boolean;description:string;units:string[];grade:number|null;passingGrade?:number|null}
 export interface Task{id:string;title:string;courseId:string;due:string;priority:Priority;status:Status;progress:number}
 export interface EventItem{id:string;title:string;date:string;time:string;type:'Clase'|'Examen'|'Tarea'|'Estudio';courseId?:string;taskId?:string}
 export interface Resource{id:string;title:string;courseId:string;type:'PDF'|'Video'|'Enlace'|'Nota';favorite:boolean;url?:string;size?:string;content?:string}

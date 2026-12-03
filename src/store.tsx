@@ -11,6 +11,7 @@ interface Store {
   clearError: () => void;
   saveCourse: (course: Course) => Mutation;
   deleteCourse: (id: string) => Mutation;
+  saveCourseGoal: (id: string, goal: number | null) => Mutation;
   saveTask: (task: Task) => Mutation;
   deleteTask: (id: string) => Mutation;
   saveEvent: (event: EventItem) => Mutation;
@@ -92,6 +93,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       data, error, pending, clearError: () => setError(''), refresh,
       saveCourse: course => write(() => academicRepository.saveCourse(course)),
       deleteCourse: id => write(() => academicRepository.deleteCourse(id)),
+      saveCourseGoal: (id, goal) => write(() => academicRepository.saveCourseGoal(id, goal)),
       saveTask: task => write(() => academicRepository.saveTask(task)),
       deleteTask: id => write(() => academicRepository.deleteTask(id)),
       saveEvent: event => write(() => academicRepository.saveEvent(event)),

@@ -7,7 +7,7 @@ import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, St
 
 type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & { sidebar_pinned: boolean; passing_grade: number }>;
-type CourseRow = Row<Omit<Course, 'progress' | 'grade'>>;
+type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
 type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
@@ -86,10 +86,10 @@ export async function loadAcademicData(user: User): Promise<AppData> {
   const grades = gradeRows.map(({ id, course_id, title, score, weight, assessed_on }) => ({
     id, title, courseId: course_id, score: Number(score), weight: Number(weight), assessedOn: assessed_on,
   }));
-  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units }) => {
+  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade }) => {
     const courseTasks = tasks.filter(task => task.courseId === id);
     return {
-      id, name, teacher, color, favorite, description, units,
+      id, name, teacher, color, favorite, description, units, passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
       progress: courseTasks.length ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
       grade: gradeSummary(grades.filter(grade => grade.courseId === id), 0).average,
     };
@@ -129,6 +129,7 @@ export const academicRepository = {
   saveCourse: ({ id, name, teacher, color, favorite, description, units }: Course) =>
     result(client().from('adam_courses').upsert({ id, name, teacher, color, favorite, description, units })),
   deleteCourse: (id: string) => remove('adam_courses', id),
+  saveCourseGoal: (id: string, goal: number | null) => changed(client().from('adam_courses').update({ passing_grade: goal }).eq('id', id).select('id').maybeSingle()),
   saveTask: ({ id, title, courseId, due, priority, status, progress }: Task) =>
     result(client().from('adam_tasks').upsert({ id, course_id: courseId || null, title, due, priority, status, progress })),
   deleteTask: (id: string) => remove('adam_tasks', id),

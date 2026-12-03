@@ -4,7 +4,7 @@ import { ChartNoAxesCombined, Clock3, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Card, CountStrip, Empty, Modal, SectionHead, Title } from '../components';
 import { dateKey, formatDate } from '../dates';
 import { useData } from '../store';
-import type { Grade, StudySession } from '../types';
+import type { Course, Grade, StudySession } from '../types';
 import { gradeSummary, projectedGrade, replaceEvaluation } from './calculations';
 
 const decimal = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
@@ -16,7 +16,7 @@ export default function Grades() {
   const [editor, setEditor] = useState<Grade | null | undefined>();
   const [removing, setRemoving] = useState<Grade | null>(null);
   const grades = data.grades.filter(item => item.courseId === course?.id);
-  const summary = gradeSummary(grades, data.profile.passingGrade);
+  const summary = gradeSummary(grades, course?.passingGrade ?? data.profile.passingGrade);
 
   return <div className="flow">
     <Title title="Calificaciones" sub="Registra tus evaluaciones y simula el resultado final." action={course &&
@@ -40,7 +40,7 @@ export default function Grades() {
               <button className="icon-button danger" aria-label={`Eliminar calificación: ${grade.title}`} onClick={() => setRemoving(grade)}><Trash2 size={16}/></button></div>
           </div>) : <Empty>Aún no hay evaluaciones registradas.</Empty>}
         </Card>
-        <Simulator key={course.id} grades={grades}/>
+        <Simulator key={course.id} course={course} grades={grades}/>
       </div>
     </>}
     {editor !== undefined && course && <GradeEditor grade={editor} courseId={course.id} grades={grades} onClose={() => setEditor(undefined)}/>}
@@ -53,9 +53,11 @@ export default function Grades() {
   </div>;
 }
 
-function Simulator({ grades }: { grades: Grade[] }) {
-  const { data, updateProfile, pending } = useData();
-  const [goal, setGoal] = useState(String(data.profile.passingGrade));
+function Simulator({ course, grades }: { course: Course; grades: Grade[] }) {
+  const { data, updateProfile, saveCourseGoal, pending } = useData();
+  const savedGoal = course.passingGrade ?? data.profile.passingGrade;
+  const [editedGoal, setGoal] = useState<string | null>(null);
+  const goal = editedGoal ?? String(savedGoal);
   const [estimate, setEstimate] = useState('14');
   const [replacementId, setReplacementId] = useState('');
   const [replacementScore, setReplacementScore] = useState('');
@@ -70,10 +72,20 @@ function Simulator({ grades }: { grades: Grade[] }) {
   const needed = summary.needed;
   return <Card>
     <SectionHead title="Simulador de aprobación" detail="Usa una meta y una proyección propias. Las simulaciones no se guardan como notas."/>
-    <form className="functional-form" onSubmit={event => { event.preventDefault(); if (valid) void updateProfile({ passingGrade: target }); }}>
+    <form className="functional-form" onSubmit={async event => {
+      event.preventDefault();
+      if (!valid) return;
+      const saved = course.passingGrade === undefined ? await updateProfile({ passingGrade: target }) : await saveCourseGoal(course.id, target);
+      if (saved) setGoal(null);
+    }}>
       <label>Meta sobre 20<input type="number" min="0" max="20" step=".01" value={goal} required onChange={event => setGoal(event.target.value)}/></label>
       {summary.remaining > 0 && <label>Nota estimada en el peso pendiente<input type="number" min="0" max="20" step=".01" value={estimate} onChange={event => setEstimate(event.target.value)}/></label>}
-      <button className="button secondary" disabled={pending || target === data.profile.passingGrade}>Guardar meta</button>
+      <div className="actions">
+        <button className="button secondary" disabled={pending || !valid || target === savedGoal}>Guardar meta</button>
+        {typeof course.passingGrade === 'number' && <button type="button" className="button secondary" disabled={pending} onClick={async () => {
+          if (await saveCourseGoal(course.id, null)) setGoal(null);
+        }}>Usar meta general</button>}
+      </div>
     </form>
     {grades.length > 0 && <div className="functional-form">
       <label>Sustituir evaluación en la simulación<select value={replaced?.id || ''} onChange={event => { setReplacementId(event.target.value); setReplacementScore(''); }}>

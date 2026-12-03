@@ -89,6 +89,45 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await claimFollowup(), 'claimed');
   assert.equal(await claimFollowup(), 'duplicate');
 
+  const taskDraft = { kind: 'task.create', courseId: course, title: 'Propuesta temporal', due: '2026-12-21', priority: 'Media' };
+  const finishChat = async (messageId, draft) => (await db.query(
+    'select public.adam_finish_chat($1,$2,$3,true,$4) as ok', [identities.first, messageId, 'Propuesta para revisar.', JSON.stringify(draft)],
+  )).rows[0].ok;
+  assert.equal(await finishChat(followup.messageId, taskDraft), true);
+  assert.equal(await finishChat(followup.messageId, taskDraft), false);
+  await as('authenticated', identities.first);
+  const proposal = (await db.query("select id from public.adam_chat_proposals where kind = 'task.create'")).rows[0].id;
+  const countDraft = async () => (await db.query("select id from public.adam_tasks where title = 'Propuesta temporal'")).rows.length;
+  const decide = async (id, action) => (await db.query('select public.adam_confirm_chat_change($1,$2) as result', [id, action])).rows[0].result;
+  assert.equal(await countDraft(), 0);
+  assert.equal((await db.query('select ai_private from public.adam_messages where id = $1', [followup.messageId])).rows[0].ai_private, true);
+  const courseOutcome = async () => (await db.query('select * from public.adam_chat_outcomes(array[$1::uuid])', [course])).rows;
+  assert.equal(Number((await courseOutcome())[0].goal), 11);
+  await db.query('update public.adam_courses set passing_grade = 12.5 where id = $1', [course]);
+  assert.equal(Number((await courseOutcome())[0].goal), 12.5);
+  assert.equal(Number((await courseOutcome())[0].weight), 65);
+  assert.equal(Number((await courseOutcome())[0].contribution), 10.4);
+  await assert.rejects(db.query("update public.adam_chat_proposals set status = 'applied' where id = $1", [proposal]));
+  await as('authenticated', identities.second);
+  assert.deepEqual(await courseOutcome(), []);
+  assert.equal((await db.query('select id from public.adam_chat_proposals')).rows.length, 0);
+  assert.equal(await decide(proposal, true), 'missing');
+  await as('authenticated', identities.first);
+  assert.equal(await decide(proposal, true), 'applied');
+  assert.equal(await decide(proposal, true), 'applied');
+  assert.equal(await countDraft(), 1);
+  const draftEvent = await db.query("select title from public.adam_events where title = 'Propuesta temporal'");
+  assert.equal(draftEvent.rows.length, 1);
+  const replace = (await db.query('select public.adam_add_message($1, $2) as entry', [thread, 'Cambia la nota de prueba'])).rows[0].entry;
+  await as('service_role');
+  assert.equal((await db.query('select public.adam_claim_ai($1,$2) as result', [identities.first, replace.messageId])).rows[0].result, 'claimed');
+  assert.equal(await finishChat(replace.messageId, { kind: 'grade.update', gradeId: grade, score: 18, expectedScore: 16 }), true);
+  await as('authenticated', identities.first);
+  const gradeDraft = (await db.query("select id from public.adam_chat_proposals where kind = 'grade.update'")).rows[0].id;
+  await db.query('update public.adam_grades set score = 17 where id = $1', [grade]);
+  assert.equal(await decide(gradeDraft, true), 'stale');
+  assert.equal(Number((await db.query('select score from public.adam_grades where id = $1', [grade])).rows[0].score), 17);
+
   await as('authenticated', identities.second);
   for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages']) {
     assert.equal((await db.query(`select user_id from public.adam_${table}`)).rows.length, 0);

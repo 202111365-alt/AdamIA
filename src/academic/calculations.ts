@@ -20,6 +20,10 @@ export function projectedGrade(grades: WeightedGrade[], estimate: number) {
   return ((summary.average ?? 0) * summary.weight + estimate * summary.remaining) / 100;
 }
 
+export function replaceEvaluation<T extends WeightedGrade & { id: string }>(grades: T[], id: string, score: number): T[] {
+  return grades.map(grade => grade.id === id ? { ...grade, score } : grade);
+}
+
 export function finiteAverage(values: (number | null)[]) {
   const known = values.filter((value): value is number => value !== null && Number.isFinite(value));
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;

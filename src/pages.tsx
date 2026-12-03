@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
   CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
@@ -64,8 +64,10 @@ export function Courses() {
 
 export function CourseDetail() {
   const { id } = useParams();
-  const { data } = useData();
+  const { data, deleteCourse, pending } = useData();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const course = data.courses.find(item => item.id === id);
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
   const tasks = data.tasks.filter(task => task.courseId === course.id);
@@ -73,26 +75,31 @@ export function CourseDetail() {
 
   return <div className="flow">
     <div className="section-head"><Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
-      <button className="button secondary" onClick={() => setEditing(true)}><Pencil size={16}/> Editar curso</button></div>
+      <div className="actions"><button className="button secondary" onClick={() => setEditing(true)}><Pencil size={16}/> Editar curso</button>
+        <button className="icon-button danger" aria-label="Eliminar curso" onClick={() => setRemoving(true)}><Trash2 size={16}/></button></div></div>
     <section className="course-banner">
       <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
       <div className="course-score"><strong>{course.progress}%</strong><span>del curso completado</span><ProgressBar value={course.progress}/></div>
     </section>
     <div className="split">
-      <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.map((unit, index) => <div className="row unit-row" key={unit}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>)}</Card>
+      <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.length ? course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>) : <Empty>Aún no hay unidades.</Empty>}</Card>
       <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p>
         <div className="actions"><Link className="button secondary" to={`/notas?curso=${course.id}`}>Ver calificaciones</Link>
           <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></div></Card>
     </div>
     <div className="split">
       <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
-        {tasks.length ? tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?q=${encodeURIComponent(task.title)}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>) : <Empty>Aún no hay tareas.</Empty>}
+        {tasks.length ? tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?tarea=${task.id}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>) : <Empty>Aún no hay tareas.</Empty>}
       </Card>
       <Card><SectionHead icon={Library} title="Materiales del curso"/>
-        {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?q=${encodeURIComponent(resource.title)}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
+        {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
       </Card>
     </div>
     {editing && <CourseEditor course={course} onClose={() => setEditing(false)}/>}
+    {removing && <ConfirmRemoval title="Eliminar curso" onClose={() => setRemoving(false)} pending={pending}
+      onRemove={async () => { if (await deleteCourse(course.id)) navigate('/cursos'); }}>
+      <p>Se eliminará «{course.name}» junto con sus tareas, eventos, recordatorios, recursos y calificaciones asociados.</p>
+    </ConfirmRemoval>}
   </div>;
 }
 
@@ -100,10 +107,11 @@ function CourseEditor({ course, onClose }: { course?: Course; onClose: () => voi
   const { saveCourse, pending } = useData();
   const [draft, setDraft] = useState(() => course || { id: crypto.randomUUID(), name: '', teacher: '', description: '', units: [], color: '#778c46', favorite: false, grade: null, progress: 0 });
   const [units, setUnits] = useState(draft.units.join('\n'));
+  const parsedUnits = units.split('\n').map(unit => unit.trim()).filter(Boolean);
   return <Modal title={course ? 'Editar curso' : 'Nuevo curso'} onClose={onClose}>
     <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
-      if (draft.name.trim() && await saveCourse({ ...draft, name: draft.name.trim(), units: units.split('\n').map(unit => unit.trim()).filter(Boolean) })) onClose();
+      if (draft.name.trim() && parsedUnits.length <= 100 && await saveCourse({ ...draft, name: draft.name.trim(), units: parsedUnits })) onClose();
     }}>
       <label>Nombre del curso<input required maxLength={160} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })}/></label>
       <label>Docente<input maxLength={160} value={draft.teacher} onChange={event => setDraft({ ...draft, teacher: event.target.value })}/></label>
@@ -111,7 +119,8 @@ function CourseEditor({ course, onClose }: { course?: Course; onClose: () => voi
       <label>Unidades, una por línea<textarea rows={3} value={units} onChange={event => setUnits(event.target.value)}/></label>
       <div className="actions"><label>Color<input type="color" value={draft.color} onChange={event => setDraft({ ...draft, color: event.target.value })}/></label>
         <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Favorito</label></div>
-      <button className="button" disabled={pending}>Guardar curso</button>
+      {parsedUnits.length > 100 && <p className="notice" role="alert">Puedes registrar hasta 100 unidades.</p>}
+      <button className="button" disabled={pending || !draft.name.trim() || parsedUnits.length > 100}>Guardar curso</button>
     </form>
   </Modal>;
 }
@@ -123,21 +132,24 @@ export function Tasks() {
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState('Todas');
   const query = params.get('q') || '';
+  const selectedId = params.get('tarea');
   const statuses = [...taskStates, 'Vencida'];
-  const tasks = data.tasks.filter(task => matches(task.title, query) && (filter === 'Todas' || statusOf(task) === filter));
+  const tasks = data.tasks.filter(task => selectedId ? task.id === selectedId : matches(task.title, query) && (filter === 'Todas' || statusOf(task) === filter));
   const taskStatusClass = (task: Task) => ({ Pendiente: 'neutral', 'En progreso': 'medium', Completada: 'low', Vencida: 'high' }[statusOf(task)]);
+  const changeFilter = (status: string) => { if (selectedId) setParams({}); setFilter(status); };
 
   return <div className="flow">
     <Title title="Mis tareas" sub="Prioriza tus entregas y registra el avance de cada actividad."
       action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Nueva tarea</button>}/>
-    <CountStrip>{statuses.map(status => <button className="count-item" key={status} aria-pressed={status === filter} onClick={() => setFilter(status === filter ? 'Todas' : status)}>
+    <CountStrip>{statuses.map(status => <button className="count-item" key={status} aria-pressed={!selectedId && status === filter} onClick={() => changeFilter(status === filter ? 'Todas' : status)}>
       <strong>{data.tasks.filter(task => statusOf(task) === status).length}</strong><span>{status}</span>
     </button>)}</CountStrip>
     <div className="toolbar">
       <SearchField label="Buscar tareas" value={query} onChange={value => setParams(value ? { q: value } : {}, { replace: true })}/>
-      <label className="inline-select"><span id="task-filter-label">Estado</span><select aria-labelledby="task-filter-label" value={filter} onChange={event => setFilter(event.target.value)}>
+      <label className="inline-select"><span id="task-filter-label">Estado</span><select aria-labelledby="task-filter-label" value={selectedId ? 'Todas' : filter} onChange={event => changeFilter(event.target.value)}>
         {['Todas', ...statuses].map(status => <option key={status}>{status}</option>)}
       </select></label>
+      {selectedId && <Link className="button secondary" to="/tareas">Ver todas las tareas</Link>}
     </div>
     <Card className="task-card">
       {tasks.length ? <table className="task-table">
@@ -176,28 +188,36 @@ function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }
     <form onSubmit={submit}>
       <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
       <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
-        {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+        <option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
       </select></label>
       <div className="form-grid">
         <label>Entrega<input required type="date" value={draft.due} onChange={event => setDraft({ ...draft, due: event.target.value })}/></label>
         <label>Prioridad<select value={draft.priority} onChange={event => setDraft({ ...draft, priority: event.target.value as Priority })}>{priorities.map(priority => <option key={priority}>{priority}</option>)}</select></label>
-        <label>Estado<select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>{taskStates.map(state => <option key={state}>{state}</option>)}</select></label>
-        <label>Avance · {draft.progress}%<input type="range" min="0" max="100" value={draft.progress} onChange={event => setDraft({ ...draft, progress: Number(event.target.value) })}/></label>
+        <label>Estado<select value={draft.status} onChange={event => {
+          const status = event.target.value as Status;
+          setDraft({ ...draft, status, progress: status === 'Completada' ? 100 : status === 'Pendiente' ? 0 : Math.max(1, Math.min(99, draft.progress)) });
+        }}>{taskStates.map(state => <option key={state}>{state}</option>)}</select></label>
+        <label>Avance · {draft.progress}%<input type="range" min="0" max="100" value={draft.progress} onChange={event => {
+          const progress = Number(event.target.value);
+          setDraft({ ...draft, progress, status: progress === 100 ? 'Completada' : progress === 0 ? 'Pendiente' : 'En progreso' });
+        }}/></label>
       </div>
       <div className="actions modal-actions">{task && <button type="button" className="button secondary" onClick={() => setReminder(true)}><Bell size={16}/> Recordatorio</button>}
-        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar tarea</button></div>
+        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim()}>Guardar tarea</button></div>
     </form>
   </Modal>;
 }
 
 export function Resources() {
-  const { data, saveResource } = useData();
+  const { data, saveResource, deleteResource, pending } = useData();
   const [params, setParams] = useSearchParams();
   const [type, setType] = useState('Todos');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<Resource | null | undefined>();
+  const [removing, setRemoving] = useState<Resource | null>(null);
   const query = params.get('q') || '';
-  const filtered = data.resources.filter(resource => matches(resource.title, query) && (type === 'Todos' || resource.type === type));
+  const selectedId = params.get('recurso');
+  const filtered = data.resources.filter(resource => selectedId ? resource.id === selectedId : matches(resource.title, query) && (type === 'Todos' || resource.type === type));
   const pages = Math.max(1, Math.ceil(filtered.length / 6));
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * 6, current * 6);
@@ -207,7 +227,8 @@ export function Resources() {
       action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Agregar recurso</button>}/>
     <div className="toolbar">
       <SearchField label="Buscar recursos" value={query} onChange={value => { setParams(value ? { q: value } : {}, { replace: true }); setPage(1); }}/>
-      <FilterButtons label="Tipo de recurso" items={['Todos', ...resourceTypes]} selected={type} onChange={value => { setType(value); setPage(1); }}/>
+      <FilterButtons label="Tipo de recurso" items={['Todos', ...resourceTypes]} selected={selectedId ? '' : type} onChange={value => { if (selectedId) setParams({}); setType(value); setPage(1); }}/>
+      {selectedId && <Link className="button secondary" to="/recursos">Ver todos los recursos</Link>}
     </div>
     {shown.length ? <div className="collection">{shown.map(resource => {
       const Icon = resourceIcons[resource.type];
@@ -217,11 +238,14 @@ export function Resources() {
         <div className="tile-copy"><h2>{resource.title}</h2><p>{data.courses.find(course => course.id === resource.courseId)?.name}</p></div>
         {resource.content && <p className="resource-note">{resource.content}</p>}
         <div className="resource-footer">{url && <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a>}
-          <button className="button secondary" onClick={() => setModal(resource)} aria-label={`Editar recurso: ${resource.title}`}>Editar</button></div>
+          <div className="actions"><button className="button secondary" onClick={() => setModal(resource)} aria-label={`Editar recurso: ${resource.title}`}>Editar</button>
+            <button className="icon-button danger" aria-label={`Eliminar recurso: ${resource.title}`} onClick={() => setRemoving(resource)}><Trash2 size={16}/></button></div></div>
       </Card>;
     })}</div> : <Card><Empty>No se encontraron recursos.</Empty></Card>}
     {pages > 1 && <div className="pagination"><button className="button secondary" disabled={current === 1} onClick={() => setPage(current - 1)}>Anterior</button><span>Página {current} de {pages}</span><button className="button secondary" disabled={current === pages} onClick={() => setPage(current + 1)}>Siguiente</button></div>}
     {modal !== undefined && <ResourceModal resource={modal} onClose={() => setModal(undefined)} onSave={saveResource}/>}
+    {removing && <ConfirmRemoval title="Eliminar recurso" onClose={() => setRemoving(null)} pending={pending}
+      onRemove={async () => { if (await deleteResource(removing.id)) setRemoving(null); }}><p>¿Eliminar «{removing.title}»?</p></ConfirmRemoval>}
   </div>;
 }
 
@@ -232,34 +256,45 @@ function ResourceModal({ resource, onClose, onSave }: { resource: Resource | nul
     <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
       if (!draft.title.trim()) return;
-      if (await onSave({ ...draft, title: draft.title.trim(), url: draft.url?.trim() || undefined })) onClose();
+      const url = draft.url?.trim() || undefined;
+      const content = draft.type === 'Nota' ? draft.content?.trim() || undefined : undefined;
+      if ((url || content) && await onSave({ ...draft, title: draft.title.trim(), url, content })) onClose();
     }}>
       <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
       <div className="form-grid">
         <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
-          {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+          <option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
         </select></label>
         <label>Tipo<select value={draft.type} onChange={event => setDraft({ ...draft, type: event.target.value as Resource['type'] })}>{resourceTypes.map(type => <option key={type}>{type}</option>)}</select></label>
       </div>
-      <label>URL opcional<input type="url" pattern="https?://.+" placeholder="https://…" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>
+      <label>{draft.type === 'Nota' ? 'URL opcional' : 'URL del recurso'}<input type="url" pattern="https?://.+" maxLength={2048} required={draft.type !== 'Nota'} placeholder="https://…" value={draft.url || ''} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>
       {draft.type === 'Nota' && <label>Contenido<textarea rows={5} maxLength={20000} value={draft.content || ''} onChange={event => setDraft({ ...draft, content: event.target.value })}/></label>}
       <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Marcar como favorito</label>
-      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar recurso</button></div>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim() || (draft.type === 'Nota' && !draft.content?.trim() && !draft.url?.trim())}>Guardar recurso</button></div>
     </form>
   </Modal>;
 }
 
+function ConfirmRemoval({ title, children, onClose, onRemove, pending }: { title: string; children: React.ReactNode; onClose: () => void; onRemove: () => Promise<void>; pending: boolean }) {
+  return <Modal title={title} onClose={onClose}>{children}<div className="actions modal-actions">
+    <button className="button secondary" onClick={onClose}>Cancelar</button>
+    <button className="button danger-button" disabled={pending} onClick={() => void onRemove()}>{title}</button>
+  </div></Modal>;
+}
+
 export function Assistant() {
   const [params, setParams] = useSearchParams();
-  const { data, saveMessage, refresh, pending } = useData();
+  const { data, saveMessage, deleteThread, refresh, pending } = useData();
   const course = data.courses.find(item => item.id === params.get('curso'));
   const thread = data.threads.find(item => item.id === params.get('chat'));
   const history = data.messages.filter(item => item.threadId === thread?.id);
   const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : course ? `Quiero revisar el curso «${course.name}». ` : '');
   const [status, setStatus] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const provider = import.meta.env.VITE_ADAM_AI_ENABLED === 'true' && supabase;
-  const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Prioriza mis tareas', 'Crea un plan de estudio'];
+  const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
+  const lastMessage = history.at(-1);
 
   function chooseThread(id: string) {
     const next = new URLSearchParams(params);
@@ -279,13 +314,23 @@ export function Assistant() {
     chooseThread(saved.threadId);
     setMessage('');
     if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
+    await requestAnswer(saved.messageId);
+  }
+
+  async function requestAnswer(messageId: string) {
+    if (!provider || generating) return;
     setGenerating(true);
     setStatus('Preparando respuesta…');
     try {
-      const request = await provider.functions.invoke('adam-chat', { body: { messageId: saved.messageId } });
+      const request = await provider.functions.invoke('adam-chat', { body: { messageId } });
+      if (request.error?.context instanceof Response && [409, 429].includes(request.error.context.status)) {
+        await refresh();
+        setStatus(request.error.context.status === 429 ? 'Espera un minuto antes de volver a solicitar una respuesta.' : 'La pregunta ya se está procesando o tiene respuesta. Revisa el historial o vuelve a intentarlo en un minuto.');
+        return;
+      }
       if (request.error || !request.data?.saved) throw new Error('Respuesta no disponible');
-      await refresh();
-      setStatus('');
+      const loaded = await refresh();
+      setStatus(loaded ? '' : 'La respuesta se guardó. Recarga el historial para verla.');
     } catch {
       setStatus('Tu pregunta quedó guardada. El proveedor no pudo responder en este momento.');
     } finally {
@@ -304,7 +349,8 @@ export function Assistant() {
             {data.threads.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label>
-        {thread && <button className="button secondary" disabled={generating} onClick={() => { setMessage(''); chooseThread(''); }}>Nueva conversación</button>}
+        {thread && <div className="actions"><button className="button secondary" disabled={generating} onClick={() => { setMessage(''); chooseThread(''); }}>Nueva conversación</button>
+          <button className="icon-button danger" disabled={generating || pending} aria-label="Eliminar conversación" onClick={() => setRemoving(true)}><Trash2 size={16}/></button></div>}
       </div>
       {thread ? <div className="assistant-history" aria-label="Mensajes de la conversación">
         {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
@@ -316,11 +362,16 @@ export function Assistant() {
           <span className="hero-symbol"><Sparkles size={23}/></span>
           <h2>¿Qué quieres estudiar?</h2>
           <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
-          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => { setMessage(course ? `${prompt} del curso «${course.name}»` : prompt); setStatus(''); }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
+          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => {
+            const subject = course ? `${prompt} del curso «${course.name}»` : prompt;
+            setMessage(prompt === prompts[2] ? `${subject}. Estas son las tareas y sus fechas: ` : subject);
+            setStatus('');
+          }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
         </div>
       </div>}
       <div className="assistant-composer">
         {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
+        {provider && lastMessage?.role === 'user' && !generating && <button className="button secondary" disabled={pending} onClick={() => void requestAnswer(lastMessage.id)}>Solicitar respuesta</button>}
         {!provider && !status && <p className="assistant-status">Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.</p>}
         <form onSubmit={submit}>
           <label className="sr-only" htmlFor="assistant-question">Tu pregunta</label>
@@ -329,6 +380,9 @@ export function Assistant() {
         </form>
       </div>
     </Card>
+    {removing && thread && <ConfirmRemoval title="Eliminar conversación" pending={pending} onClose={() => setRemoving(false)} onRemove={async () => {
+      if (await deleteThread(thread.id)) { setRemoving(false); setMessage(''); chooseThread(''); }
+    }}><p>Se eliminarán permanentemente todos los mensajes de «{thread.title}».</p></ConfirmRemoval>}
   </div>;
 }
 
@@ -358,7 +412,7 @@ export function Settings() {
           <label className="check"><input type="checkbox" checked={draft.notifications} onChange={event => update({ notifications: event.target.checked })}/> Mostrar avisos académicos</label>
         </Card>
       </div>
-      <div className="actions"><button type="submit" className="button" disabled={pending}>Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
+      <div className="actions"><button type="submit" className="button" disabled={pending || !normalizeProfileName(draft.name)}>Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
     </form>
     <Card><SectionHead title="Instalar AdamIA"/><InstallApp/></Card>
   </div>;

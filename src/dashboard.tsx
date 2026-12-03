@@ -104,7 +104,7 @@ export function Dashboard() {
             <h3>{next.title}</h3>
             <p>{nextCourse?.name}</p>
           </div>
-          <div className="focus-footer"><span className={`pill ${next.priority.toLowerCase()}`}>Prioridad {next.priority.toLowerCase()}</span><Link className="icon-button focus-link" to={`/tareas?q=${encodeURIComponent(next.title)}`} aria-label={`Ver tarea: ${next.title}`}><ArrowUpRight size={19}/></Link></div>
+          <div className="focus-footer"><span className={`pill ${next.priority.toLowerCase()}`}>Prioridad {next.priority.toLowerCase()}</span><Link className="icon-button focus-link" to={`/tareas?tarea=${next.id}`} aria-label={`Ver tarea: ${next.title}`}><ArrowUpRight size={19}/></Link></div>
         </> : <Empty>Estás al día con tus entregas.</Empty>}
       </DepthSurface>
     </div>
@@ -120,7 +120,7 @@ export function Dashboard() {
         <SectionHead icon={CalendarDays} title={upcoming.length || !pending.length ? 'Próximas entregas' : 'Entregas pendientes'} action={<TextLink to="/tareas">Ver todas</TextLink>}/>
         {deliveries.length ? <div className="delivery-list">{deliveries.map(task => {
           const course = data.courses.find(item => item.id === task.courseId);
-          return <Link key={task.id} className="delivery-item" to={`/tareas?q=${encodeURIComponent(task.title)}`}>
+          return <Link key={task.id} className="delivery-item" to={`/tareas?tarea=${task.id}`}>
             <span className="delivery-dot" style={{ backgroundColor: course?.color }} aria-hidden="true"/>
             <span className="delivery-title"><strong>{task.title}</strong><small>{course?.name}</small></span>
             <time dateTime={task.due}>{formatDate(task.due)}</time>

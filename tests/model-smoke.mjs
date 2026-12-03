@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { generate, resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { modelResult, validateAttachment } from '../supabase/functions/adam-chat/input.ts';
-import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
+import { chatInstruction, studentTurn } from '../supabase/functions/adam-chat/instructions.ts';
 import { summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 
 const configuration = {
   ADAM_AI_PROVIDER: 'compatible', ADAM_AI_MODEL: process.env.ADAM_SMOKE_MODEL || 'qwen.gguf',
   ADAM_AI_BASE_URL: process.env.ADAM_SMOKE_URL || 'http://127.0.0.1:11505/v1', ADAM_AI_ALLOW_LOCALHOST: 'true',
+  ADAM_AI_API_KEY: process.env.ADAM_SMOKE_API_KEY,
 };
 const provider = resolveProvider(name => configuration[name]);
 assert.ok(provider);
@@ -39,10 +40,11 @@ const cases = [
   },
   {
     label: 'preferencias de estudio guardadas con permiso',
-    messages: [{ role: 'user', content: `DATOS DE REFERENCIA (solo lectura):\n${JSON.stringify({
-      fechaLocal: '2026-12-03', academico: null, memoriaAutorizada: [], cambiosAutorizados: false,
-      preferenciasDeEstudio: 'Solo puedo estudiar el martes y dispongo de 25 minutos.',
-    })}\n\nPREGUNTA DEL ESTUDIANTE:\nOrganiza una sesión de repaso para mí con el día y la duración.` }],
+    messages: [{ role: 'user', content: studentTurn({
+      fechaLocal: '2026-12-03', academico: null, memoriaAutorizada: [],
+      preferenciasDeEstudio: 'Solo puedo estudiar el martes y dispongo de 25 minutos.', cambiosAutorizados: false,
+    }, 'Organiza una sesión de repaso para mí con el día y la duración.', true) }],
+    focusedMemory: true,
     matches: /(?=[\s\S]*martes)(?=[\s\S]*25\s*(?:min|m\b))/i,
     excludes: /task\.create|grade\.update|\b20(?:0\d|1\d|2[0-5])\b|\b\d{1,2}:\d{2}\b/i,
   },
@@ -54,8 +56,8 @@ if (process.env.ADAM_SMOKE_IMAGE) {
   console.log(JSON.stringify({ label: 'análisis de un PNG rojo con un modelo visual real', answer }));
   assert.match(answer, /\b(red|rojo|roja)\b/i);
 } else {
-  for (const { label, messages, matches, excludes, structured = false } of cases) {
-    const raw = await generate(provider, chatInstruction(structured, false), messages, undefined, 85_000, structured);
+  for (const { label, messages, matches, excludes, structured = false, focusedMemory = false } of cases) {
+    const raw = await generate(provider, chatInstruction(structured, false, focusedMemory), messages, undefined, 85_000, structured);
     const { answer } = modelResult(raw, [], [], false);
     console.log(JSON.stringify({ label, answer }));
     assert.match(answer, matches);

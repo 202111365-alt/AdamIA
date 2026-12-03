@@ -37,5 +37,5 @@ export function supabaseServerKey() {
       // Some projects still inject only the legacy server key.
     }
   }
-  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  return Deno.env.get('SUPABASE_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 }

@@ -14,6 +14,7 @@ import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
+import { localAssistant } from './supabase';
 import { StudyMemoryEditor } from './academic/study-memory';
 import { useAuth } from './auth/session';
 import { statusOf, useData } from './store';
@@ -307,6 +308,10 @@ export function Assistant() {
   const [deciding, setDeciding] = useState(false);
   const configured = import.meta.env.VITE_ADAM_AI_ENABLED === 'true';
   const provider = capabilities?.available === true;
+  const localHint = capabilities?.localStatus === 'credentials'
+    ? 'Configura la clave de servidor de Supabase en .env.adam-chat.local y reinicia el backend.'
+    : capabilities?.localStatus === 'model' ? 'Inicia el modelo local con el alias configurado para AdamIA.'
+      : 'Inicia el backend local de AdamIA.';
   const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
   const lastMessage = history.at(-1);
   const updateStudyMemory = useCallback((available: boolean) => {
@@ -317,8 +322,21 @@ export function Assistant() {
   useEffect(() => {
     if (!configured) return;
     let active = true;
-    void chatCapabilities().then(result => { if (active) setCapabilities(result); }).catch(() => {});
-    return () => { active = false; };
+    let latest = 0;
+    const check = () => {
+      const request = ++latest;
+      void chatCapabilities().then(result => {
+        if (active && request === latest) setCapabilities(result);
+      }).catch(() => {
+        if (active && request === latest) setCapabilities(null);
+      });
+    };
+    check();
+    if (localAssistant) window.addEventListener('focus', check);
+    return () => {
+      active = false;
+      if (localAssistant) window.removeEventListener('focus', check);
+    };
   }, [configured]);
 
   useEffect(() => {
@@ -443,7 +461,9 @@ export function Assistant() {
       <div className="assistant-composer">
         {status && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
         {provider && lastMessage?.role === 'user' && !generating && <button className="button secondary" disabled={pending} onClick={() => void requestAnswer(lastMessage.id)}>Solicitar respuesta</button>}
-        {!provider && !status && <p className="assistant-status">Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.</p>}
+        {!provider && !status && <p className="assistant-status">{localAssistant
+          ? `Puedes guardar preguntas. ${localHint}`
+          : 'Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.'}</p>}
         {provider && <p className="assistant-status">El modelo recibe tu mensaje, parte del historial del chat y el contexto que autorices para esta consulta.</p>}
         {capabilities?.privateInput && <div className="assistant-options">
           <label className="check"><input type="checkbox" disabled={generating} checked={shareAcademic} onChange={event => {

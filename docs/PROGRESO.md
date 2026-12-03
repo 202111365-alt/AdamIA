@@ -1,5 +1,7 @@
 # Progreso funcional de AdamIA
 
+La etapa activa es el desarrollo en Visual Studio Code con inferencia local y Supabase alojado para Auth y datos. La publicación de la interfaz está aplazada. Las secciones de Cloudflare, Vercel y QR se conservan para retomarlas al publicar.
+
 La [guía del asistente](ASISTENTE-IA.md) documenta los modelos evaluados, los permisos sobre datos privados y los pasos de activación en Supabase.
 
 La [matriz de auditoría funcional](AUDITORIA-FUNCIONAL.md) contiene los resultados del 3 de diciembre de 2026 y distingue Supabase alojado, PostgreSQL local y Playwright.
@@ -53,4 +55,9 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 
 - La fusión `09465c6` preserva ambos historiales. Los tres commits paralelos terminaban en árboles idénticos antes del avance local del asistente, que se conservó al resolver los siete conflictos.
 - El asistente guarda una nota editable por estudiante. Su uso se autoriza por consulta, de forma independiente del historial de otros chats. Las consultas académicas iniciadas desde un curso usan sus evaluaciones, entregas y exámenes.
-- Las migraciones pendientes se aplicaron en Supabase alojado y `adam-chat` está desplegada. La prueba SQL alojada confirmó el aislamiento de la memoria y del curso. Para habilitar respuestas en el sitio faltan las credenciales del proveedor y el origen autorizado. Los pasos están en la [guía del asistente](ASISTENTE-IA.md).
+- Las migraciones pendientes ya se aplicaron y la prueba SQL alojada confirmó el aislamiento de la memoria y del curso. La etapa local usa el esquema actual. El despliegue anterior de `adam-chat` queda reservado para una futura publicación.
+
+## Etapas de desarrollo
+
+1. Validar el asistente local con inferencia real, memoria por estudiante, contexto académico y adjuntos. La prueba de extremo a extremo usa cuentas temporales en Supabase y la clave del backend local. [Guía de desarrollo](ASISTENTE-IA.md#desarrollo-local-con-supabase-alojado)
+2. Desarrollar de forma progresiva modo examen, calculadora con fórmulas personalizables, planificador inteligente, biblioteca de documentos por curso, Pomodoro y análisis de riesgo. Cada función tendrá persistencia por estudiante y pruebas de su flujo en pantallas de escritorio y celular.

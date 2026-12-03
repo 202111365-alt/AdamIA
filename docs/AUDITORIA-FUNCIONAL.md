@@ -48,3 +48,10 @@ Fecha de verificación: 3 de diciembre de 2026. Rama: `feature/adamia-funcional`
 - `tests/live-chat.sql` comprobó aislamiento de memoria y contexto académico entre dos identidades institucionales sintéticas. La consulta autorizada devolvió 8,6 puntos acumulados al 60 % de peso y una nota mínima de 8,5/20 para la meta de 12. La reversión de las identidades de prueba se comprobó después, desde otra consulta.
 - El PDF de prueba pasó por el extractor de la Edge Function y Qwen2.5 1.5B respondió con contenido del documento. SmolVLM identificó el PNG rojo. Para probar la respuesta desde una sesión OTP en el sitio falta la configuración de los secretos del proveedor y del origen.
 - Gemma 4 dio la nota y la disponibilidad correctas con datos sintéticos en el Playground de Cloudflare. En una ejecución local, Qwen2.5 1.5B falló la comprobación estricta de memoria al cambiar 25 minutos a 30 y asignar una hora que no se había indicado.
+
+## Verificación del asistente local
+
+- En el backend local se comprobó `403` para orígenes ajenos y `401` para consultas sin sesión. Supabase alojado verificó de nuevo el aislamiento de la memoria y el contexto, el cálculo de 8,5/20 y los permisos de escritura del servidor. Las identidades SQL de prueba se revirtieron.
+- Qwen local pasó cinco escenarios, incluido el caso de memoria corregido con el martes y una duración de 25 minutos. El mismo adaptador leyó un PDF válido y detectó un PDF sin texto. SmolVLM identificó un PNG rojo. Estas pruebas usaron inferencia real con datos sintéticos.
+- Pasaron 17 pruebas unitarias y de PGlite, `npm run build` y la comprobación de tipos en Deno. Playwright abrió el acceso local real a 1440, 768, 390 y 320 px sin desborde ni errores JavaScript. Las pruebas anteriores del chat con Supabase interceptado siguen siendo pruebas de interfaz simuladas.
+- La prueba de extremo a extremo con dos sesiones reales de Supabase espera la clave de servidor en el archivo local de Deno. La verificación anterior de RLS y las pruebas del modelo se ejecutaron por separado.

@@ -2,34 +2,17 @@ import { localPdf } from '../supabase/functions/adam-chat/pdf.ts';
 import { validateAttachment } from '../supabase/functions/adam-chat/input.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { generate, resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
-
-function pdfFixture(pageContents: string) {
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 160] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${pageContents.length} >>\nstream\n${pageContents}\nendstream`,
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((object, index) => {
-    const offset = pdf.length;
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-    return `${String(offset).padStart(10, '0')} 00000 n \n`;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n${xref}\n%%EOF\n`;
-  return validateAttachment({ mimeType: 'application/pdf', data: btoa(pdf) }, true, false);
-}
+import { pdfFixture } from './pdf-fixture.ts';
 
 const url = Deno.env.get('ADAM_SMOKE_URL');
 const settings: Record<string, string> = {
   ADAM_AI_PROVIDER: 'compatible', ADAM_AI_BASE_URL: url || 'http://127.0.0.1:11505/v1',
   ADAM_AI_ALLOW_LOCALHOST: 'true', ADAM_AI_MODEL: Deno.env.get('ADAM_SMOKE_MODEL') || 'qwen.gguf',
+  ADAM_AI_API_KEY: Deno.env.get('ADAM_SMOKE_API_KEY') || '',
 };
 const provider = resolveProvider(key => settings[key]);
 if (!provider) throw new Error('Configura el modelo de pruebas.');
-const pdf = pdfFixture('BT /F1 14 Tf 35 95 Td (Proyecto Jacaranda) Tj 0 -25 Td (Entrega: viernes. Duracion: 35 minutos.) Tj ET');
+const pdf = validateAttachment(pdfFixture('BT /F1 14 Tf 35 95 Td (Proyecto Jacaranda) Tj 0 -25 Td (Entrega: viernes. Duracion: 35 minutos.) Tj ET'), true, false);
 
 Deno.test('extrae un PDF real y detecta las páginas sin texto', async () => {
   const document = await localPdf(provider, pdf);

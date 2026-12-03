@@ -1,5 +1,29 @@
 # Asistente de AdamIA
 
+## Desarrollo local con Supabase alojado
+
+La etapa activa usa Vite para la interfaz, Deno para `adam-chat` y llama.cpp para la inferencia en la computadora. Supabase conserva Auth, RLS y la persistencia. La publicación de la interfaz y los proveedores externos quedan aplazados hasta terminar el desarrollo.
+
+1. En `.env.local`, usa la URL y la clave publicable de tu proyecto, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=true`. Solo el chat se redirige al servidor local durante el desarrollo. Las demás consultas del SDK siguen usando Supabase.
+2. Guarda la clave de servidor `sb_secret_…` en `SUPABASE_SECRET_KEY` dentro de `.env.adam-chat.local`, que Git ignora. El backend la usa para reservar intentos y guardar respuestas. La clave publicable de `.env.local` y la sesión del estudiante se usan para leer el contexto con RLS. [Claves del proyecto](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/settings/api-keys)
+3. Inicia un modelo compatible con OpenAI en `http://127.0.0.1:11515/v1` y usa su alias en `ADAM_AI_MODEL`. Configura `ADAM_AI_PRIVATE_INPUT=true` para habilitar el consentimiento por consulta. Con un modelo multimodal, usa `ADAM_AI_IMAGES=true`. Si usas un modelo de texto y otro visual, especifica `ADAM_AI_VISION_BASE_URL` y `ADAM_AI_VISION_MODEL`. El backend comprueba la disponibilidad de los alias. Ambos servidores aceptan `ADAM_AI_API_KEY` si configuras autenticación local.
+4. Con Deno en el `PATH` de VS Code, ejecuta `npm run dev:assistant` y, en otra terminal, `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. Abre el [asistente local](http://127.0.0.1:5173/asistente) y entra por OTP. Reinicia el backend después de cambiar su archivo de entorno. [Instalación de Deno](https://docs.deno.com/runtime/getting_started/installation/)
+
+Ejemplo de configuración para modelos separados en `.env.adam-chat.local`.
+
+```dotenv
+SUPABASE_SECRET_KEY=
+ADAM_AI_BASE_URL=http://127.0.0.1:11515/v1
+ADAM_AI_MODEL=qwen-1.5b
+ADAM_AI_PRIVATE_INPUT=true
+ADAM_AI_IMAGES=false
+ADAM_AI_VISION_BASE_URL=http://127.0.0.1:11516/v1
+ADAM_AI_VISION_MODEL=smolvlm
+ADAM_AI_API_KEY=
+```
+
+Para probar el recorrido real con dos cuentas sintéticas, ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-local-assistant.mjs` con el backend y los modelos activos. La prueba crea sesiones en Supabase, comprueba el aislamiento de memoria y del contexto, lee las respuestas persistidas y elimina sus cuentas temporales al terminar. Usa `ADAM_SMOKE_IMAGE` con la ruta de un PNG rojo sintético para incluir visión. `npm test` ejecuta pruebas unitarias y PGlite. Los ensayos anteriores de Playwright con datos interceptados comprobaron la interfaz.
+
 ## Funcionalidad
 
 - Las preguntas y las respuestas del modelo se guardan en `adam_messages` y se agrupan en `adam_threads`. El historial permanece por cuenta hasta que el estudiante elimina la conversación. El modelo recibe hasta 10 mensajes anteriores del chat activo. Si el estudiante autoriza memoria adicional, recibe hasta 6 mensajes de otros chats propios y puede continuar un análisis privado anterior.
@@ -14,15 +38,15 @@
 
 | Opción | Coste y privacidad | Uso en AdamIA |
 | --- | --- | --- |
-| **Qwen2.5 1.5B en llama.cpp** | Sin tarifa por tokens cuando se ejecuta en equipo propio. La capacidad y latencia dependen del equipo. Los datos se mantienen en la infraestructura del operador. | Resolvió el ejercicio, la meta ponderada y el PDF de prueba. En repeticiones de la prueba de memoria cambió la duración guardada o añadió una hora. La comprobación estricta de memoria sigue abierta para este modelo. [Qwen](https://qwen.readthedocs.io/en/latest/) · [llama.cpp](https://github.com/ggml-org/llama.cpp) |
+| **Qwen2.5 1.5B en llama.cpp** | Sin tarifa por tokens cuando se ejecuta en equipo propio. La capacidad y latencia dependen del equipo. Los datos se mantienen en la infraestructura del operador. | Resolvió el ejercicio, la meta ponderada y el PDF de prueba. En el modo local, separar la nota de estudio permitió que la regresión conservara el martes y los 25 minutos indicados. El caso acotado mide el uso de ese dato guardado. [Qwen](https://qwen.readthedocs.io/en/latest/) · [llama.cpp](https://github.com/ggml-org/llama.cpp) |
 | **SmolVLM-500M en llama.cpp** | Modelo Apache 2.0 que se ejecuta en equipo propio. Es ligero y sirve para probar entrada visual. | Identificó correctamente el color de un PNG sintético con el mismo adaptador compatible. La prueba cubre la integración de visión, no mide comprensión de material universitario. [Modelo](https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF) |
 | **Cloudflare Workers AI con Gemma 4 26B** | En Workers Free hay 10 000 neuronas al día y, al agotarlas, se rechazan solicitudes. Cloudflare documenta que no usa las entradas para entrenamiento y que la inferencia estándar tiene retención cero, con las excepciones publicadas. | Integración directa con texto, visión y JSON. La función extrae los PDF por su cuenta. Es la opción alojada preparada para la activación con un token de Workers AI. [Cuota](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Datos](https://developers.cloudflare.com/workers-ai/platform/data-usage/) · [Modelo](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) |
 | **Gemini 3.1 Flash-Lite** | El nivel gratuito puede usar el contenido para mejorar productos y sus condiciones excluyen información personal o confidencial. Para Perú, ese nivel se reserva para pruebas con datos inventados. La tarifa estándar publicada del nivel de pago era USD 0,25 por millón de tokens de entrada de texto, imagen o video y USD 1,50 por millón de salida. | El adaptador admite PDF e imágenes en línea. Hace falta una clave de un proyecto autorizado y condiciones de privacidad compatibles. Se requiere aprobación antes de activar facturación. [Precios](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) · [Términos](https://aistudio.google.com/docs/terms#data-use-unpaid) · [PDF](https://aistudio.google.com/docs/document-processing) |
 | **GroqCloud con modelo compatible** | Ofrece cuotas por modelo, con controles de retención que deben verificarse en la cuenta. La privacidad efectiva depende de la configuración y la elegibilidad. | Candidato para texto o imágenes con el adaptador compatible. No se habilitó en este proyecto. [Límites](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |
 
-## Activación del proveedor alojado
+## Referencia para una futura publicación
 
-La Edge Function `adam-chat` está desplegada en el proyecto `ifsckqkuejbgtrjscugh`. Valida la sesión institucional en `POST`. `GET` informa las capacidades para un origen autorizado.
+La Edge Function `adam-chat` publicada en el proyecto `ifsckqkuejbgtrjscugh` corresponde al despliegue anterior. Esta referencia se conserva para la etapa de publicación.
 
 1. En una cuenta **Workers Free**, crea un token restringido a Workers AI para esa cuenta y copia el identificador de la cuenta. [Crear token en Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Encontrar el identificador](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
 2. En **Edge Function Secrets**, guarda `ADAM_AI_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` con el identificador y `ADAM_AI_API_KEY` con el token. Gemma 4 26B es el modelo predeterminado. Establece `ADAM_APP_ORIGIN=http://127.0.0.1:5173` para la prueba local. Si ya hay orígenes configurados, consérvalos y agrega el que falte, separado por una coma. Cuando la cuenta del proveedor esté aprobada para procesar datos académicos, habilita `ADAM_AI_PRIVATE_INPUT=true`. El estudiante conserva el control por consulta. [Secretos del proyecto AdamIA](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/functions/secrets)

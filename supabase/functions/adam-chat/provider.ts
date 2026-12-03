@@ -1,6 +1,6 @@
 export type Turn = { role: 'user' | 'assistant'; content: string };
 export type Attachment = { mimeType: string; data: string };
-export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare'; model: string; url: string; key?: string; images: boolean };
+export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare'; model: string; url: string; key?: string; images: boolean; temperature?: number };
 
 export function resolveProvider(env: (name: string) => string | undefined): Provider | null {
   const kind = env('ADAM_AI_PROVIDER');
@@ -22,7 +22,8 @@ export function resolveProvider(env: (name: string) => string | undefined): Prov
     const url = new URL(env('ADAM_AI_BASE_URL') || '');
     const local = env('ADAM_AI_ALLOW_LOCALHOST') === 'true' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) return null;
-    return { kind, model, key, images: env('ADAM_AI_IMAGES') === 'true', url: `${url.href.replace(/\/$/, '')}/chat/completions` };
+    return { kind, model, key, images: env('ADAM_AI_IMAGES') === 'true', url: `${url.href.replace(/\/$/, '')}/chat/completions`,
+      ...(local && { temperature: 0 }) };
   } catch {
     return null;
   }
@@ -33,6 +34,21 @@ export class ProviderError extends Error {
   constructor(status: number) {
     super('El proveedor no respondió.');
     this.status = status;
+  }
+}
+
+export async function modelAvailable(provider: Provider | null) {
+  if (provider?.kind !== 'compatible') return false;
+  try {
+    const headers = provider.key ? { Authorization: `Bearer ${provider.key}` } : undefined;
+    const response = await fetch(provider.url.replace(/\/chat\/completions$/, '/models'), {
+      headers, redirect: 'error', signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return false;
+    const { data } = await response.json() as { data?: { id: string }[] };
+    return Array.isArray(data) && data.some(model => model.id === provider.model);
+  } catch {
+    return false;
   }
 }
 
@@ -58,7 +74,7 @@ export async function generate(provider: Provider, instruction: string, history:
       ] : content,
     }))],
     ...(kind === 'cloudflare' ? { max_completion_tokens: 950, store: false } : { max_tokens: 950 }),
-    temperature: .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
+    temperature: provider.temperature ?? .3, stream: false, ...(structured && { response_format: { type: 'json_object' } }),
   };
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new ProviderError(response.status);

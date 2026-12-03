@@ -5,6 +5,7 @@ import { boundedJson, modelResult, validateAttachment } from '../supabase/functi
 import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
+import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
 
 test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', async () => {
   const pdf = { mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4\n').toString('base64') };
@@ -87,4 +88,25 @@ test('Workers AI exige credenciales y usa la API oficial sin permitir desviar la
   assert.equal(provider.url, `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/v1/chat/completions`);
   env.ADAM_AI_CLOUDFLARE_ACCOUNT_ID = '../fuera';
   assert.equal(resolveProvider(key => env[key]), null);
+});
+
+test('la configuración local dirige únicamente adam-chat al servidor de esta computadora', async () => {
+  const project = 'https://supabase.example';
+  const incoming = [];
+  const send = localChatFetch(project, async (input, options) => {
+    incoming.push(new Request(input, options));
+    return new Response(null, { status: 204 });
+  });
+  const headers = { Authorization: 'Bearer jwt-de-prueba' };
+  const body = JSON.stringify({ messageId: 'consulta' });
+  await send(new Request(`${project}/functions/v1/adam-chat`, { method: 'POST', headers, body }));
+  await send(`${project}/auth/v1/user`, { headers });
+  await send(`${project}/rest/v1/adam_study_memory`, { headers });
+  await send(`${project}/functions/v1/adam-qr`, { headers });
+  await send('https://otro.example/functions/v1/adam-chat', { headers });
+  assert.deepEqual(incoming.map(request => request.url), [localChatEndpoint, `${project}/auth/v1/user`,
+    `${project}/rest/v1/adam_study_memory`, `${project}/functions/v1/adam-qr`, 'https://otro.example/functions/v1/adam-chat']);
+  assert.equal(incoming[0].headers.get('authorization'), headers.Authorization);
+  assert.equal(incoming[0].redirect, 'error');
+  assert.equal(await incoming[0].text(), body);
 });

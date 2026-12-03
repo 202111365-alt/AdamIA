@@ -48,7 +48,7 @@ function Workspace() {
   const [pointerInRail, setPointerInRail] = useState(false);
   const [keyboardInRail, setKeyboardInRail] = useState(false);
   const { pinned, setPinned } = useAppearance();
-  const { data, updateProfile, error, clearError } = useData();
+  const { data, updateProfile, error, clearError, refresh, pending } = useData();
   const alerts = useAcademicAlerts(data);
   const location = useLocation();
   const initials = data.profile.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'A';
@@ -107,7 +107,7 @@ function Workspace() {
         <div className="rail-bottom">
           <button type="button" className="rail-pin" aria-pressed={pinned} title={pinned ? 'Desfijar barra lateral' : 'Fijar barra lateral'}
             aria-label="Fijar barra lateral"
-            onClick={() => {
+          disabled={pending} onClick={() => {
               setPointerInRail(false);
               setKeyboardInRail(false);
               setPinned(!pinned);
@@ -131,13 +131,13 @@ function Workspace() {
         </div>
         <div className="topbar-actions">
           <button className="search-trigger" onClick={() => setSearch(true)} aria-label="Buscar en ADAM IA"><Search size={17}/><span>Buscar en ADAM IA</span><kbd>Ctrl K</kbd></button>
-          <button className="icon-button theme-button" aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
+          <button className="icon-button theme-button" disabled={pending} aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
           <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
           <Link className="avatar" to="/configuracion" aria-label="Mi perfil">{initials}</Link>
         </div>
       </header>
       <main id="contenido" className="page" ref={main} tabIndex={-1}>
-        {error && <div className="notice data-notice" role="alert">{error}<button className="icon-button" aria-label="Cerrar aviso" onClick={clearError}><X size={16}/></button></div>}
+        {error && <div className="notice data-notice" role="alert">{error}<div className="actions"><button className="button secondary" onClick={() => { clearError(); void refresh(); }}>Reintentar</button><button className="icon-button" aria-label="Cerrar aviso" onClick={clearError}><X size={16}/></button></div></div>}
         <m.div key={location.pathname} initial={animateRoute ? { opacity: .78, y: 6 } : false}
           animate={{ opacity: 1, y: 0 }} transition={{ duration: animateRoute ? .19 : 0, ease: enterEase }}>
           <Outlet/>
@@ -250,8 +250,8 @@ function CommandMenu({ onClose }: { onClose: () => void }) {
   const term = normalize(query.trim());
   const results = term ? [
     ...data.courses.map(course => ({ name: course.name, type: 'Curso', to: `/cursos/${course.id}`, Icon: BookOpen })),
-    ...data.tasks.map(task => ({ name: task.title, type: 'Tarea', to: `/tareas?q=${encodeURIComponent(task.title)}`, Icon: ClipboardCheck })),
-    ...data.resources.map(resource => ({ name: resource.title, type: 'Recurso', to: `/recursos?q=${encodeURIComponent(resource.title)}`, Icon: Library })),
+    ...data.tasks.map(task => ({ name: task.title, type: 'Tarea', to: `/tareas?tarea=${task.id}`, Icon: ClipboardCheck })),
+    ...data.resources.map(resource => ({ name: resource.title, type: 'Recurso', to: `/recursos?recurso=${resource.id}`, Icon: Library })),
     ...navigation.flatMap(group => group.items.map(([to, name, Icon]) => ({ name, type: 'Sección', to, Icon }))),
   ].filter(item => normalize(item.name).includes(term)).slice(0, 9) :
     navigation[0].items.map(([to, name, Icon]) => ({ name, type: 'Sección', to, Icon }));
@@ -288,10 +288,10 @@ function Notifications({ alerts, onClose }: { alerts: ReturnType<typeof useAcade
     {data.profile.notifications ? <>
       {alerts.reminders.map(({ task, reminder }) => <div key={reminder.id} className="row notification-row">
         <span className="notice-row-icon" aria-hidden="true"><Bell size={17}/></span>
-        <Link to={`/tareas?q=${encodeURIComponent(task.title)}`} onClick={onClose}><strong>{task.title}</strong><small>Recordatorio programado</small></Link>
+        <Link to={`/tareas?tarea=${task.id}`} onClick={onClose}><strong>{task.title}</strong><small>Recordatorio programado</small></Link>
         <button className="icon-button" disabled={pending} onClick={() => void dismissReminder(reminder.id)} aria-label={`Descartar recordatorio: ${task.title}`}><X size={16}/></button>
       </div>)}
-      {alerts.deliveries.map(task => <Link key={task.id} className="row notification-row" to={`/tareas?q=${encodeURIComponent(task.title)}`} onClick={onClose}>
+      {alerts.deliveries.map(task => <Link key={task.id} className="row notification-row" to={`/tareas?tarea=${task.id}`} onClick={onClose}>
         <span className="notice-row-icon" aria-hidden="true"><CalendarDays size={17}/></span><span><strong>{task.title}</strong><small>{statusOf(task) === 'Vencida' ? 'Vencida' : 'Próxima entrega'} · {formatDate(task.due)}</small></span><ArrowRight size={17}/>
       </Link>)}
       {!alerts.deliveries.length && !alerts.reminders.length && <Empty>No tienes avisos pendientes.</Empty>}

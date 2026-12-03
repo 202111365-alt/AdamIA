@@ -4,8 +4,8 @@ import { ChartNoAxesCombined, Clock3, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Card, CountStrip, Empty, Modal, SectionHead, Title } from '../components';
 import { dateKey, formatDate } from '../dates';
 import { useData } from '../store';
-import type { Grade } from '../types';
-import { gradeSummary, projectedGrade } from './calculations';
+import type { Grade, StudySession } from '../types';
+import { gradeSummary, projectedGrade, replaceEvaluation } from './calculations';
 
 const decimal = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
 
@@ -57,11 +57,16 @@ function Simulator({ grades }: { grades: Grade[] }) {
   const { data, updateProfile, pending } = useData();
   const [goal, setGoal] = useState(String(data.profile.passingGrade));
   const [estimate, setEstimate] = useState('14');
+  const [replacementId, setReplacementId] = useState('');
+  const [replacementScore, setReplacementScore] = useState('');
+  const replaced = grades.find(item => item.id === replacementId);
+  const hasReplacement = Boolean(replaced && replacementScore !== '' && Number(replacementScore) >= 0 && Number(replacementScore) <= 20);
+  const scenario = hasReplacement ? replaceEvaluation(grades, replacementId, Number(replacementScore)) : grades;
   const target = Number(goal);
   const valid = goal !== '' && target >= 0 && target <= 20;
-  const summary = gradeSummary(grades, valid ? target : 0);
+  const summary = gradeSummary(scenario, valid ? target : 0);
   const projected = valid && estimate !== '' && Number(estimate) >= 0 && Number(estimate) <= 20
-    ? projectedGrade(grades, Number(estimate)) : null;
+    ? projectedGrade(scenario, Number(estimate)) : null;
   const needed = summary.needed;
   return <Card>
     <SectionHead title="Simulador de aprobación" detail="Usa una meta y una proyección propias. Las simulaciones no se guardan como notas."/>
@@ -70,8 +75,14 @@ function Simulator({ grades }: { grades: Grade[] }) {
       {summary.remaining > 0 && <label>Nota estimada en el peso pendiente<input type="number" min="0" max="20" step=".01" value={estimate} onChange={event => setEstimate(event.target.value)}/></label>}
       <button className="button secondary" disabled={pending || target === data.profile.passingGrade}>Guardar meta</button>
     </form>
+    {grades.length > 0 && <div className="functional-form">
+      <label>Sustituir evaluación en la simulación<select value={replaced?.id || ''} onChange={event => { setReplacementId(event.target.value); setReplacementScore(''); }}>
+        <option value="">Mantener notas registradas</option>{grades.map(grade => <option key={grade.id} value={grade.id}>{grade.title} · {decimal.format(grade.weight)}%</option>)}
+      </select></label>
+      {replaced && <label>Nota de reemplazo sobre 20<input type="number" min="0" max="20" step=".01" value={replacementScore} onChange={event => setReplacementScore(event.target.value)}/></label>}
+    </div>}
     <div className="simulation-result" aria-live="polite">
-      {valid && (needed === null ? <p>Nota final registrada: <strong>{decimal.format(summary.final ?? 0)}/20</strong>.</p> : needed <= 0
+      {valid && (needed === null ? <p>{hasReplacement ? 'Nota final simulada' : 'Nota final registrada'}: <strong>{decimal.format(summary.final ?? 0)}/20</strong>.</p> : needed <= 0
         ? <p>Alcanzas la meta incluso con 0 en el peso pendiente.</p> : needed > 20
         ? <p>La meta supera lo que puedes alcanzar con el peso pendiente.</p>
         : <p>Necesitas al menos <strong>{decimal.format(Math.ceil((needed - 1e-9) * 100) / 100)}/20</strong> en el peso pendiente.</p>)}
@@ -100,20 +111,20 @@ function GradeEditor({ grade, courseId, grades, onClose }: { grade: Grade | null
       </div>
       <label>Fecha<input type="date" value={date} required onChange={event => setDate(event.target.value)}/></label>
       {remaining === 0 && <p className="notice">Ya se asignó todo el peso del curso. Ajusta una evaluación existente.</p>}
-      <button className="button" disabled={pending || remaining === 0}>Guardar calificación</button>
+      <button className="button" disabled={pending || remaining === 0 || !title.trim()}>Guardar calificación</button>
     </form>
   </Modal>;
 }
 
-export function StudyLog({ onClose }: { onClose: () => void }) {
-  const { addStudy, pending } = useData();
-  const [id] = useState(() => crypto.randomUUID());
-  const [date, setDate] = useState(dateKey());
-  const [minutes, setMinutes] = useState('');
-  return <Modal title="Registrar tiempo de estudio" onClose={onClose}>
+export function StudyLog({ session, onClose }: { session?: StudySession; onClose: () => void }) {
+  const { saveStudy, pending } = useData();
+  const [id] = useState(() => session?.id || crypto.randomUUID());
+  const [date, setDate] = useState(session?.date || dateKey());
+  const [minutes, setMinutes] = useState(session ? String(session.minutes) : '');
+  return <Modal title={session ? 'Editar sesión de estudio' : 'Registrar tiempo de estudio'} onClose={onClose}>
     <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
-      if (await addStudy({ id, date, minutes: Number(minutes) })) onClose();
+      if (await saveStudy({ id, date, minutes: Number(minutes) })) onClose();
     }}>
       <label>Fecha<input type="date" required value={date} max={dateKey()} onChange={event => setDate(event.target.value)}/></label>
       <label>Minutos<input type="number" required min="1" max="1440" step="1" value={minutes} onChange={event => setMinutes(event.target.value)}/></label>

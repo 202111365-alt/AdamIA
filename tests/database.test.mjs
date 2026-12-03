@@ -57,6 +57,7 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal((await db.query('delete from public.adam_events where task_id = $1 returning id', [task])).rows.length, 0);
   await db.query("insert into public.adam_preferences(name,accent,sidebar_pinned) values ('Anto Pérez','#175d97',true)");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
+  await db.query("insert into public.adam_study_sessions(date, minutes) values ('2026-12-01', 25)");
   const grade = (await db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Parcial',16,60,'2026-12-01') returning id", [course])).rows[0].id;
   await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), /ADAM_PESO_MAXIMO/);
   await db.query("update public.adam_grades set weight = 65 where id = $1", [grade]);
@@ -76,8 +77,24 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await finish(), false);
   await as('authenticated', identities.first);
   assert.deepEqual((await db.query('select role from public.adam_messages order by created_at')).rows.map(row => row.role), ['user', 'assistant']);
+  const followup = (await db.query('select public.adam_add_message($1, $2) as entry', [thread, 'Reintento de prueba'])).rows[0].entry;
+  await as('service_role');
+  const claimFollowup = async () => (await db.query('select public.adam_claim_ai($1,$2) as result', [identities.first, followup.messageId])).rows[0].result;
+  assert.equal(await claimFollowup(), 'claimed');
+  assert.equal(await claimFollowup(), 'duplicate');
+  await db.exec('reset role');
+  await db.query("update adam_private.ai_runs set started_at = now() - interval '2 minutes'", []);
+  await as('service_role');
+  assert.equal(await claim(identities.first), 'duplicate');
+  assert.equal(await claimFollowup(), 'claimed');
+  assert.equal(await claimFollowup(), 'duplicate');
 
   await as('authenticated', identities.second);
+  for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages']) {
+    assert.equal((await db.query(`select user_id from public.adam_${table}`)).rows.length, 0);
+  }
+  assert.equal((await db.query('delete from public.adam_courses where id = $1 returning id', [course])).rows.length, 0);
+  assert.equal((await db.query("update public.adam_resources set title = 'Cambio ajeno' returning id")).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_preferences')).rows.length, 0);

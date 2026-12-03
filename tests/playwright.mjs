@@ -3,7 +3,7 @@ export default async function checkAdamIA(page) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
-  const base = 'http://127.0.0.1:5194';
+  const base = 'http://127.0.0.1:5195';
   const alerts = [], checks = [];
   const collections = new Map();
   const challenges = new Map();
@@ -81,7 +81,11 @@ export default async function checkAdamIA(page) {
     const db = rows(table);
     const conditions = [...url.searchParams.entries()].filter(([, value]) => value.startsWith('eq.'));
     const matches = row => conditions.every(([key, value]) => String(row[key]) === value.slice(3));
-    if (method === 'GET') return reply(db.filter(matches));
+    if (method === 'GET') {
+      const offset = Number(url.searchParams.get('offset') || 0);
+      const limit = Number(url.searchParams.get('limit') || db.length);
+      return reply(db.filter(matches).slice(offset, offset + limit));
+    }
     if (method === 'POST') {
       const input = unwrap(request);
       const key = table === 'adam_preferences' ? ['user_id'] : table === 'adam_reminders' ? ['user_id', 'task_id'] : ['id'];
@@ -98,12 +102,14 @@ export default async function checkAdamIA(page) {
       return reply(undefined, 204);
     }
     if (method === 'PATCH') {
-      for (const row of db.filter(matches)) Object.assign(row, unwrap(request));
-      return reply(undefined, 204);
+      const edited = db.filter(matches);
+      for (const row of edited) Object.assign(row, unwrap(request));
+      return url.searchParams.has('select') ? reply(edited) : reply(undefined, 204);
     }
     if (method === 'DELETE') {
+      const deleted = db.filter(matches);
       collections.set(table, db.filter(row => !matches(row)));
-      return reply(undefined, 204);
+      return url.searchParams.has('select') ? reply(deleted) : reply(undefined, 204);
     }
     return reply({}, 405);
   }
@@ -160,9 +166,18 @@ export default async function checkAdamIA(page) {
     await tab.goto(base + '/cursos');
     await button(tab, 'Nuevo curso').click();
     await tab.getByLabel('Nombre del curso').fill('Cálculo QA');
+    await tab.getByLabel('Favorito',{exact:true}).check();
     await button(tab, 'Guardar curso').click();
     await tab.getByRole('heading', {name:'Cálculo QA'}).waitFor();
     const courseId = rows('adam_courses')[0].id;
+    await button(tab, 'Favoritos').click();
+    await button(tab, 'Cambiar a vista de lista').click();
+    await tab.getByLabel('Buscar cursos').fill('calculo');
+    await tab.getByRole('link', {name:/Cálculo QA/}).click();
+    await button(tab, 'Editar curso').click();
+    await tab.getByLabel('Docente').fill('Docente QA');
+    await button(tab, 'Guardar curso').click();
+    await tab.getByText('Docente QA',{exact:true}).waitFor();
     await tab.goto(base + '/tareas');
     await button(tab, 'Nueva tarea').click();
     await tab.getByLabel('Título').fill('Entrega QA');
@@ -173,7 +188,28 @@ export default async function checkAdamIA(page) {
     await tab.getByRole('dialog', {name:'Editar tarea'}).waitFor();
     await button(tab, 'Cerrar').click();
     await tab.goto(base + '/calendario');
-    await button(tab, /23:59 · Entrega QA/).waitFor();
+    await button(tab, /23:59 · Entrega QA/).click();
+    await tab.getByRole('link',{name:'Ver tarea',exact:true}).click();
+    await tab.waitForURL(/tarea=/);
+    await button(tab, 'Completar: Entrega QA').click();
+    await button(tab, 'Reabrir: Entrega QA').click();
+    await button(tab, 'Completar: Entrega QA').waitFor();
+    await tab.goto(base + '/calendario');
+    await button(tab, 'Semana').click();
+    await button(tab, 'Día').click();
+    await button(tab, 'Período siguiente').click();
+    await button(tab, 'Período anterior').click();
+    await button(tab, 'Hoy').click();
+    await button(tab, 'Agregar evento').click();
+    await tab.getByLabel('Título').fill('Examen QA');
+    await button(tab, 'Guardar evento').click();
+    await button(tab, /Examen QA/).click();
+    await tab.getByLabel('Título').fill('Examen QA editado');
+    await button(tab, 'Guardar evento').click();
+    await button(tab, /Examen QA editado/).click();
+    await button(tab, 'Eliminar evento').click();
+    await tab.getByRole('dialog',{name:'Eliminar evento'}).getByRole('button',{name:'Eliminar evento'}).click();
+    await button(tab, /Entrega QA/).waitFor();
     await tab.goto(base + '/recursos');
     await button(tab, 'Agregar recurso').click();
     await tab.getByLabel('Título').fill('Apunte QA');
@@ -181,6 +217,19 @@ export default async function checkAdamIA(page) {
     await tab.getByLabel('Contenido').fill('Apuntes de la unidad');
     await button(tab,'Guardar recurso').click();
     await tab.getByText('Apuntes de la unidad',{exact:true}).waitFor();
+    await tab.goto(base + '/dashboard');
+    await button(tab, 'Mapa de cursos').click();
+    await tab.getByRole('group',{name:'Cursos del mapa'}).getByRole('button',{name:/Cálculo QA/}).click();
+    await tab.getByRole('link',{name:'Abrir curso'}).click();
+    await heading(tab,'Cálculo QA');
+    await tab.keyboard.press('Control+k');
+    const search = tab.getByRole('combobox',{name:'Buscar cursos, tareas y recursos'});
+    await search.fill('Entrega QA');
+    await search.press('Enter');
+    await heading(tab,'Mis tareas');
+    await button(tab,'Ver avisos académicos').click();
+    await tab.getByRole('dialog',{name:'Avisos académicos'}).getByRole('link',{name:/Entrega QA/}).click();
+    await tab.waitForURL(/tarea=/);
     checks.push('curso, tarea, calendario, recordatorio y apunte');
 
     await tab.goto(base + '/notas?curso=' + courseId);
@@ -192,6 +241,10 @@ export default async function checkAdamIA(page) {
     await button(tab,'Guardar calificación').click();
     await tab.getByText('Parcial QA',{exact:true}).waitFor();
     await tab.getByText('Resultado simulado:',{exact:false}).getByText('15/20',{exact:true}).waitFor();
+    await tab.getByLabel('Sustituir evaluación en la simulación').selectOption({ label: 'Parcial QA · 50%' });
+    await tab.getByLabel('Nota de reemplazo sobre 20').fill('10');
+    await tab.getByText('Resultado simulado:',{exact:false}).getByText('12/20',{exact:true}).waitFor();
+    require(rows('adam_grades')[0].score === 16, 'La sustitución modificó la nota real');
     await tab.goto(base + '/asistente');
     await tab.getByLabel('Tu pregunta').fill('¿Cómo estudio integrales?');
     await button(tab,'Guardar consulta').click();
@@ -243,8 +296,37 @@ export default async function checkAdamIA(page) {
         await tab.goto(base + path);
         await heading(tab, title);
         require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde en ' + path + ' a ' + width);
+        if (path === '/notas' && width !== 320) await tab.screenshot({path:`.playwright-mcp/auditoria-notas-${width}.png`});
       }
     }
+    await button(tab, 'Abrir navegación').click();
+    await tab.getByRole('navigation', {name:'Principal móvil'}).getByRole('link', {name:'Mi progreso'}).click();
+    await heading(tab, 'Mi progreso');
+    await button(tab, 'Registrar estudio').click();
+    await tab.getByLabel('Minutos',{exact:true}).fill('25');
+    await button(tab, 'Guardar sesión').click();
+    await tab.getByText('25 min',{exact:true}).waitFor();
+    await button(tab, /Editar sesión .*25 minutos/).click();
+    await tab.getByLabel('Minutos',{exact:true}).fill('35');
+    await button(tab, 'Guardar sesión').click();
+    await tab.getByText('35 min',{exact:true}).waitFor();
+    await button(tab, /Eliminar sesión .*35 minutos/).click();
+    await button(tab, 'Eliminar sesión').click();
+    await tab.getByText('Aún no hay sesiones registradas.',{exact:true}).waitFor();
+    await tab.goto(base + '/recursos');
+    await button(tab,'Eliminar recurso: Apunte QA').click();
+    await tab.getByRole('dialog',{name:'Eliminar recurso'}).getByRole('button',{name:'Eliminar recurso'}).click();
+    await tab.getByText('No se encontraron recursos.',{exact:true}).waitFor();
+    await tab.goto(base + '/asistente?chat=' + rows('adam_threads')[0].id);
+    await button(tab,'Eliminar conversación').click();
+    await tab.getByRole('dialog',{name:'Eliminar conversación'}).getByRole('button',{name:'Eliminar conversación'}).click();
+    await tab.getByText('¿Qué quieres estudiar?',{exact:true}).waitFor();
+    await tab.goto(base + '/cursos/' + courseId);
+    await button(tab,'Eliminar curso').click();
+    await tab.getByRole('dialog',{name:'Eliminar curso'}).getByRole('button',{name:'Eliminar curso'}).click();
+    await heading(tab, 'Mis cursos');
+    checks.push('menú móvil, registro y edición de estudio y confirmaciones de eliminación');
+    await tab.goto(base + '/configuracion');
     await tab.getByText('Cómo instalar en el celular', { exact: true }).click();
     await tab.getByText('iPhone o iPad:', { exact: true }).waitFor();
     await tab.evaluate(() => {

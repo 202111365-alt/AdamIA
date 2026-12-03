@@ -1,5 +1,7 @@
 # Progreso funcional de AdamIA
 
+La [matriz de auditoría funcional](AUDITORIA-FUNCIONAL.md) contiene los resultados del 3 de diciembre de 2026 y distingue Supabase alojado, PostgreSQL local y Playwright.
+
 ## Publicación HTTPS y QR
 
 El inicio de sesión por correo institucional y OTP, el SMTP de Resend y las diez tablas con RLS están confirmados en Supabase. AdamIA ofrece OTP y QR. La aplicación usa los datos y preferencias guardados en Supabase para cada cuenta.
@@ -42,5 +44,5 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 - Las tareas y sus eventos sincronizados, las notas ponderadas, los recordatorios y el historial mantienen las políticas de acceso por usuario. El asistente conserva el historial aunque el proveedor de IA esté desactivado.
 - `npm test` verifica dominios, calificaciones, el manifiesto, la separación de datos entre cuentas, la caducidad del QR y el rechazo de reutilización en PostgreSQL con PGlite.
 - `npm run build` verifica TypeScript y genera el sitio en `dist`.
-- `tests/playwright.mjs` prueba OTP y QR con Supabase interceptado, persistencia del apodo y datos académicos, diez rutas en 1440, 768, 390 y 320 px, el flujo de instalación y la página sin conexión. Usa una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture` y `VITE_ADAM_PUBLIC_ORIGIN=https://adamia-browser.example`, servida con `npm run preview -- --host 127.0.0.1 --port 5194`. La prueba usa cuentas y datos aislados.
+- `tests/playwright.mjs` prueba OTP y QR con Supabase interceptado, persistencia del apodo y datos académicos, diez rutas en 1440, 768, 390 y 320 px, el flujo de instalación y la página sin conexión. Usa una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture` y `VITE_ADAM_PUBLIC_ORIGIN=https://adamia-browser.example`, servida con `npm run preview -- --host 127.0.0.1 --port 5195`. La prueba usa cuentas y datos aislados.
 - La Edge Function `adam-chat` solo se habilita si se configura el proveedor de IA mediante secretos de servidor.

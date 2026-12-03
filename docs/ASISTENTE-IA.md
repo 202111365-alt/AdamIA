@@ -12,7 +12,7 @@ La [migración de Core](../supabase/migrations/20261203223500_adam_core_acciones
 
 La [migración de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) está aplicada en Supabase con la versión remota `20261203231534`. Los tres permisos empiezan desactivados. Cada cuenta puede cambiarlos en Configuración. El backend aplica el valor vigente incluso cuando el navegador envía campos de versiones anteriores.
 
-La prueba real del compositor envió un DOCX y un XLSX en la misma consulta y el modelo local identificó un dato de cada archivo. También se verificaron el permiso persistente, el aislamiento de memoria, el cálculo académico y el PDF. Playwright verificó la interfaz a 1440, 768 y 390 px con datos interceptados, incluidos arrastre, retiro de archivos y confirmación.
+La prueba contra el backend local envió un DOCX y un XLSX en la misma consulta y el modelo identificó un dato de cada archivo. También se verificaron el permiso persistente, el aislamiento de memoria, el cálculo académico, un PDF y una imagen PNG. Playwright verificó la interfaz a 1440, 768 y 390 px con datos interceptados, incluidos arrastre, retiro de archivos y confirmación.
 
 El ensayo con Qwen2.5 local y Supabase real comprobó la creación conjunta de un curso y una tarea, la confirmación concurrente sin duplicados, la actualización del calendario, el promedio y la memoria privada. El mismo ensayo llamó directamente las herramientas de eventos, notas, recordatorios, recursos, sesiones y simulaciones. Queda pendiente recorrer todas las acciones desde una sesión autenticada en el navegador.
 

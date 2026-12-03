@@ -9,5 +9,5 @@ export function isInstitutionalEmail(value: string) {
 export function safeReturnPath(value: string | null, origin: string) {
   if (!value?.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/dashboard';
   const url = new URL(value, origin);
-  return url.origin === origin && !url.pathname.startsWith('/auth/callback') ? url.pathname + url.search : '/dashboard';
+  return url.origin === origin && url.pathname !== '/acceso' && !url.pathname.startsWith('/auth/callback') ? url.pathname + url.search : '/dashboard';
 }

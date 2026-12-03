@@ -6,8 +6,9 @@ import { asDate, dateKey, formatDate, formatLongDate } from './dates';
 import { statusOf, useData } from './store';
 import { CourseMap } from './course-map';
 import { DepthSurface } from './depth-surface';
+import { finiteAverage } from './academic/calculations';
 
-const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const dayLabel = new Intl.DateTimeFormat('es-PE', { weekday: 'short' });
 
 export function OrbitArtwork({ className = '' }: { className?: string }) {
   const id = useId();
@@ -67,7 +68,7 @@ export function Dashboard() {
   const next = upcoming[0] || pending[0];
   const deliveries = (upcoming.length ? upcoming : pending).slice(0, 3);
   const nextCourse = data.courses.find(course => course.id === next?.courseId);
-  const average = data.courses.length ? (data.courses.reduce((sum, course) => sum + course.grade, 0) / data.courses.length).toFixed(1) : '—';
+  const average = finiteAverage(data.courses.map(course => course.grade))?.toFixed(1) ?? '—';
   const metrics = [
     { Icon: BookOpen, label: 'Cursos activos', value: data.courses.length, link: '/cursos', tone: 'violet' },
     { Icon: ClipboardCheck, label: 'Tareas pendientes', value: pending.length, link: '/tareas', tone: 'lime' },
@@ -78,7 +79,7 @@ export function Dashboard() {
   return <div className="dashboard">
     <div className="page-heading dashboard-heading">
       <div><h1>{firstName ? `Hola, ${firstName}.` : 'Hola.'}</h1><p>Organiza tus entregas y sigue tu progreso académico.</p></div>
-      <div className="date-meta"><CalendarDays size={16}/><time dateTime={today}>{formatLongDate(now)}</time><span className="demo-label" title="Los datos iniciales son de demostración"><i/> Demo</span></div>
+      <div className="date-meta"><CalendarDays size={16}/><time dateTime={today}>{formatLongDate(now)}</time></div>
     </div>
     <div className="dashboard-top">
       <DepthSurface className="hero-feature" tilted>
@@ -114,7 +115,7 @@ export function Dashboard() {
       </Link>)}
     </div>
     <div className="dashboard-work">
-      <Card className="activity-card"><SectionHead icon={Activity} title="Actividad semanal" detail="Registro de los últimos siete días" action={<TextLink to="/progreso">Progreso</TextLink>}/><WeeklyChart values={data.weekly}/></Card>
+      <Card className="activity-card"><SectionHead icon={Activity} title="Actividad semanal" detail="Minutos de estudio de los últimos siete días" action={<TextLink to="/progreso">Progreso</TextLink>}/><WeeklyChart values={data.weekly}/></Card>
       <Card className="deliveries-card">
         <SectionHead icon={CalendarDays} title={upcoming.length || !pending.length ? 'Próximas entregas' : 'Entregas pendientes'} action={<TextLink to="/tareas">Ver todas</TextLink>}/>
         {deliveries.length ? <div className="delivery-list">{deliveries.map(task => {
@@ -144,16 +145,21 @@ function WeeklyChart({ values }: { values: number[] }) {
   const high = Math.max(...values, 0);
   const step = Math.max(20, Math.ceil(high / 80) * 20);
   const max = step * 4;
+  const days = values.map((_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() + index - values.length + 1);
+    return dayLabel.format(date);
+  });
   return <div className="weekly-chart">
     <div className="weekly-scale" aria-hidden="true">{[max, step * 3, step * 2, step, 0].map(tick => <span key={tick}>{tick}</span>)}</div>
     <div className="weekly-plot">
       <div className="weekly-grid" aria-hidden="true">{[0, 1, 2, 3, 4].map(line => <i key={line}/>)}</div>
       <div className="weekly-columns" style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}>
         {values.map((value, index) => <button key={index} className={`chart-column ${value === high ? 'peak' : ''}`}
-          aria-label={`${DAYS[index] || index + 1}: ${value}`} aria-pressed={selected === index}
+          aria-label={`${days[index]}: ${value} minutos`} aria-pressed={selected === index}
           onClick={() => setSelected(selected === index ? null : index)}>
           <span className="bar" style={{ height: `${Math.max(0, value) / max * 100}%` }}/>
-          <span className="bar-value">{value}</span><span className="bar-day">{DAYS[index] || index + 1}</span>
+          <span className="bar-value">{value}</span><span className="bar-day">{days[index]}</span>
         </button>)}
       </div>
     </div>

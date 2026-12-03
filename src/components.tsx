@@ -6,7 +6,7 @@ import {
   ChartNoAxesCombined, ClipboardCheck, Home, Library, Menu, Moon, Search,
   Pin, PinOff, Settings, Sparkles, Sun, X, type LucideIcon,
 } from 'lucide-react';
-import { useData, statusOf } from './store';
+import { useData, useOptionalData, statusOf } from './store';
 import { formatDate } from './dates';
 import { useAppearance } from './appearance';
 
@@ -45,7 +45,7 @@ function Workspace() {
   const [pointerInRail, setPointerInRail] = useState(false);
   const [keyboardInRail, setKeyboardInRail] = useState(false);
   const { pinned, setPinned } = useAppearance();
-  const { data, updateProfile } = useData();
+  const { data, updateProfile, error, clearError } = useData();
   const location = useLocation();
   const initials = data.profile.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'A';
   const current = navigation.flatMap(group => [...group.items]).find(([path]) => location.pathname.startsWith(path));
@@ -113,7 +113,7 @@ function Workspace() {
           </button>
           <div className="sidebar-footer">
             <div className="institution-mark">URP</div>
-            <div className="rail-caption"><strong>Universidad Ricardo Palma</strong><small>Período {data.profile.semester}</small></div>
+            <div className="rail-caption"><strong>Universidad Ricardo Palma</strong>{data.profile.semester && <small>Período {data.profile.semester}</small>}</div>
           </div>
         </div>
       </aside>
@@ -133,6 +133,7 @@ function Workspace() {
         </div>
       </header>
       <main id="contenido" className="page" ref={main} tabIndex={-1}>
+        {error && <div className="notice data-notice" role="alert">{error}<button className="icon-button" aria-label="Cerrar aviso" onClick={clearError}><X size={16}/></button></div>}
         <m.div key={location.pathname} initial={animateRoute ? { opacity: .78, y: 6 } : false}
           animate={{ opacity: 1, y: 0 }} transition={{ duration: animateRoute ? .19 : 0, ease: enterEase }}>
           <Outlet/>
@@ -156,6 +157,7 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 export function Modal({ title, children, onClose, className = '' }: { title: string; children: ReactNode; onClose: () => void; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement>(null);
+  const store = useOptionalData();
   const titleId = useId();
   const reducedMotion = useReducedMotion();
   useEffect(() => {
@@ -182,6 +184,7 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
     <m.div className="modal-content" initial={reducedMotion ? false : { opacity: .65, y: 5 }}
       animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .16, ease: enterEase }}>
       <div className="modal-head"><h2 id={titleId}>{title}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20}/></button></div>
+      {store?.error && <p className="notice" role="alert">{store.error}</p>}
       {children}
     </m.div>
   </dialog>;

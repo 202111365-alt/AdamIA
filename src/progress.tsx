@@ -3,13 +3,14 @@ import { BookOpen, ChartNoAxesCombined, Sparkles } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CountStrip, Empty, ProgressBar, SectionHead, TextLink, Title } from './components';
 import { useData } from './store';
+import { finiteAverage } from './academic/calculations';
 
 export default function Progress() {
   const { data } = useData();
   const done = data.tasks.filter(task => task.status === 'Completada').length;
-  const average = data.courses.length ? (data.courses.reduce((sum, course) => sum + course.grade, 0) / data.courses.length).toFixed(1) : '—';
+  const average = finiteAverage(data.courses.map(course => course.grade))?.toFixed(1) ?? '—';
   return <div className="flow">
-    <Title title="Mi progreso" sub="Consulta tus calificaciones, hábitos de estudio y avance por curso." action={<span className="pill neutral">{data.profile.semester}</span>}/>
+    <Title title="Mi progreso" sub="Consulta tus calificaciones, hábitos de estudio y avance por curso."/>
     <CountStrip><div className="count-item"><strong>{average}<small> / 20</small></strong><span>Promedio actual</span></div>
       <div className="count-item"><strong>{done}<small> / {data.tasks.length}</small></strong><span>Tareas completadas</span></div>
       <div className="count-item"><strong>{data.studyHours}<small> h</small></strong><span>Horas de estudio</span></div></CountStrip>

@@ -14,7 +14,6 @@ interface AppearanceControls extends Appearance {
   setPinned: (pinned: boolean) => void;
 }
 
-const defaults: Appearance = { accent: null, pinned: false };
 const AppearanceContext = createContext<AppearanceControls | null>(null);
 
 function channels(color: string) {
@@ -45,39 +44,13 @@ function readableAccent(color: string, surface: string) {
   return end === 255 ? '#ffffff' : '#000000';
 }
 
-function loadPreference(key: string): Appearance {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || 'null') as Partial<Appearance> | null;
-    return {
-      accent: typeof saved?.accent === 'string' && colorPattern.test(saved.accent) ? saved.accent : null,
-      pinned: saved?.pinned === true,
-    };
-  } catch {
-    return defaults;
-  }
-}
-
 export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const { data } = useData();
-  const identity = data.profile.email.trim().toLowerCase() || data.profile.name.trim().toLowerCase();
-  const storageKey = `adam-ia-appearance-v1:${identity}`;
-  const [saved, setSaved] = useState(() => ({ key: storageKey, value: loadPreference(storageKey) }));
-  const preference = saved.key === storageKey ? saved.value : loadPreference(storageKey);
-
-  const update = (patch: Partial<Appearance>) => {
-    const next = { ...preference, ...patch };
-    setSaved({ key: storageKey, value: next });
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // The current session can still use the preference.
-    }
-  };
-
+  const { data, updateProfile } = useData();
+  const accent = data.profile.accent;
   useLayoutEffect(() => {
-    if (!preference.accent) return;
+    if (!accent) return;
     const root = document.documentElement;
-    const color = preference.accent;
+    const color = accent;
     const tokens = {
       '--student-accent': color,
       '--student-ink': contrast(color, '#000000') >= contrast(color, '#ffffff') ? '#000000' : '#ffffff',
@@ -90,12 +63,12 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       Object.keys(tokens).forEach(key => root.style.removeProperty(key));
       delete root.dataset.customAccent;
     };
-  }, [preference.accent]);
+  }, [accent]);
 
   return <AppearanceContext.Provider value={{
-    ...preference,
-    setAccent: color => { if (color === null || colorPattern.test(color)) update({ accent: color }); },
-    setPinned: pinned => update({ pinned }),
+    accent, pinned: data.profile.sidebarPinned,
+    setAccent: color => { if (color === null || colorPattern.test(color)) void updateProfile({ accent: color }); },
+    setPinned: pinned => { void updateProfile({ sidebarPinned: pinned }); },
   }}>{children}</AppearanceContext.Provider>;
 }
 
@@ -107,11 +80,18 @@ export function useAppearance() {
 
 export function AccentSetting() {
   const { accent, setAccent } = useAppearance();
+  return <AccentInput key={accent || DEFAULT_ACCENT} accent={accent} setAccent={setAccent}/>;
+}
+
+function AccentInput({ accent, setAccent }: { accent: string | null; setAccent: (color: string | null) => void }) {
+  const [draft, setDraft] = useState(accent || DEFAULT_ACCENT);
+  const current = accent || DEFAULT_ACCENT;
   return <div className="accent-setting">
     <label htmlFor="student-accent">Color de acento</label>
     <div className="accent-setting-controls">
-      <input id="student-accent" type="color" value={accent || DEFAULT_ACCENT} onChange={event => setAccent(event.target.value)}/>
-      <output htmlFor="student-accent">{(accent || DEFAULT_ACCENT).toUpperCase()}</output>
+      <input id="student-accent" type="color" value={draft} onChange={event => setDraft(event.target.value)}/>
+      <output htmlFor="student-accent">{draft.toUpperCase()}</output>
+      <button type="button" className="button secondary" disabled={draft === current} onClick={() => setAccent(draft)}>Aplicar color</button>
       <button type="button" className="button secondary" disabled={!accent} onClick={() => setAccent(null)}>Restablecer color</button>
     </div>
   </div>;

@@ -71,7 +71,7 @@ export function Calendar() {
 }
 
 function EventModal({ event, selected, onClose }: { event: EventItem | null; selected: string; onClose: () => void }) {
-  const { data, saveEvent, deleteEvent } = useData();
+  const { data, saveEvent, deleteEvent, pending } = useData();
   const [draft, setDraft] = useState<EventItem>(() => event || { id: crypto.randomUUID(), title: '', date: selected, time: '09:00', type: 'Clase' });
   const [confirmDelete, setConfirmDelete] = useState(false);
   if (event?.taskId) return <Modal title={event.title} onClose={onClose}>
@@ -82,11 +82,11 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
   if (confirmDelete && event) return <Modal title="Eliminar evento" onClose={() => setConfirmDelete(false)}>
     <p>¿Eliminar «{event.title}» del calendario?</p>
     <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirmDelete(false)}>Cancelar</button>
-      <button className="button danger-button" onClick={() => { deleteEvent(event.id); onClose(); }}>Eliminar evento</button></div>
+      <button className="button danger-button" disabled={pending} onClick={async () => { if (await deleteEvent(event.id)) onClose(); }}>Eliminar evento</button></div>
   </Modal>;
   return <Modal title={event ? 'Editar evento' : 'Agregar evento'} onClose={onClose}>
-    <form onSubmit={form => { form.preventDefault(); if (draft.title.trim()) { saveEvent({ ...draft, title: draft.title.trim() }); onClose(); } }}>
-      <label>Título<input autoFocus required value={draft.title} onChange={input => setDraft({ ...draft, title: input.target.value })}/></label>
+    <form onSubmit={async form => { form.preventDefault(); if (draft.title.trim() && await saveEvent({ ...draft, title: draft.title.trim() })) onClose(); }}>
+      <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={input => setDraft({ ...draft, title: input.target.value })}/></label>
       <div className="form-grid">
         <label>Fecha<input required type="date" value={draft.date} onChange={input => setDraft({ ...draft, date: input.target.value })}/></label>
         <label>Hora<input required type="time" value={draft.time} onChange={input => setDraft({ ...draft, time: input.target.value })}/></label>
@@ -94,7 +94,7 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
         <label>Curso<select value={draft.courseId || ''} onChange={input => setDraft({ ...draft, courseId: input.target.value || undefined })}><option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
       </div>
       <div className="actions modal-actions">{event && <button type="button" className="icon-button danger" aria-label="Eliminar evento" onClick={() => setConfirmDelete(true)}><Trash2 size={17}/></button>}
-        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button">Guardar evento</button></div>
+        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar evento</button></div>
     </form>
   </Modal>;
 }

@@ -11,7 +11,7 @@ import { OrbitArtwork } from './dashboard';
 import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { statusOf, useData } from './store';
-import type { AppData, Priority, Resource, Status, Task } from './types';
+import type { AppData, Course, Priority, Resource, Status, Task } from './types';
 
 const taskStates: Status[] = ['Pendiente', 'En progreso', 'Completada'];
 const priorities: Priority[] = ['Alta', 'Media', 'Baja'];
@@ -36,12 +36,13 @@ export function Courses() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Todos');
   const [grid, setGrid] = useState(true);
+  const [creating, setCreating] = useState(false);
   const courses = data.courses.filter(course => matches(course.name, query) && (
     filter === 'Todos' || (filter === 'Favoritos' && course.favorite) ||
     (filter === 'En curso' && course.progress < 100) || (filter === 'Completados' && course.progress === 100)
   ));
   return <div className="flow">
-    <Title title="Mis cursos" sub="Revisa tus materias, materiales y avances." action={<span className="pill neutral">{data.profile.semester}</span>}/>
+    <Title title="Mis cursos" sub="Revisa tus materias, materiales y avances." action={<button className="button" onClick={() => setCreating(true)}><Plus size={18}/> Nuevo curso</button>}/>
     <div className="toolbar">
       <SearchField label="Buscar cursos" value={query} onChange={setQuery}/>
       <FilterButtons label="Filtrar cursos" items={['Todos', 'En curso', 'Completados', 'Favoritos']} selected={filter} onChange={setFilter}/>
@@ -52,27 +53,31 @@ export function Courses() {
       <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
       <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name}/></div>
       <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
-    </Link>)}</div> : <Card><Empty>No hay cursos que coincidan con tu búsqueda.</Empty></Card>}
+    </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Agrega tu primer curso para organizar sus tareas y calificaciones.'}</Empty></Card>}
+    {creating && <CourseEditor onClose={() => setCreating(false)}/>}
   </div>;
 }
 
 export function CourseDetail() {
   const { id } = useParams();
   const { data } = useData();
+  const [editing, setEditing] = useState(false);
   const course = data.courses.find(item => item.id === id);
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
   const tasks = data.tasks.filter(task => task.courseId === course.id);
   const resources = data.resources.filter(resource => resource.courseId === course.id);
 
   return <div className="flow">
-    <Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
+    <div className="section-head"><Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
+      <button className="button secondary" onClick={() => setEditing(true)}><Pencil size={16}/> Editar curso</button></div>
     <section className="course-banner">
-      <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{course.teacher} · {data.profile.semester}</small></div>
+      <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
       <div className="course-score"><strong>{course.progress}%</strong><span>del curso completado</span><ProgressBar value={course.progress}/></div>
     </section>
     <div className="split">
       <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.map((unit, index) => <div className="row unit-row" key={unit}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>)}</Card>
-      <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p><Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></Card>
+      <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p>
+        <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></Card>
     </div>
     <div className="split">
       <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
@@ -82,11 +87,32 @@ export function CourseDetail() {
         {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?q=${encodeURIComponent(resource.title)}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
       </Card>
     </div>
+    {editing && <CourseEditor course={course} onClose={() => setEditing(false)}/>}
   </div>;
 }
 
+function CourseEditor({ course, onClose }: { course?: Course; onClose: () => void }) {
+  const { saveCourse, pending } = useData();
+  const [draft, setDraft] = useState(() => course || { id: crypto.randomUUID(), name: '', teacher: '', description: '', units: [], color: '#778c46', favorite: false, grade: null, progress: 0 });
+  const [units, setUnits] = useState(draft.units.join('\n'));
+  return <Modal title={course ? 'Editar curso' : 'Nuevo curso'} onClose={onClose}>
+    <form className="functional-form" onSubmit={async event => {
+      event.preventDefault();
+      if (draft.name.trim() && await saveCourse({ ...draft, name: draft.name.trim(), units: units.split('\n').map(unit => unit.trim()).filter(Boolean) })) onClose();
+    }}>
+      <label>Nombre del curso<input required maxLength={160} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })}/></label>
+      <label>Docente<input maxLength={160} value={draft.teacher} onChange={event => setDraft({ ...draft, teacher: event.target.value })}/></label>
+      <label>Descripción<textarea rows={2} maxLength={4000} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })}/></label>
+      <label>Unidades, una por línea<textarea rows={3} value={units} onChange={event => setUnits(event.target.value)}/></label>
+      <div className="actions"><label>Color<input type="color" value={draft.color} onChange={event => setDraft({ ...draft, color: event.target.value })}/></label>
+        <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Favorito</label></div>
+      <button className="button" disabled={pending}>Guardar curso</button>
+    </form>
+  </Modal>;
+}
+
 export function Tasks() {
-  const { data, saveTask, deleteTask } = useData();
+  const { data, saveTask, deleteTask, pending } = useData();
   const [modal, setModal] = useState<Task | null | undefined>();
   const [remove, setRemove] = useState<Task | null>(null);
   const [params, setParams] = useSearchParams();
@@ -116,7 +142,7 @@ export function Tasks() {
           <td className="task-date"><time dateTime={task.due}>{formatDate(task.due)}</time></td>
           <td className="task-priority"><span className={`pill ${task.priority.toLowerCase()}`}>{task.priority}</span></td>
           <td className="task-status"><button className={`pill status-control ${taskStatusClass(task)}`} aria-label={`${task.status === 'Completada' ? 'Reabrir' : 'Completar'}: ${task.title}`}
-            onClick={() => saveTask({ ...task, status: task.status === 'Completada' ? 'Pendiente' : 'Completada', progress: task.status === 'Completada' ? 0 : 100 })}>
+            disabled={pending} onClick={() => void saveTask({ ...task, status: task.status === 'Completada' ? 'Pendiente' : 'Completada', progress: task.status === 'Completada' ? 0 : 100 })}>
             {task.status === 'Completada' && <Check size={14}/>} {statusOf(task)}</button></td>
           <td className="task-actions"><div className="actions"><button className="icon-button" aria-label={`Editar: ${task.title}`} onClick={() => setModal(task)}><Pencil size={16}/></button>
             <button className="icon-button danger" aria-label={`Eliminar: ${task.title}`} onClick={() => setRemove(task)}><Trash2 size={16}/></button></div></td>
@@ -126,23 +152,22 @@ export function Tasks() {
     {modal !== undefined && <TaskModal task={modal} onClose={() => setModal(undefined)}/>}
     {remove && <Modal title="Eliminar tarea" onClose={() => setRemove(null)}><p>¿Eliminar «{remove.title}» y su evento del calendario?</p><div className="actions modal-actions">
       <button className="button secondary" onClick={() => setRemove(null)}>Cancelar</button>
-      <button className="button danger-button" onClick={() => { deleteTask(remove.id); setRemove(null); }}>Eliminar tarea</button>
+      <button className="button danger-button" disabled={pending} onClick={async () => { if (await deleteTask(remove.id)) setRemove(null); }}>Eliminar tarea</button>
     </div></Modal>}
   </div>;
 }
 
 function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }) {
-  const { data, saveTask } = useData();
+  const { data, saveTask, pending } = useData();
   const [draft, setDraft] = useState<Task>(() => task || { id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', due: dateKey(), priority: 'Media', status: 'Pendiente', progress: 0 });
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft.title.trim()) return;
-    saveTask({ ...draft, title: draft.title.trim() });
-    onClose();
+    if (await saveTask({ ...draft, title: draft.title.trim() })) onClose();
   };
   return <Modal title={task ? 'Editar tarea' : 'Nueva tarea'} onClose={onClose}>
     <form onSubmit={submit}>
-      <label>Título<input autoFocus required value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
+      <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
       <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
         {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
       </select></label>
@@ -152,7 +177,7 @@ function TaskModal({ task, onClose }: { task: Task | null; onClose: () => void }
         <label>Estado<select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as Status })}>{taskStates.map(state => <option key={state}>{state}</option>)}</select></label>
         <label>Avance · {draft.progress}%<input type="range" min="0" max="100" value={draft.progress} onChange={event => setDraft({ ...draft, progress: Number(event.target.value) })}/></label>
       </div>
-      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button">Guardar tarea</button></div>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar tarea</button></div>
     </form>
   </Modal>;
 }
@@ -162,7 +187,7 @@ export function Resources() {
   const [params, setParams] = useSearchParams();
   const [type, setType] = useState('Todos');
   const [page, setPage] = useState(1);
-  const [modal, setModal] = useState(false);
+  const [modal, setModal] = useState<Resource | null | undefined>();
   const query = params.get('q') || '';
   const filtered = data.resources.filter(resource => matches(resource.title, query) && (type === 'Todos' || resource.type === type));
   const pages = Math.max(1, Math.ceil(filtered.length / 6));
@@ -171,7 +196,7 @@ export function Resources() {
 
   return <div className="flow">
     <Title title="Recursos de estudio" sub="Encuentra guías, enlaces y apuntes por curso."
-      action={<button className="button" onClick={() => setModal(true)}><Plus size={18}/> Agregar recurso</button>}/>
+      action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Agregar recurso</button>}/>
     <div className="toolbar">
       <SearchField label="Buscar recursos" value={query} onChange={value => { setParams(value ? { q: value } : {}, { replace: true }); setPage(1); }}/>
       <FilterButtons label="Tipo de recurso" items={['Todos', ...resourceTypes]} selected={type} onChange={value => { setType(value); setPage(1); }}/>
@@ -182,25 +207,26 @@ export function Resources() {
       return <Card key={resource.id} className="resource-tile">
         <div className="tile-top"><span className="resource-symbol"><Icon size={21}/></span><span className="pill neutral">{resource.type}</span>{resource.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
         <div className="tile-copy"><h2>{resource.title}</h2><p>{data.courses.find(course => course.id === resource.courseId)?.name}</p></div>
-        <div className="resource-footer">{url ? <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a> : <span>{resource.size ? `${resource.size} · ` : ''}Sin enlace disponible</span>}</div>
+        {resource.content && <p className="resource-note">{resource.content}</p>}
+        <div className="resource-footer">{url && <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a>}
+          <button className="button secondary" onClick={() => setModal(resource)} aria-label={`Editar recurso: ${resource.title}`}>Editar</button></div>
       </Card>;
     })}</div> : <Card><Empty>No se encontraron recursos.</Empty></Card>}
     {pages > 1 && <div className="pagination"><button className="button secondary" disabled={current === 1} onClick={() => setPage(current - 1)}>Anterior</button><span>Página {current} de {pages}</span><button className="button secondary" disabled={current === pages} onClick={() => setPage(current + 1)}>Siguiente</button></div>}
-    {modal && <ResourceModal onClose={() => setModal(false)} onSave={saveResource}/>}
+    {modal !== undefined && <ResourceModal resource={modal} onClose={() => setModal(undefined)} onSave={saveResource}/>}
   </div>;
 }
 
-function ResourceModal({ onClose, onSave }: { onClose: () => void; onSave: (resource: Resource) => void }) {
-  const { data } = useData();
-  const [draft, setDraft] = useState<Resource>(() => ({ id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', type: 'Enlace', favorite: false, url: '' }));
-  return <Modal title="Agregar recurso" onClose={onClose}>
-    <form onSubmit={event => {
+function ResourceModal({ resource, onClose, onSave }: { resource: Resource | null; onClose: () => void; onSave: (resource: Resource) => Promise<boolean> }) {
+  const { data, pending } = useData();
+  const [draft, setDraft] = useState<Resource>(() => resource || ({ id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', type: 'Enlace', favorite: false, url: '' }));
+  return <Modal title={resource ? 'Editar recurso' : 'Agregar recurso'} onClose={onClose}>
+    <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
       if (!draft.title.trim()) return;
-      onSave({ ...draft, title: draft.title.trim(), url: draft.url?.trim() || undefined });
-      onClose();
+      if (await onSave({ ...draft, title: draft.title.trim(), url: draft.url?.trim() || undefined })) onClose();
     }}>
-      <label>Título<input autoFocus required value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
+      <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
       <div className="form-grid">
         <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
           {!data.courses.length && <option value="">Sin curso</option>}{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
@@ -208,8 +234,9 @@ function ResourceModal({ onClose, onSave }: { onClose: () => void; onSave: (reso
         <label>Tipo<select value={draft.type} onChange={event => setDraft({ ...draft, type: event.target.value as Resource['type'] })}>{resourceTypes.map(type => <option key={type}>{type}</option>)}</select></label>
       </div>
       <label>URL opcional<input type="url" pattern="https?://.+" placeholder="https://…" value={draft.url} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>
+      {draft.type === 'Nota' && <label>Contenido<textarea rows={5} maxLength={20000} value={draft.content || ''} onChange={event => setDraft({ ...draft, content: event.target.value })}/></label>}
       <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Marcar como favorito</label>
-      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button">Guardar recurso</button></div>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar recurso</button></div>
     </form>
   </Modal>;
 }
@@ -248,26 +275,23 @@ export function Assistant() {
 }
 
 export function Settings() {
-  const { data, updateProfile, reset } = useData();
+  const { data, updateProfile, pending } = useData();
   const [changes, setChanges] = useState<Partial<AppData['profile']>>({});
   const [saved, setSaved] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const draft = { ...data.profile, ...changes };
   const update = (profile: Partial<AppData['profile']>) => { setChanges(current => ({ ...current, ...profile })); setSaved(false); };
   return <div className="flow">
-    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA."/>
-    <form className="settings-form" onSubmit={event => {
+    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Gestionar sesión</Link>}/>
+    <form className="settings-form" onSubmit={async event => {
       event.preventDefault();
       if (!draft.name.trim()) return;
-      updateProfile({ ...draft, name: draft.name.trim() });
-      setChanges({});
-      setSaved(true);
+      if (await updateProfile({ ...changes, name: draft.name.trim() })) { setChanges({}); setSaved(true); }
     }}>
       <div className="split">
         <Card><SectionHead icon={BookOpen} title="Perfil del estudiante"/>
-          <label>Nombre<input required value={draft.name} onChange={event => update({ name: event.target.value })}/></label>
-          <label>Correo<input type="email" value={draft.email} onChange={event => update({ email: event.target.value })}/></label>
-          <label>Período académico<input required value={draft.semester} onChange={event => update({ semester: event.target.value })}/></label>
+          <label>Nombre<input required maxLength={120} value={draft.name} onChange={event => update({ name: event.target.value })}/></label>
+          <label>Correo<input type="email" readOnly value={draft.email}/></label>
+          <label>Período académico<input maxLength={30} value={draft.semester} onChange={event => update({ semester: event.target.value })}/></label>
         </Card>
         <Card><SectionHead icon={Settings2} title="Preferencias"/>
           <label><span id="settings-theme-label">Tema</span><select aria-labelledby="settings-theme-label" value={draft.theme} onChange={event => update({ theme: event.target.value as 'dark' | 'light' })}><option value="dark">Oscuro</option><option value="light">Claro</option></select></label>
@@ -275,13 +299,7 @@ export function Settings() {
           <label className="check"><input type="checkbox" checked={draft.notifications} onChange={event => update({ notifications: event.target.checked })}/> Mostrar avisos académicos</label>
         </Card>
       </div>
-      <div className="actions"><button type="submit" className="button">Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
+      <div className="actions"><button type="submit" className="button" disabled={pending}>Guardar cambios <ArrowRight size={16}/></button>{saved && <span className="success" role="status"><CircleCheck size={17}/> Cambios guardados</span>}</div>
     </form>
-    <Card className="reset-card"><SectionHead icon={ShieldAlert} title="Datos de demostración" detail="Restaura el perfil, los cursos, las tareas, los eventos y los recursos iniciales."
-      action={<button className="button secondary danger" onClick={() => setConfirmReset(true)}>Restaurar datos</button>}/></Card>
-    {confirmReset && <Modal title="Restaurar datos de demostración" onClose={() => setConfirmReset(false)}>
-      <p>Esta acción borra los cambios guardados en este navegador.</p>
-      <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirmReset(false)}>Cancelar</button><button className="button danger-button" onClick={() => { reset(); setConfirmReset(false); setSaved(false); setChanges({}); }}>Restaurar datos</button></div>
-    </Modal>}
   </div>;
 }

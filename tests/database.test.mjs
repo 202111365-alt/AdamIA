@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const identities = {
+  first: '8a13f0a0-3234-44bc-9e7c-4763401b66ca',
+  second: '61aed8c3-18dc-4307-9528-aaced20757e7',
+  external: 'cd52447a-53af-4b88-b705-64fc08892900',
+  unconfirmed: '900e3343-9ad4-4545-95e9-af1e469ac96b',
+};
+
+test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create role supabase_auth_admin;
+    create schema auth;
+    grant usage on schema auth to anon, authenticated, service_role, supabase_auth_admin;
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, banned_until timestamptz);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
+  `);
+  const migrations = new URL('../supabase/migrations/', import.meta.url);
+  for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
+  }
+  await db.query(`
+    insert into auth.users values ($1, 'primera@urp.edu.pe', now(), null),
+      ($2, 'segunda@urp.edu.pe', now(), null), ($3, 'persona@example.org', now(), null),
+      ($4, 'pendiente@urp.edu.pe', null, null)
+  `, Object.values(identities));
+
+  async function as(role, id = '') {
+    await db.exec('reset role');
+    await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+    await db.exec('set role ' + role);
+  }
+  await as('supabase_auth_admin');
+  const hook = async (email, provider) => (await db.query('select public.adam_before_user_created($1) as decision', [
+    JSON.stringify({ user: { email, app_metadata: { provider } } }),
+  ])).rows[0].decision;
+  assert.deepEqual(await hook('PRIMERA@urp.edu.pe', 'google'), {});
+  assert.equal((await hook('persona@urp.edu.pe.example.org', 'email')).error.http_code, 403);
+  assert.equal((await hook('persona@urp.edu.pe', 'github')).error.http_code, 403);
+
+  await as('authenticated', identities.first);
+  const course = (await db.query("insert into public.adam_courses(name) values ('Curso de prueba') returning id")).rows[0].id;
+  const task = (await db.query("insert into public.adam_tasks(course_id,title,due,priority,status) values ($1,'Entrega','2026-12-18','Alta','Pendiente') returning id", [course])).rows[0].id;
+  assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega');
+  await db.query("update public.adam_tasks set title = 'Entrega corregida' where id = $1", [task]);
+  assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega corregida');
+  assert.equal((await db.query('delete from public.adam_events where task_id = $1 returning id', [task])).rows.length, 0);
+  await db.query("insert into public.adam_preferences(accent,sidebar_pinned) values ('#175d97',true)");
+  await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
+  const thread = (await db.query("select public.adam_add_message(null, 'Pregunta de prueba') as id")).rows[0].id;
+  assert.equal((await db.query('select role from public.adam_messages')).rows[0].role, 'user');
+  await assert.rejects(db.query("insert into public.adam_messages(thread_id, role, content) values ($1,'assistant','Falso')", [thread]));
+
+  await as('authenticated', identities.second);
+  assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_preferences')).rows.length, 0);
+  assert.equal((await db.query('select * from public.adam_messages')).rows.length, 0);
+  await assert.rejects(db.query("insert into public.adam_tasks(course_id,title,due,priority,status) values ($1,'Cruce','2026-12-18','Alta','Pendiente')", [course]));
+  await assert.rejects(db.query("select public.adam_add_message($1, 'Cruce')", [thread]));
+
+  for (const id of [identities.external, identities.unconfirmed]) {
+    await as('authenticated', id);
+    assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
+    await assert.rejects(db.query("insert into public.adam_courses(name) values ('Bloqueado')"));
+  }
+  await as('anon');
+  await assert.rejects(db.query('select * from public.adam_courses'));
+  await as('authenticated', identities.first);
+  await db.query('delete from public.adam_tasks where id = $1', [task]);
+  assert.equal((await db.query('select * from public.adam_events where task_id = $1', [task])).rows.length, 0);
+});

@@ -37,6 +37,14 @@ El modelo local interpreta la intención y los campos. El backend consulta los p
 
 La [migración de Core](../supabase/migrations/20261203223500_adam_core_acciones.sql) está aplicada en el proyecto AdamIA con la versión remota `20261203224231`. Ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-core.mjs` para probar el modelo local y Supabase real con cuentas temporales. `npm test` comprueba los ocho tipos de registro y la reversión de lotes en PostgreSQL local.
 
+### Plan de estudio y ejecución de agentes
+
+Con el contexto académico habilitado, pide «Analiza mis calificaciones y organiza un horario de estudio». AdamIA usa las notas y fechas de tu cuenta. Cuando solicite tu disponibilidad, indica rangos de los próximos siete días en formato de 24 horas. Por ejemplo, `lunes 18:00–20:00, miércoles 16:30–18:00`.
+
+La respuesta explica qué cursos se priorizaron y propone hasta cuatro bloques. Abre **Ver ejecución de agentes** para consultar los pasos y sus duraciones. **Revisar y confirmar** muestra el lote de tareas de repaso y eventos de estudio. Guardar el lote valida que el horario siga disponible. Si cambió, pide un plan nuevo.
+
+El planificador usa los datos institucionales autorizados y puede ejecutarse con el proveedor de texto apagado. Para habilitarlo en un entorno de demostración, aplica la migración de ejecución y usa la versión de `adam-chat` de esta rama. [Arquitectura y preparación de la demostración](ARQUITECTURA-MULTIAGENTE.md#demostración)
+
 La [migración de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) está aplicada en Supabase con la versión remota `20261203231534`. Los tres permisos empiezan desactivados. Cada cuenta puede cambiarlos en Configuración. El backend aplica el valor vigente incluso cuando el navegador envía campos de versiones anteriores.
 
 La prueba contra el backend local envió un DOCX y un XLSX en la misma consulta y el modelo identificó un dato de cada archivo. También se verificaron el permiso persistente, el aislamiento de memoria, el cálculo académico, un PDF y una imagen PNG. Playwright verificó la interfaz a 1440, 768 y 390 px con datos interceptados, incluidos arrastre, retiro de archivos y confirmación.

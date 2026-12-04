@@ -76,6 +76,9 @@ export async function runExplainer(snapshot: AcademicSnapshot, needs: AcademicNe
   const courses = explanationCourses(needs);
   if (!courses.length || !model) return { answer: explainAcademicNeeds(snapshot, needs), attempts: [], selected: false };
   const options = courses.map(allowedFocus);
+  if (options.length === 1 && options[0].length === 1) {
+    return { answer: explainAcademicNeeds(snapshot, needs, [{ course: 1, focus: options[0][0] }]), attempts: [], selected: false };
+  }
   const decision = await model(explainerInstruction, { count: courses.length, courses: courses.map((course, index) => ({
     course: index + 1, risk: course.difficult, deadlines: course.deadlines.length, focus: options[index],
   })) }, explainerSchema(options));

@@ -19,12 +19,13 @@ export const studyActivities = { practice: 'Repasar y practicar', recall: 'Pract
 type Activity = keyof typeof studyActivities;
 export type StudyBlock = Window & { courseId: string; courseName: string; activity?: Activity };
 
-const advisorInstruction = 'Eres el orientador de AdamIA. Asigna exactamente un curso y una actividad a cada bloque en su orden original. Usa los alias y opciones permitidas. Prioriza el riesgo y las fechas próximas. Incluye el curso 1 si requireFirst es true. Devuelve solo el JSON assignments. El horario y el guardado se gestionan en Core.';
-const advisorSchema = (options: Activity[][], count: number) => ({
+const advisorInstruction = 'Eres el orientador de AdamIA. Asigna un curso y una actividad por bloque en orden. Prioriza riesgo y fechas próximas. Usa practice o recall, o mock si el alias figura en mockCourses del bloque. Incluye el curso 1 si requireFirst es true. Devuelve solo el JSON assignments.';
+const advisorSchema = (courseCount: number, count: number, includeMock: boolean) => ({
   type: 'object', additionalProperties: false, required: ['assignments'],
   properties: { assignments: { type: 'array', minItems: count, maxItems: count, items: {
     type: 'object', additionalProperties: false, required: ['course', 'activity'],
-    properties: { course: { enum: options.map((_, index) => index + 1) }, activity: { enum: [...new Set(options.flat())] } },
+    properties: { course: { enum: Array.from({ length: courseCount }, (_, index) => index + 1) },
+      activity: { enum: includeMock ? ['practice', 'recall', 'mock'] : ['practice', 'recall'] } },
   } } },
 });
 
@@ -75,13 +76,15 @@ export function findStudyBlocks(needs: AcademicNeeds, windows: Window[], calenda
   return blocks;
 }
 
-function parseAssignments(value: unknown, blocks: StudyBlock[], options: Activity[][], requireFirst: boolean) {
-  if (!record(value) || Object.keys(value).length !== 1 || !Array.isArray(value.assignments) || value.assignments.length !== blocks.length) return null;
+function parseAssignments(value: unknown, mockCourses: number[][], courseCount: number, requireFirst: boolean) {
+  if (!record(value) || Object.keys(value).length !== 1 || !Array.isArray(value.assignments) || value.assignments.length !== mockCourses.length) return null;
   const choices: { course: number; activity: Activity }[] = [];
-  for (const item of value.assignments as unknown[]) {
+  for (const [index, item] of (value.assignments as unknown[]).entries()) {
     if (!record(item) || Object.keys(item).length !== 2 || typeof item.course !== 'number' || !Number.isInteger(item.course)
-      || !options[item.course - 1]?.some(activity => activity === item.activity)) return null;
-    choices.push({ course: item.course, activity: item.activity as Activity });
+      || item.course < 1 || item.course > courseCount) return null;
+    const { course, activity } = item;
+    if (activity !== 'practice' && activity !== 'recall' && !(activity === 'mock' && mockCourses[index].includes(course))) return null;
+    choices.push({ course, activity });
   }
   return requireFirst && !choices.some(choice => choice.course === 1) ? null : choices;
 }
@@ -90,15 +93,16 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
   if (!blocks.length || !model) return { blocks, attempts: [], selected: false };
   const courses = prioritiesFor(needs).slice(0, 5);
   const requireFirst = courses[0].difficult;
-  const options = courses.map((course): Activity[] => needs.exams.some(exam => exam.course_id === course.id)
-    ? ['practice', 'recall', 'mock'] : ['practice', 'recall']);
+  const mockCourses = blocks.map(block => courses.flatMap((course, index) => needs.exams.some(exam => exam.course_id === course.id
+    && (exam.date > block.date || (exam.date === block.date && minutes(exam.time) >= block.end))) ? [index + 1] : []));
   const decision = await model(advisorInstruction, {
     requireFirst, count: blocks.length,
-    courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult, activities: options[index] })),
-    blocks: blocks.map(block => ({ minutes: block.end - block.start,
-      beforeDeadline: courses.flatMap((course, index) => course.deadlines.some(date => date >= block.date) ? [index + 1] : []) })),
-  }, advisorSchema(options, blocks.length));
-  const assignments = parseAssignments(decision.output, blocks, options, requireFirst);
+    courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult })),
+    blocks: blocks.map((block, index) => ({ minutes: block.end - block.start,
+      beforeDeadline: courses.flatMap((course, index) => course.deadlines.some(date => date >= block.date) ? [index + 1] : []),
+      ...(mockCourses[index].length > 0 && { mockCourses: mockCourses[index] }) })),
+  }, advisorSchema(courses.length, blocks.length, mockCourses.some(aliases => aliases.length > 0)));
+  const assignments = parseAssignments(decision.output, mockCourses, courses.length, requireFirst);
   if (!assignments) return { blocks, attempts: rejectedDecision(decision.attempts), selected: false };
   return { blocks: blocks.map((block, index) => {
     const choice = assignments[index];

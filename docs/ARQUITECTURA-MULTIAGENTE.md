@@ -25,7 +25,7 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 1. Ingresa con tu cuenta institucional y habilita **Usar mi contexto académico y preparar acciones**. Usa un curso de prueba con 8/20 en el 60 % evaluado y una meta de 11/20. AdamIA debe calcular que necesitas 15,5/20 en el 40 % pendiente. Agrega un curso sin notas y una tarea o examen próximo para mostrar cómo distingue los casos.
 2. Escribe «Analiza mis calificaciones, identifica los cursos donde tengo dificultades y organiza un horario de estudio para mejorar mi rendimiento».
 3. Cuando AdamIA solicite disponibilidad, indica dos fechas o días de los próximos siete días. Usa el formato `lunes 18:00–20:00, miércoles 16:30–18:00`. Agrega de antemano un evento que ocupe parte de uno de los rangos para mostrar cómo se ajusta el plan.
-4. Abre **Ver ejecución de agentes** en la respuesta del plan. Muestra las cinco etapas y verifica un intento con decisión válida en el Explicador y otro en el Orientador. El visor muestra el consumo que informó el proveedor y distingue las recuperaciones con reglas.
+4. Abre **Ver ejecución de agentes** en la respuesta del plan. Muestra las cinco etapas y verifica un intento con decisión válida en el Explicador y otro en el Orientador. El curso con notas bajas y un examen ofrece dos enfoques al Explicador. Cuando hay una única recomendación posible, el Explicador la aplica con reglas sin llamar al modelo. El visor muestra el consumo que informó el proveedor.
 5. Comprueba que el plan aún no figura en **Tareas** ni en **Calendario**. Vuelve a la conversación, selecciona **Revisar y confirmar** y aplica el lote. Verifica el evento de estudio y la tarea de repaso. La tarea también genera su vencimiento en el calendario mediante el comportamiento habitual de AdamIA.
 6. Para demostrar recuperación, prepara otro horario y agrega manualmente un evento en el intervalo antes de confirmar. El lote queda obsoleto y se puede pedir un horario nuevo.
 
@@ -36,6 +36,37 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 3. Configura el frontend con la URL del proyecto de pruebas, su clave publicable, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. Usa el origen exacto del frontend, `ADAM_AI_CORE_ACTIONS=true`, `ADAM_AI_PRIVATE_INPUT=true` y un proveedor compatible autorizado para los datos sintéticos de la prueba. Verifica que la función alojada anuncie la disponibilidad de agentes y del contexto privado.
 4. Solicita el código en **Acceso** e ingrésalo desde el perfil de prueba. Sigue el [recorrido de demostración](#demostración) con registros temporales identificables de esa cuenta. Tras recargar, comprueba que persisten la conversación, ambas inferencias válidas, sus tiempos y sus tokens. Antes de confirmar verifica que el plan aún está pendiente. Después verifica que confirmar el mismo lote de nuevo conserva las mismas tareas y eventos.
 5. Guarda la versión de la función, los resultados y capturas con datos sintéticos. Retira solo el hilo y los registros temporales creados durante la prueba, verifica su eliminación y cierra la sesión. Comprueba que una ruta privada vuelve a pedir acceso.
+
+### Historial del proyecto compartido al 4 de diciembre
+
+El inventario usa las fechas registradas por la aplicación manual. Estas filas vinculan por nombre las versiones del repositorio y las de Supabase. Coteja el catálogo y el SQL aplicado antes de conciliar el historial del destino de pruebas.
+
+| Migración | Repositorio | Supabase compartido |
+| --- | --- | --- |
+| `adam_qr_identificador` | `20261203000500` | `20261203214701` |
+| `adam_reintento_ia` | `20261203000600` | `20261203214707` |
+| `adam_chat_contexto` | `20261203000700` | `20261203214714` |
+| `adam_memoria_estudio` | `20261203213056` | `20261203214718` |
+| `adam_core_acciones` | `20261203223500` | `20261203224231` |
+| `adam_chat_privacidad` | `20261203230755` | `20261203231534` |
+
+Para verificar el resultado en el destino, ejecuta esta consulta de solo lectura. La función de finalización debe estar disponible para `service_role` y restringida para `authenticated` y `anon`.
+
+```sql
+with target as (
+  select to_regprocedure('public.adam_finish_agent_chat(uuid,uuid,text,boolean,jsonb,jsonb)') as finish_rpc
+)
+select
+  exists (select from information_schema.columns where table_schema = 'public'
+    and table_name = 'adam_messages' and column_name = 'agent_execution') as has_trace,
+  (select relrowsecurity from pg_class where oid = to_regclass('public.adam_messages')) as messages_rls,
+  to_regclass('public.adam_events_owner_date_time') is not null as has_schedule_index,
+  finish_rpc is not null as has_finish_rpc,
+  has_function_privilege('service_role', finish_rpc, 'EXECUTE') as service_can_finish,
+  has_function_privilege('authenticated', finish_rpc, 'EXECUTE') as authenticated_can_finish,
+  has_function_privilege('anon', finish_rpc, 'EXECUTE') as anon_can_finish
+from target;
+```
 
 ## C4 nivel 1 · Contexto
 

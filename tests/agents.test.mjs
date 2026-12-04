@@ -174,6 +174,15 @@ test('explicador usa instrucciones y contrato propios; la decisión guía el tex
   assert.equal(rejected.attempts[0].tokens, null);
 });
 
+test('el explicador aplica la única recomendación posible sin consumir tokens', async () => {
+  const emptyGrades = { ...snapshot, cursos: [snapshot.cursos[1]], tareasPendientes: [], proximosExamenes: [], calculosVerificados: [] };
+  const result = await runExplainer(emptyGrades, detectAcademicNeeds(emptyGrades), async () => assert.fail('No hace falta llamar al modelo'));
+  assert.match(result.answer, /Historia · sin notas registradas/);
+  assert.match(result.answer, /Registra tus evaluaciones/);
+  assert.deepEqual(result.attempts, []);
+  assert.equal(result.selected, false);
+});
+
 test('orientador asigna actividades a bloques válidos y delega solamente propuestas a Core', async () => {
   const baseNeeds = detectAcademicNeeds(snapshot);
   const needs = { ...baseNeeds, courses: baseNeeds.courses.map(course => course.id === history ? { ...course, score: 3 } : course) };
@@ -184,6 +193,7 @@ test('orientador asigna actividades a bloques válidos y delega solamente propue
     const input = JSON.parse(payload.messages[1].content);
     assert.deepEqual(input.courses.map(course => course.course), [1, 2]);
     assert.deepEqual(input.blocks.map(block => block.minutes), [45, 45]);
+    assert.deepEqual(input.blocks.map(block => block.mockCourses), [[1], undefined]);
     assert.equal(payload.response_format.schema.properties.assignments.maxItems, 2);
     assert.doesNotMatch(payload.messages[1].content, /Cálculo|Historia|18:00|2026-12/);
     return completion({ assignments: [{ course: 1, activity: 'mock' }, { course: 2, activity: 'recall' }] },
@@ -201,6 +211,21 @@ test('orientador asigna actividades a bloques válidos y delega solamente propue
   const rejected = await runAdvisor(needs, slots, unsafe);
   assert.deepEqual(rejected.blocks, slots);
   assert.equal(rejected.attempts[0].status, 'rejected');
+});
+
+test('el orientador recurre al plan verificado si el simulacro terminaría después del examen', async () => {
+  const needs = detectAcademicNeeds(snapshot);
+  const slots = findStudyBlocks(needs, parseAvailability('martes 11:30–13:00', snapshot.fechaLocal), []);
+  const model = createAgentModel([provider], { send: async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    assert.deepEqual(payload.response_format.schema.properties.assignments.items.properties.activity.enum, ['practice', 'recall']);
+    assert.equal('mockCourses' in JSON.parse(payload.messages[1].content).blocks[0], false);
+    return completion({ assignments: [{ course: 1, activity: 'mock' }] }, { total_tokens: 30 });
+  } });
+  const result = await runAdvisor(needs, slots, model);
+  assert.equal(result.selected, false);
+  assert.deepEqual(result.blocks, slots);
+  assert.deepEqual(result.attempts.map(attempt => [attempt.status, attempt.issue, attempt.tokens]), [['rejected', 'invalid_output', 30]]);
 });
 
 test('Core coordina ambas inferencias con límite de intentos y conserva la propuesta al recuperarse', async () => {

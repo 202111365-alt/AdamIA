@@ -25,6 +25,7 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
   const reads = [];
   const inference = [];
   let allow = false;
+  let hasExam = false;
   let previousReply = null;
   const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const ask = async (content, extra) => {
@@ -80,6 +81,7 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
     reads.push(path);
     if (path === 'adam_courses') return rows({ id: course, name: 'Cálculo', units: [] });
     if (path === 'adam_events' && url.searchParams.get('select') === 'date,time') return rows({ date, time: '18:00:00' });
+    if (path === 'adam_events' && hasExam) return rows({ course_id: course, title: 'Examen QA', date, time: '20:00:00' });
     return rows(null);
   });
 
@@ -115,7 +117,12 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
   assert.equal(inference.length, 0, 'El permiso de servidor se respeta incluso si hay proveedor');
   vars.ADAM_AI_PRIVATE_INPUT = 'true';
   assert.equal((await ask(`${prompt} ${date} 18:00–21:00`)).status, 200);
-  assert.equal(inference.length, 2);
+  assert.equal(inference.length, 1);
+  assert.match(inference[0], /orientador/);
+  assert.equal(finished.at(-1).execution.tokens, 15);
+  hasExam = true;
+  assert.equal((await ask(`${prompt} ${date} 18:00–21:00`)).status, 200);
+  assert.equal(inference.length, 3);
   const hybrid = finished.at(-1);
   assert.equal(hybrid.execution.model, 'planificador-fixture');
   assert.equal(hybrid.execution.tokens, 30);

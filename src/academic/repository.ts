@@ -2,11 +2,14 @@ import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { addDays, asDate, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
+import { normalizeProfileName } from './profile-name';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
-type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & { sidebar_pinned: boolean; passing_grade: number }>;
-type CourseRow = Row<Omit<Course, 'progress' | 'grade'>>;
+type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
+  sidebar_pinned: boolean; passing_grade: number; chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean;
+}>;
+type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
 type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
@@ -27,36 +30,58 @@ async function result<T>(request: PromiseLike<{ data: unknown; error: { message:
   return data as T;
 }
 
-export function defaultProfile(user: User): Profile {
-  const email = user.email || '';
-  const displayName = user.user_metadata.full_name;
+const pageSize = 500;
+
+async function allRows<T>(request: (from: number, to: number) => Parameters<typeof result<T[]>>[0]) {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await result<T[]>(request(offset, offset + pageSize - 1));
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
+async function changed(request: Parameters<typeof result<Record<string, unknown>>>[0]) {
+  if (!await result(request)) throw new Error('ADAM_REGISTRO_NO_DISPONIBLE');
+}
+
+const remove = (table: string, id: string) => changed(client().from(table).delete().eq('id', id).select('id').maybeSingle());
+
+function defaultProfile(user: User): Profile {
   return {
-    name: typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 120) : email.split('@')[0],
-    email, semester: '', theme: 'dark', notifications: true, sidebarPinned: false, accent: null, passingGrade: 11,
+    name: '', email: user.email || '', semester: '', theme: 'dark', notifications: true,
+    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: false, chatHistory: false, chatStudyMemory: false,
   };
 }
 
 export async function loadAcademicData(user: User): Promise<AppData> {
   const db = client();
   const owned = (table: string) => db.from(table).select('*').eq('user_id', user.id);
+  const list = <T,>(table: string, orders: [column: string, ascending?: boolean][]) => allRows<T>((from, to) => {
+    const query = owned(table);
+    for (const [column, ascending = true] of orders) query.order(column, { ascending });
+    return query.order('id').range(from, to);
+  });
   const [preference, courseRows, taskRows, eventRows, resourceRows, gradeRows, studySessions, reminderRows, threadRows, messageRows] = await Promise.all([
     result<PreferenceRow | null>(owned('adam_preferences').maybeSingle()),
-    result<CourseRow[]>(owned('adam_courses').order('created_at', { ascending: false })),
-    result<TaskRow[]>(owned('adam_tasks').order('due')),
-    result<EventRow[]>(owned('adam_events').order('date').order('time')),
-    result<ResourceRow[]>(owned('adam_resources').order('created_at', { ascending: false })),
-    result<GradeRow[]>(owned('adam_grades').order('assessed_on')),
-    result<StudySession[]>(owned('adam_study_sessions').order('date')),
-    result<ReminderRow[]>(owned('adam_reminders').order('remind_at')),
-    result<ThreadRow[]>(owned('adam_threads').order('created_at', { ascending: false })),
-    result<MessageRow[]>(owned('adam_messages').order('created_at').order('id')),
+    list<CourseRow>('adam_courses', [['created_at', false]]),
+    list<TaskRow>('adam_tasks', [['due']]),
+    list<EventRow>('adam_events', [['date'], ['time']]),
+    list<ResourceRow>('adam_resources', [['created_at', false]]),
+    list<GradeRow>('adam_grades', [['assessed_on']]),
+    list<StudySession>('adam_study_sessions', [['date']]),
+    list<ReminderRow>('adam_reminders', [['remind_at']]),
+    list<ThreadRow>('adam_threads', [['created_at', false]]),
+    list<MessageRow>('adam_messages', [['created_at']]),
   ]);
   const profile = defaultProfile(user);
   if (preference) {
     Object.assign(profile, {
-      name: preference.name || profile.name, semester: preference.semester, theme: preference.theme,
+      name: normalizeProfileName(preference.name), semester: preference.semester, theme: preference.theme,
       notifications: preference.notifications, accent: preference.accent,
       sidebarPinned: preference.sidebar_pinned, passingGrade: Number(preference.passing_grade),
+      chatAcademic: preference.chat_academic === true, chatHistory: preference.chat_history === true,
+      chatStudyMemory: preference.chat_study_memory === true,
     });
   }
   const tasks = taskRows.map(({ id, title, course_id, due, priority, status, progress }) => ({
@@ -65,10 +90,10 @@ export async function loadAcademicData(user: User): Promise<AppData> {
   const grades = gradeRows.map(({ id, course_id, title, score, weight, assessed_on }) => ({
     id, title, courseId: course_id, score: Number(score), weight: Number(weight), assessedOn: assessed_on,
   }));
-  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units }) => {
+  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade }) => {
     const courseTasks = tasks.filter(task => task.courseId === id);
     return {
-      id, name, teacher, color, favorite, description, units,
+      id, name, teacher, color, favorite, description, units, passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
       progress: courseTasks.length ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
       grade: gradeSummary(grades.filter(grade => grade.courseId === id), 0).average,
     };
@@ -107,27 +132,33 @@ export async function loadAcademicData(user: User): Promise<AppData> {
 export const academicRepository = {
   saveCourse: ({ id, name, teacher, color, favorite, description, units }: Course) =>
     result(client().from('adam_courses').upsert({ id, name, teacher, color, favorite, description, units })),
+  deleteCourse: (id: string) => remove('adam_courses', id),
+  saveCourseGoal: (id: string, goal: number | null) => changed(client().from('adam_courses').update({ passing_grade: goal }).eq('id', id).select('id').maybeSingle()),
   saveTask: ({ id, title, courseId, due, priority, status, progress }: Task) =>
     result(client().from('adam_tasks').upsert({ id, course_id: courseId || null, title, due, priority, status, progress })),
-  deleteTask: (id: string) => result(client().from('adam_tasks').delete().eq('id', id)),
+  deleteTask: (id: string) => remove('adam_tasks', id),
   saveEvent: ({ id, title, courseId, date, time, type }: EventItem) =>
     result(client().from('adam_events').upsert({ id, title, course_id: courseId || null, date, time, type })),
-  deleteEvent: (id: string) => result(client().from('adam_events').delete().eq('id', id)),
+  deleteEvent: (id: string) => remove('adam_events', id),
   saveResource: ({ id, title, courseId, type, favorite, url, content }: Resource) =>
     result(client().from('adam_resources').upsert({ id, title, course_id: courseId || null, type, favorite, url: url || null, content: content || null })),
+  deleteResource: (id: string) => remove('adam_resources', id),
   saveGrade: ({ id, courseId, title, score, weight, assessedOn }: Grade) =>
     result(client().from('adam_grades').upsert({ id, course_id: courseId, title, score, weight, assessed_on: assessedOn })),
-  deleteGrade: (id: string) => result(client().from('adam_grades').delete().eq('id', id)),
-  addStudy: ({ id, date, minutes }: StudySession) => result(client().from('adam_study_sessions').insert({ id, date, minutes })),
+  deleteGrade: (id: string) => remove('adam_grades', id),
+  saveStudy: ({ id, date, minutes }: StudySession) => result(client().from('adam_study_sessions').upsert({ id, date, minutes })),
+  deleteStudy: (id: string) => remove('adam_study_sessions', id),
   saveReminder: ({ taskId, remindAt }: Pick<Reminder, 'taskId' | 'remindAt'>) =>
     result(client().from('adam_reminders').upsert({ task_id: taskId, remind_at: remindAt, dismissed_at: null }, { onConflict: 'user_id,task_id' })),
   dismissReminder: (id: string) =>
-    result(client().from('adam_reminders').update({ dismissed_at: new Date().toISOString() }).eq('id', id)),
+    changed(client().from('adam_reminders').update({ dismissed_at: new Date().toISOString() }).eq('id', id).select('id').maybeSingle()),
   updateProfile: (id: string, profile: Partial<Profile>) =>
     result(client().from('adam_preferences').upsert({
       user_id: id, name: profile.name, semester: profile.semester, theme: profile.theme,
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
+      chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
     }, { defaultToNull: false })),
   saveMessage: (threadId: string | null, content: string) =>
     result<SavedMessage>(client().rpc('adam_add_message', { requested_thread: threadId, message_text: content })),
+  deleteThread: (id: string) => remove('adam_threads', id),
 };

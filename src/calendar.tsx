@@ -77,7 +77,7 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
   if (event?.taskId) return <Modal title={event.title} onClose={onClose}>
     <p>{formatLongDate(asDate(event.date))} · {event.time}</p>
     <p>Este evento se sincroniza con su tarea.</p>
-    <Link className="button" to={`/tareas?q=${encodeURIComponent(event.title)}`} onClick={onClose}>Ver tarea</Link>
+    <Link className="button" to={`/tareas?tarea=${event.taskId}`} onClick={onClose}>Ver tarea</Link>
   </Modal>;
   if (confirmDelete && event) return <Modal title="Eliminar evento" onClose={() => setConfirmDelete(false)}>
     <p>¿Eliminar «{event.title}» del calendario?</p>
@@ -94,7 +94,7 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
         <label>Curso<select value={draft.courseId || ''} onChange={input => setDraft({ ...draft, courseId: input.target.value || undefined })}><option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
       </div>
       <div className="actions modal-actions">{event && <button type="button" className="icon-button danger" aria-label="Eliminar evento" onClick={() => setConfirmDelete(true)}><Trash2 size={17}/></button>}
-        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending}>Guardar evento</button></div>
+        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim()}>Guardar evento</button></div>
     </form>
   </Modal>;
 }

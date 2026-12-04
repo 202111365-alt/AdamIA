@@ -10,19 +10,24 @@ interface Store {
   pending: boolean;
   clearError: () => void;
   saveCourse: (course: Course) => Mutation;
+  deleteCourse: (id: string) => Mutation;
+  saveCourseGoal: (id: string, goal: number | null) => Mutation;
   saveTask: (task: Task) => Mutation;
   deleteTask: (id: string) => Mutation;
   saveEvent: (event: EventItem) => Mutation;
   deleteEvent: (id: string) => Mutation;
   saveResource: (resource: Resource) => Mutation;
+  deleteResource: (id: string) => Mutation;
   saveGrade: (grade: Grade) => Mutation;
   deleteGrade: (id: string) => Mutation;
-  addStudy: (study: StudySession) => Mutation;
+  saveStudy: (study: StudySession) => Mutation;
+  deleteStudy: (id: string) => Mutation;
   saveReminder: (reminder: Pick<Reminder, 'taskId' | 'remindAt'>) => Mutation;
   dismissReminder: (id: string) => Mutation;
   updateProfile: (profile: Partial<Profile>) => Mutation;
   saveMessage: (threadId: string | null, content: string) => Promise<SavedMessage | null>;
-  refresh: () => Promise<void>;
+  deleteThread: (id: string) => Mutation;
+  refresh: () => Promise<boolean>;
 }
 
 const Context = createContext<Store | null>(null);
@@ -39,15 +44,19 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     try {
       const fresh = await loadAcademicData(user);
       if (mounted.current && revision.current === version) setData(fresh);
+      return true;
     } catch {
       if (mounted.current && revision.current === version) setError('No se pudieron cargar los datos académicos. Revisa la conexión e inténtalo de nuevo.');
+      return false;
     }
   }, [user]);
 
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    return () => { mounted.current = false; revision.current++; };
+    const onFocus = () => { if (!operations.current) void refresh(); };
+    window.addEventListener('focus', onFocus);
+    return () => { window.removeEventListener('focus', onFocus); mounted.current = false; revision.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -63,13 +72,15 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       setError('');
       try {
         const stored = await operation();
-        await refresh();
+        const loaded = await refresh();
+        if (!loaded && mounted.current) setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
         return { ok: true, value: stored };
       } catch (reason) {
         const message = typeof reason === 'object' && reason && 'message' in reason ? String(reason.message) : '';
-        if (mounted.current) setError(message.includes('ADAM_PESO_MAXIMO')
-          ? 'El peso total de las evaluaciones del curso no puede superar el 100 %. '
-          : 'No se pudo guardar el cambio. Revisa la conexión e inténtalo de nuevo.');
+        const detail = message.includes('ADAM_PESO_MAXIMO') ? 'El peso total de las evaluaciones del curso no puede superar el 100 %.'
+          : message === 'ADAM_REGISTRO_NO_DISPONIBLE' ? 'Este registro ya no está disponible. Actualiza la vista e inténtalo de nuevo.'
+          : 'No se pudo guardar el cambio. Revisa la conexión e inténtalo de nuevo.';
+        if (mounted.current) setError(detail);
         return { ok: false };
       } finally {
         operations.current--;
@@ -81,14 +92,18 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     return {
       data, error, pending, clearError: () => setError(''), refresh,
       saveCourse: course => write(() => academicRepository.saveCourse(course)),
+      deleteCourse: id => write(() => academicRepository.deleteCourse(id)),
+      saveCourseGoal: (id, goal) => write(() => academicRepository.saveCourseGoal(id, goal)),
       saveTask: task => write(() => academicRepository.saveTask(task)),
       deleteTask: id => write(() => academicRepository.deleteTask(id)),
       saveEvent: event => write(() => academicRepository.saveEvent(event)),
       deleteEvent: id => write(() => academicRepository.deleteEvent(id)),
       saveResource: resource => write(() => academicRepository.saveResource(resource)),
+      deleteResource: id => write(() => academicRepository.deleteResource(id)),
       saveGrade: grade => write(() => academicRepository.saveGrade(grade)),
       deleteGrade: id => write(() => academicRepository.deleteGrade(id)),
-      addStudy: study => write(() => academicRepository.addStudy(study)),
+      saveStudy: study => write(() => academicRepository.saveStudy(study)),
+      deleteStudy: id => write(() => academicRepository.deleteStudy(id)),
       saveReminder: reminder => write(() => academicRepository.saveReminder(reminder)),
       dismissReminder: id => write(() => academicRepository.dismissReminder(id)),
       updateProfile: profile => write(() => academicRepository.updateProfile(user.id, profile)),
@@ -96,6 +111,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
         const result = await persist(() => academicRepository.saveMessage(threadId, content));
         return result.ok ? result.value : null;
       },
+      deleteThread: id => write(() => academicRepository.deleteThread(id)),
     };
   }, [data, error, pending, refresh, user.id]);
 

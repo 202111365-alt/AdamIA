@@ -1,0 +1,112 @@
+# Asistente de AdamIA
+
+## Enrutamiento de GPT-OSS y preparación para Netlify
+
+El selector funciona en el servidor sin gastar una consulta en clasificar. GPT-OSS 20B atiende solicitudes breves. GPT-OSS 120B es el candidato para matemáticas, programación, varias acciones y análisis de documentos. Los modelos tienen presupuestos separados de 1400 y 3200 tokens de salida. Ante una cuota agotada o un fallo recuperable, AdamIA puede pasar al proveedor base configurado si todavía no mostró texto. El modelo base sigue siendo el local en desarrollo.
+
+Las respuestas conversacionales compatibles llegan por SSE. AdamIA guarda la respuesta completa una vez y conserva las propuestas de Core como lotes que deben confirmarse. Los recuerdos siguen siendo privados y se recuperan por relevancia para la pregunta. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
+
+| Proveedor | Uso previsto sin contratar un plan | Privacidad documentada |
+| --- | --- | --- |
+| **GroqCloud** | Primera opción para ambos tamaños. La tabla Free indica 30 solicitudes/min, 1000/día, 8000 tokens/min y 200 000/día para cada modelo. Verifica los límites reales de la organización. | La inferencia estándar no suele almacenarse. Groq puede registrar entradas y salidas para fiabilidad o abuso hasta 30 días, con posibles obligaciones legales. Revisa y configura los controles de datos antes de enviar información académica. [Cuotas](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |
+| **Cloudflare Workers AI** | Alternativa para 20B y 120B. Workers Free incluye 10 000 neuronas diarias y bloquea el exceso. | La inferencia estándar sin estado tiene retención cero y el contenido no se usa para entrenamiento. Hay excepciones legales y de seguridad. Batch, almacenamiento y registros o caché de AI Gateway tienen sus propias condiciones. [Cuotas](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Datos](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
+
+### Configuración para una publicación posterior
+
+1. `netlify.toml` prepara `npm run build`, el directorio `dist` y la redirección para las rutas de la SPA. En Netlify se configurarán `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true`. El build de Netlify desactiva la redirección a localhost. [Vite en Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+2. El backend seguirá en la función `adam-chat` de Supabase. Para usar solo inferencia alojada deja sin proveedor base local y configura `ADAM_AI_ROUTE_PROVIDER=groq` con `ADAM_AI_GROQ_API_KEY`. Para Cloudflare usa `ADAM_AI_ROUTE_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` y `ADAM_AI_CLOUDFLARE_API_TOKEN`. Guarda estas credenciales como secretos de la función y verifica que la cuenta permanezca gratuita. [Claves GroqCloud](https://console.groq.com/keys) · [Tokens Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Secretos de funciones Supabase](https://supabase.com/docs/guides/functions/secrets)
+3. Añade el origen HTTPS exacto de Netlify a `ADAM_APP_ORIGIN` y a los orígenes de redirección de Supabase Auth. Habilita `ADAM_AI_CORE_ACTIONS=true` para los lotes de Core en la función alojada. El backend exige un JWT institucional y respeta el acceso por cuenta. [Autenticación de funciones](https://supabase.com/docs/guides/functions/auth-headers)
+4. Antes de habilitar contexto académico, memoria o archivos en un proveedor alojado, comprueba sus controles y añade `ADAM_AI_PRIVATE_INPUT=true` y `ADAM_AI_CLOUD_PRIVATE_INPUT=true`. Cada estudiante debe conservar los permisos que elija en Configuración. El enrutador deja el contexto privado con el proveedor base autorizado si el nuevo proveedor carece de esa habilitación.
+5. GPT-OSS recibe texto. Para imágenes en el despliegue configura un proveedor visual aprobado mediante `ADAM_AI_VISION_PROVIDER`, `ADAM_AI_VISION_MODEL` y `ADAM_AI_VISION_API_KEY`; un endpoint compatible también requiere `ADAM_AI_VISION_BASE_URL` HTTPS. AdamIA combina la evidencia visual con el modelo de texto. Las claves de proveedor quedan en Supabase y el sitio futuro no requiere la computadora del estudiante.
+
+### Comparación inicial con problemas universitarios
+
+La prueba usa el ajuste por mínimos cuadrados del examen final de **MIT 18.06** y los ejercicios 2-1(c) y 2-3 de **MIT 6.006**. La pauta exige que el ajuste dé `C=8` y `D=-2` con residuo cero, la recurrencia dé `Θ(n log² n)` y la búsqueda acote desde ambos extremos antes de la búsqueda binaria. [Examen de álgebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/resources/mit18_06s10_final_answers/) · [Soluciones de algoritmos](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/b06b8a8baf9b15f98947e75bae55b8bf_MIT6_006S20_ps2-solutions.pdf)
+
+Qwen2.5 1.5B local obtuvo **0 de 3** en una sola consulta. Cambió el modelo exponencial, no llegó a la cota correcta y omitió la búsqueda. El ensayo es pequeño y solo orienta la selección. `node --env-file=.env.adam-chat.local tests/benchmark-core.mjs` repite la prueba. Si se configura uno de los proveedores alojados, el script pide confirmar la cuota gratuita con `ADAM_BENCH_FREE_CONFIRMED=true` antes de enviar la misma consulta a los dos tamaños.
+
+Los ensayos de GPT-OSS 20B y 120B en el Playground público de Workers AI terminaron sin una respuesta final puntuable. La demostración de OpenAI pidió iniciar sesión en Hugging Face. La comparación por API espera una clave de una cuenta Free. El código y las pruebas locales funcionan sin esa clave. [Playground de Workers AI](https://playground.ai.cloudflare.com/models) · [Demo de GPT-OSS](https://gpt-oss.com/)
+
+## AdamIA Core
+
+En **Configuración → Privacidad del asistente**, habilita y guarda los permisos que quieras conceder. Por ejemplo, con contexto académico, pide «Crea el curso Cálculo Vectorial y agrega en ese curso la tarea Portafolio para el 20 de diciembre de 2030 con prioridad Alta». AdamIA identifica la acción desde el chat. Revisa y confirma o descarta el lote antes de que cambien tus datos.
+
+Core consulta y gestiona cursos, tareas y su avance, eventos manuales, notas, recordatorios, recursos, sesiones de estudio y recuerdos con título. Los eventos generados por una tarea se actualizan al editar la tarea. El promedio, la meta y las simulaciones se calculan con las notas reales. Las simulaciones solo devuelven una proyección.
+
+El modelo local interpreta la intención y los campos. El backend consulta los permisos guardados, valida los valores y encuentra los registros de la cuenta. PostgreSQL aplica un lote confirmado en una sola transacción y revisa que los registros sigan como estaban al prepararlo. El asistente recarga los datos al confirmar. Se admiten hasta ocho acciones por lote. Si quieres guardar un cambio a partir de un archivo, primero consulta el archivo y luego pide el cambio explícitamente en un turno de texto.
+
+La [migración de Core](../supabase/migrations/20261203223500_adam_core_acciones.sql) está aplicada en el proyecto AdamIA con la versión remota `20261203224231`. Ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-core.mjs` para probar el modelo local y Supabase real con cuentas temporales. `npm test` comprueba los ocho tipos de registro y la reversión de lotes en PostgreSQL local.
+
+La [migración de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) está aplicada en Supabase con la versión remota `20261203231534`. Los tres permisos empiezan desactivados. Cada cuenta puede cambiarlos en Configuración. El backend aplica el valor vigente incluso cuando el navegador envía campos de versiones anteriores.
+
+La prueba contra el backend local envió un DOCX y un XLSX en la misma consulta y el modelo identificó un dato de cada archivo. También se verificaron el permiso persistente, el aislamiento de memoria, el cálculo académico, un PDF y una imagen PNG. Playwright verificó la interfaz a 1440, 768 y 390 px con datos interceptados, incluidos arrastre, retiro de archivos y confirmación.
+
+El ensayo con Qwen2.5 local y Supabase real comprobó la creación conjunta de un curso y una tarea, la confirmación concurrente sin duplicados, la actualización del calendario, el promedio y la memoria privada. El mismo ensayo llamó directamente las herramientas de eventos, notas, recordatorios, recursos, sesiones y simulaciones. Queda pendiente recorrer todas las acciones desde una sesión autenticada en el navegador.
+
+## Desarrollo local con Supabase alojado
+
+La etapa activa usa Vite para la interfaz, Deno para `adam-chat` y llama.cpp para la inferencia en la computadora. Supabase conserva Auth, RLS y la persistencia. La publicación de la interfaz y los proveedores externos quedan aplazados hasta terminar el desarrollo.
+
+1. En `.env.local`, usa la URL y la clave publicable de tu proyecto, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=true`. Solo el chat se redirige al servidor local durante el desarrollo. Las demás consultas del SDK siguen usando Supabase.
+2. Guarda la clave de servidor `sb_secret_…` en `SUPABASE_SECRET_KEY` dentro de `.env.adam-chat.local`, que Git ignora. El backend la usa para reservar intentos y guardar respuestas. La clave publicable de `.env.local` y la sesión del estudiante se usan para leer el contexto con RLS. [Claves del proyecto](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/settings/api-keys)
+3. Inicia un modelo compatible con OpenAI en `http://127.0.0.1:11515/v1` y usa su alias en `ADAM_AI_MODEL`. Configura `ADAM_AI_PRIVATE_INPUT=true` para habilitar el consentimiento por consulta. Con un modelo multimodal, usa `ADAM_AI_IMAGES=true`. Si usas un modelo de texto y otro visual, especifica `ADAM_AI_VISION_BASE_URL` y `ADAM_AI_VISION_MODEL`. El backend comprueba la disponibilidad de los alias. Ambos servidores aceptan `ADAM_AI_API_KEY` si configuras autenticación local.
+4. Con Deno en el `PATH` de VS Code, ejecuta `npm run dev:assistant` y, en otra terminal, `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. Abre el [asistente local](http://127.0.0.1:5173/asistente) y entra por OTP. Reinicia el backend después de cambiar su archivo de entorno. [Instalación de Deno](https://docs.deno.com/runtime/getting_started/installation/)
+
+Ejemplo de configuración para modelos separados en `.env.adam-chat.local`.
+
+```dotenv
+SUPABASE_SECRET_KEY=
+ADAM_AI_BASE_URL=http://127.0.0.1:11515/v1
+ADAM_AI_MODEL=qwen-1.5b
+ADAM_AI_PRIVATE_INPUT=true
+ADAM_AI_IMAGES=false
+ADAM_AI_VISION_BASE_URL=http://127.0.0.1:11516/v1
+ADAM_AI_VISION_MODEL=smolvlm
+ADAM_AI_API_KEY=
+```
+
+Para probar el recorrido real con dos cuentas sintéticas, ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-local-assistant.mjs` con el backend y los modelos activos. La prueba crea sesiones en Supabase, comprueba el aislamiento de memoria y del contexto, lee las respuestas persistidas y elimina sus cuentas temporales al terminar. Usa `ADAM_SMOKE_IMAGE` con la ruta de un PNG rojo sintético para incluir visión. `npm test` ejecuta pruebas unitarias y PGlite. Los ensayos anteriores de Playwright con datos interceptados comprobaron la interfaz.
+
+## Funcionalidad
+
+- Las preguntas y las respuestas del modelo se guardan en `adam_messages` y se agrupan en `adam_threads`. El historial permanece por cuenta hasta que el estudiante elimina la conversación. El modelo recibe hasta 10 mensajes anteriores del chat activo. Si el estudiante autoriza memoria adicional, recibe hasta 6 mensajes de otros chats propios y puede continuar un análisis privado anterior.
+- En **Configuración → Memoria de estudio**, puedes guardar una nota de hasta 1200 caracteres con tus metas, disponibilidad y preferencias. Para eliminarla, vacía el campo y elige **Eliminar memoria**. El permiso de memoria controla su uso y el de los recuerdos con título. Los cambios de la nota conservan las respuestas anteriores.
+- Cursos, notas, entregas y exámenes se consultan con la sesión del estudiante y RLS. Al abrir el asistente desde un curso, se filtran sus notas, entregas y exámenes antes de limitar la cantidad de registros. En consultas generales, la selección usa hasta 14 cursos, 20 tareas pendientes, 15 exámenes y 40 evaluaciones recientes. El cálculo ponderado consulta **todas** las evaluaciones registradas de cada curso seleccionado.
+- La fórmula es `nota necesaria = (meta - aporte acumulado) / fracción pendiente`. La meta se puede configurar por curso desde **Calificaciones**. Mientras no haya una meta particular, se usa la preferencia general. Las ponderaciones son las registradas por el estudiante. Los casos con 100 % del peso registrado, meta alcanzada o meta matemáticamente inviable se calculan sin pedir inferencia al modelo.
+- El compositor admite hasta cuatro archivos, 3 MiB por archivo y 6 MiB en total. Usa **+** o arrastra los archivos al chat. Las tarjetas muestran el nombre, formato y tamaño. Se pueden quitar antes del envío. El historial conserva los nombres y la respuesta; los originales se procesan en memoria.
+- Compatibilidad: DOCX, XLSX, PPTX, PDF, PNG, JPEG, WebP, TXT, CSV, JSON y formatos comunes de código fuente. Excel aporta celdas y valores de fórmulas guardados. PowerPoint aporta texto de diapositivas. Los límites de extracción pueden producir un análisis parcial. Para un PDF escaneado, adjunta la página como imagen si el modelo admite visión. AdamIA lee el código como texto.
+- Pendientes: DOC, XLS y PPT antiguos, archivos ZIP genéricos, y acceso de solo lectura a repositorios que el estudiante seleccione y autorice en GitHub. El selector ofrece únicamente los formatos procesables.
+- Hay un máximo de 6 intentos por minuto y 30 por 24 horas por estudiante, además de 300 por 24 horas por proyecto. Borrar conversaciones conserva el conteo temporal. El proveedor recibe contexto acotado y un máximo de 950 a 1000 tokens de salida por turno. Los límites del proveedor se aplican por separado.
+
+## Modelos evaluados
+
+| Opción | Coste y privacidad | Uso en AdamIA |
+| --- | --- | --- |
+| **Qwen2.5 1.5B en llama.cpp** | Sin tarifa por tokens cuando se ejecuta en equipo propio. La capacidad y latencia dependen del equipo. Los datos se mantienen en la infraestructura del operador. | Resolvió el ejercicio, la meta ponderada y el PDF de prueba. En el modo local, separar la nota de estudio permitió que la regresión conservara el martes y los 25 minutos indicados. El caso acotado mide el uso de ese dato guardado. [Qwen](https://qwen.readthedocs.io/en/latest/) · [llama.cpp](https://github.com/ggml-org/llama.cpp) |
+| **SmolVLM-500M en llama.cpp** | Modelo Apache 2.0 que se ejecuta en equipo propio. Es ligero y sirve para probar entrada visual. | Identificó correctamente el color de un PNG sintético con el mismo adaptador compatible. La prueba cubre la integración de visión, no mide comprensión de material universitario. [Modelo](https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF) |
+| **Cloudflare Workers AI con Gemma 4 26B** | En Workers Free hay 10 000 neuronas al día y, al agotarlas, se rechazan solicitudes. Cloudflare documenta que no usa las entradas para entrenamiento y que la inferencia estándar tiene retención cero, con las excepciones publicadas. | Integración directa con texto, visión y JSON. La función extrae los PDF por su cuenta. Es la opción alojada preparada para la activación con un token de Workers AI. [Cuota](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Datos](https://developers.cloudflare.com/workers-ai/platform/data-usage/) · [Modelo](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) |
+| **Gemini 3.1 Flash-Lite** | El nivel gratuito puede usar el contenido para mejorar productos y sus condiciones excluyen información personal o confidencial. Para Perú, ese nivel se reserva para pruebas con datos inventados. La tarifa estándar publicada del nivel de pago era USD 0,25 por millón de tokens de entrada de texto, imagen o video y USD 1,50 por millón de salida. | El adaptador admite PDF e imágenes en línea. Hace falta una clave de un proyecto autorizado y condiciones de privacidad compatibles. Se requiere aprobación antes de activar facturación. [Precios](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) · [Términos](https://aistudio.google.com/docs/terms#data-use-unpaid) · [PDF](https://aistudio.google.com/docs/document-processing) |
+| **GroqCloud con modelo compatible** | Ofrece cuotas por modelo, con controles de retención que deben verificarse en la cuenta. La privacidad efectiva depende de la configuración y la elegibilidad. | Candidato para texto o imágenes con el adaptador compatible. No se habilitó en este proyecto. [Límites](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |
+
+## Referencia para una futura publicación
+
+La Edge Function `adam-chat` publicada en el proyecto `ifsckqkuejbgtrjscugh` corresponde al despliegue anterior. Esta referencia se conserva para la etapa de publicación.
+
+1. En una cuenta **Workers Free**, crea un token restringido a Workers AI para esa cuenta y copia el identificador de la cuenta. [Crear token en Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Encontrar el identificador](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
+2. En **Edge Function Secrets**, guarda `ADAM_AI_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` con el identificador y `ADAM_AI_API_KEY` con el token. Gemma 4 26B es el modelo predeterminado. Establece `ADAM_APP_ORIGIN=http://127.0.0.1:5173` para la prueba local. Si ya hay orígenes configurados, consérvalos y agrega el que falte, separado por una coma. Cuando la cuenta del proveedor esté aprobada para procesar datos académicos, habilita `ADAM_AI_PRIVATE_INPUT=true`. Los permisos del estudiante se administran en Configuración. [Secretos del proyecto AdamIA](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/functions/secrets)
+3. Usa `VITE_ADAM_AI_ENABLED=true` y `npm run dev -- --host 127.0.0.1 --port 5173` para abrir [Asistente](http://127.0.0.1:5173/asistente). Entra por OTP. Comprueba una consulta simple, guarda una nota de estudio, recarga y autoriza su uso. Repite con un curso de prueba y adjunta un PDF con texto y un PNG. Para la web publicada, habilita también la variable en su configuración de compilación y añade su origen HTTPS a Supabase.
+
+Para infraestructura propia, usa `ADAM_AI_PROVIDER=compatible`, `ADAM_AI_BASE_URL=https://<servidor>/v1`, `ADAM_AI_MODEL=<modelo>` y la credencial del endpoint. Configura `ADAM_AI_IMAGES=true` cuando el endpoint soporte visión. Para Gemini, usa `ADAM_AI_PROVIDER=gemini` y `ADAM_AI_MODEL=gemini-3.1-flash-lite` con una modalidad cuyas condiciones permitan el uso. Reserva Gemini gratuito para datos sintéticos.
+
+### Historial de migraciones alojadas
+
+El esquema base `001` a `004` ya existía por aplicación manual. El 3 de diciembre de 2026 se aplicaron [005 QR](../supabase/migrations/20261203000500_adam_qr_identificador.sql), [006 reintento](../supabase/migrations/20261203000600_adam_reintento_ia.sql), [007 contexto y confirmaciones](../supabase/migrations/20261203000700_adam_chat_contexto.sql) y [memoria de estudio](../supabase/migrations/20261203213056_adam_memoria_estudio.sql), en ese orden. El historial remoto registró `20261203214701`, `20261203214707`, `20261203214714` y `20261203214718`, respectivamente. Concilia el historial con las versiones del repositorio antes de usar `supabase db push`. [Historial de migraciones de Supabase](https://supabase.com/docs/guides/deployment/database-migrations)
+
+## Evidencia de desarrollo
+
+- Las pruebas `npm test` ejecutan las migraciones reales en PGlite, verifican que otra cuenta no pueda leer ni confirmar propuestas, que la tarea se cree una sola vez y aparezca en el calendario, y que una propuesta de nota obsoleta no sobrescriba un cambio posterior.
+- `tests/model-smoke.mjs` usa el mismo adaptador de inferencia que la Edge Function con modelos reales en localhost. Se usaron conversaciones, escenarios académicos y una imagen inventados para la prueba. Configura `ADAM_SMOKE_URL` y `ADAM_SMOKE_MODEL` para apuntar al binario local. Con `ADAM_SMOKE_IMAGE` en la ruta de un PNG rojo sintético, la prueba ejecuta el modo visual.
+- `tests/playwright-chat.mjs` verifica el consentimiento, un PDF seleccionado en el navegador y la confirmación explícita mediante Supabase interceptado. La aceptación y las respuestas de interfaz en ese ensayo son datos de prueba.
+- `tests/live-chat.sql` verificó en PostgreSQL alojado que dos identidades institucionales de prueba solo pueden leer su propia memoria y contexto académico. Las notas de prueba de 15 al 40 % y 13 al 20 % dieron una meta restante de 8,5/20 para alcanzar 12. Se revirtieron los registros sintéticos.
+- `tests/pdf-inference.ts` extrajo un PDF válido y detectó un PDF sin texto. Con Qwen2.5 1.5B local, el modelo recuperó el nombre del proyecto, el día de entrega y la duración del documento. SmolVLM identificó un PNG rojo. El recorrido completo desde una sesión OTP hasta el proveedor alojado queda pendiente de configurar las credenciales y el origen.
+- En el Playground público, Gemma 4 devolvió 8,5/20 y respetó una disponibilidad sintética de 25 minutos el martes. La prueba verificó el modelo con el escenario de ejemplo. La integración por API requiere el token de la cuenta elegida. [Workers AI Playground](https://playground.ai.cloudflare.com/models)

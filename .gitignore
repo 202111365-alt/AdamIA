@@ -8,6 +8,8 @@ dist/
 *.tsbuildinfo
 .vite/
 .playwright-mcp/
+supabase/.temp/
+.local-models/
 
 # Environment secrets (keep the documented example)
 .env

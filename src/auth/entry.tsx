@@ -9,8 +9,6 @@ import { isInstitutionalEmail, normalizeEmail, safeReturnPath } from './domain';
 import { useAuth } from './session';
 import { QrApproval, QrDesktop, validQrId } from './qr';
 
-const returnKey = 'adam-ia:auth-return';
-
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return <main className="auth-shell"><section className="card auth-card">
     <div className="auth-brand"><span className="brand-mark"><GraduationCap size={23}/></span><strong>ADAM IA</strong></div>
@@ -73,26 +71,9 @@ function Login() {
     }
   }
 
-  async function google() {
-    if (!configured || pending) return;
-    setPending(true);
-    try {
-      sessionStorage.setItem(returnKey, next);
-      const { error } = await configured.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: new URL('/auth/callback', location.origin).href, queryParams: { hd: 'urp.edu.pe', prompt: 'select_account' } },
-      });
-      if (error) { setError('No se pudo abrir el acceso de Google. Inténtalo más tarde.'); setPending(false); }
-    } catch {
-      setError('No se pudo abrir el acceso de Google.');
-      setPending(false);
-    }
-  }
-
   return <AuthCard title="Ingresa a tu espacio académico">
     <p>Accede con tu cuenta institucional <strong>@urp.edu.pe</strong>.</p>
     {!configured ? <p role="status" className="notice">Supabase aún no está configurado para este entorno.</p> : <>
-      <button className="button secondary auth-action" disabled={pending} onClick={() => void google()}>Continuar con Google <ArrowRight size={17}/></button>
       {sent ? <form onSubmit={verify} className="functional-form">
         <p role="status">Código enviado a {normalizeEmail(email)}.</p>
         <label htmlFor="auth-code">Código de acceso</label>
@@ -114,12 +95,11 @@ function Login() {
 
 function AuthCallback() {
   const { user, loading, blocked } = useAuth();
-  const [params] = useSearchParams();
   if (loading) return <AuthCard title="Verificando sesión"><p role="status">Finalizando el acceso…</p></AuthCard>;
-  if (user) return <Navigate replace to={safeReturnPath(sessionStorage.getItem(returnKey), location.origin)}/>;
+  if (user) return <Navigate replace to="/dashboard"/>;
   return <AuthCard title="Acceso sin completar">
-    <p>{blocked ? 'Selecciona tu cuenta institucional @urp.edu.pe.' : params.has('error') ? 'Google canceló o rechazó el acceso.' : 'La sesión no está disponible.'}</p>
-    <Link to="/acceso" className="button">Volver a ingresar</Link>
+    <p role="alert">{blocked ? 'Selecciona tu cuenta institucional verificada @urp.edu.pe.' : 'Solicita un código en AdamIA para volver a ingresar.'}</p>
+    <Link to="/acceso" className="button"><ArrowRight size={17}/> Volver a ingresar</Link>
   </AuthCard>;
 }
 

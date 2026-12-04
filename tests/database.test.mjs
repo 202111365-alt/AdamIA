@@ -256,4 +256,55 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await approveQr(expiring), false);
   await as('anon');
   assert.equal(await qrStatus(expiring), 'invalid');
+
+  await t.test('traza multiagente y confirmación atómica con aislamiento y calendario actualizado', async () => {
+    const student = crypto.randomUUID();
+    await db.exec('reset role');
+    await db.query("insert into auth.users values ($1, 'planificador@urp.edu.pe', now(), null)", [student]);
+    await as('authenticated', student);
+    const plannedCourse = (await db.query("insert into public.adam_courses(name) values ('Cálculo del plan') returning id")).rows[0].id;
+    await db.query("insert into public.adam_preferences(name,chat_academic) values ('Planificador',true)");
+    const date = (await db.query("select to_char((now() at time zone 'America/Lima')::date + 3, 'YYYY-MM-DD') as day")).rows[0].day;
+    const createPlan = async (start, end, title) => {
+      await as('authenticated', student);
+      const { messageId } = (await db.query("select public.adam_add_message(null, 'Organiza mi horario de estudio') as entry")).rows[0].entry;
+      const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 1, model: null, tokens: 0, steps: [] };
+      const draft = { kind: 'core.batch', study_schedule: [{ date, start, end }], actions: [
+        createCore('event', { course_id: plannedCourse, title, type: 'Estudio', date, time: start }),
+        createCore('task', { course_id: plannedCourse, title, due: date, priority: 'Alta', status: 'Pendiente', progress: 0 }),
+      ] };
+      const finish = () => db.query('select public.adam_finish_agent_chat($1,$2,$3,$4,$5,$6) as ok',
+        [student, messageId, 'Horario preparado', true, draft, trace]);
+      await assert.rejects(finish(), { code: '42501' });
+      await as('service_role');
+      assert.equal((await db.query('select public.adam_claim_ai($1,$2) as result', [student, messageId])).rows[0].result, 'claimed');
+      assert.equal((await finish()).rows[0].ok, true);
+      assert.equal((await finish()).rows[0].ok, false);
+      await as('authenticated', student);
+      const pair = (await db.query(`select p.id, m.agent_execution from public.adam_chat_proposals p
+        join public.adam_messages m on p.message_id = m.id where m.agent_execution->>'id' = $1`, [trace.id])).rows[0];
+      assert.deepEqual(pair.agent_execution, trace);
+      return pair.id;
+    };
+    const firstPlan = await createPlan('11:00', '11:45', 'Repaso confirmado');
+    const overlappingPlan = await createPlan('11:30', '12:00', 'Otro plan en el mismo rango');
+    const changedCalendar = await createPlan('15:00', '15:45', 'Conflicto posterior');
+    const consentRevoked = await createPlan('18:00', '18:45', 'Consentimiento revocado');
+    await db.query("insert into public.adam_events(title,date,time,type) values ('Clase agregada después',$1,'14:30','Clase')", [date]);
+    assert.equal((await db.query('select count(*)::integer as count from public.adam_tasks')).rows[0].count, 0);
+    await as('authenticated', identities.second);
+    assert.equal(await decide(firstPlan, true), 'missing');
+    assert.equal((await db.query('select agent_execution from public.adam_messages where agent_execution is not null')).rows.length, 0);
+    await as('authenticated', student);
+    const outcomes = await Promise.all([decide(firstPlan, true), decide(firstPlan, true)]);
+    assert.deepEqual(outcomes, ['applied', 'applied']);
+    assert.equal(await decide(overlappingPlan, true), 'stale');
+    assert.equal(await decide(changedCalendar, true), 'stale');
+    await db.query('update public.adam_preferences set chat_academic = false');
+    assert.equal(await decide(consentRevoked, true), 'stale');
+    assert.deepEqual((await db.query('select title from public.adam_tasks')).rows, [{ title: 'Repaso confirmado' }]);
+    assert.deepEqual((await db.query('select title, type from public.adam_events order by time')).rows, [
+      { title: 'Repaso confirmado', type: 'Estudio' }, { title: 'Clase agregada después', type: 'Clase' }, { title: 'Repaso confirmado', type: 'Tarea' },
+    ]);
+  });
 });

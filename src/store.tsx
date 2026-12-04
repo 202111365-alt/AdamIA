@@ -66,15 +66,15 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
   const value = useMemo<Store | null>(() => {
     if (!data) return null;
 
-    const persist = async <T,>(operation: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
+    const persist = async <T,>(operation: () => Promise<T>): Promise<{ ok: true; value: T; refreshed: boolean } | { ok: false }> => {
       operations.current++;
       setPending(true);
       setError('');
       try {
         const stored = await operation();
-        const loaded = await refresh();
-        if (!loaded && mounted.current) setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
-        return { ok: true, value: stored };
+        const refreshed = await refresh();
+        if (!refreshed && mounted.current) setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
+        return { ok: true, value: stored, refreshed };
       } catch (reason) {
         const message = typeof reason === 'object' && reason && 'message' in reason ? String(reason.message) : '';
         const detail = message.includes('ADAM_PESO_MAXIMO') ? 'El peso total de las evaluaciones del curso no puede superar el 100 %.'
@@ -106,7 +106,14 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       deleteStudy: id => write(() => academicRepository.deleteStudy(id)),
       saveReminder: reminder => write(() => academicRepository.saveReminder(reminder)),
       dismissReminder: id => write(() => academicRepository.dismissReminder(id)),
-      updateProfile: profile => write(() => academicRepository.updateProfile(user.id, profile)),
+      updateProfile: async profile => {
+        const result = await persist(() => academicRepository.updateProfile(user.id, profile));
+        const name = profile.name;
+        if (result.ok && !result.refreshed && name !== undefined && mounted.current) {
+          setData(current => current && { ...current, profile: { ...current.profile, name } });
+        }
+        return result.ok;
+      },
       saveMessage: async (threadId, content) => {
         const result = await persist(() => academicRepository.saveMessage(threadId, content));
         return result.ok ? result.value : null;

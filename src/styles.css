@@ -65,8 +65,8 @@ kbd {font-family:Inter,sans-serif; border:1px solid var(--border-strong); border
 .search-trigger {background:var(--surface); border-color:var(--border); min-height:38px; padding:0 9px 0 11px; color:var(--muted); font-size:12px}
 .search-trigger kbd {margin-left:16px}
 .notification-button i {position:absolute; top:9px; right:10px; width:6px; height:6px; border-radius:50%; background:var(--accent-text); box-shadow:0 0 0 2px var(--rail)}
-.avatar {display:grid; place-items:center; flex:none; width:40px; height:40px; border:1px solid var(--accent-border); background:var(--accent-soft); border-radius:50%; color:var(--accent-text); font:700 13px var(--display)}
-.avatar:hover {background:var(--hover)}
+.avatar {display:grid; place-items:center; flex:none; width:40px; height:40px; padding:0; border:1px solid var(--accent-border); background:var(--accent-soft); border-radius:50%; color:var(--accent-text); font:700 13px var(--display)}
+.avatar:hover,.avatar[aria-expanded='true'] {background:var(--hover)}
 .mobile-menu,.mobile-brand {display:none}
 .page {max-width:1480px; margin-inline:auto; padding:29px 32px 44px}
 .page-heading {display:flex; justify-content:space-between; gap:16px; align-items:end; margin-bottom:4px}

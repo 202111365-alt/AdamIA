@@ -133,10 +133,27 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByLabel('Correo institucional').waitFor();
     await login(tab, '/tareas');
     const welcome = tab.getByRole('dialog', { name: '¿Cómo quieres que te llamemos?' });
-    await welcome.getByLabel('Nombre o apodo').fill('Antonio');
-    await button(tab, 'Guardar y continuar').click();
-    await heading(tab, 'Mis tareas');
-    await tab.goto(base + '/dashboard');
+    const nickname = welcome.getByLabel('Nombre o apodo');
+    const accept = button(welcome, 'Aceptar');
+    await accept.waitFor();
+    require(await accept.isDisabled(), 'Se puede aceptar un apodo vacío');
+    require(await welcome.getByRole('button').count() === 1 && await welcome.getByRole('link').count() === 0,
+      'La bienvenida tiene más de una acción');
+    for (const [width, height] of [[1440, 980], [768, 1024], [390, 844]]) {
+      await tab.setViewportSize({ width, height });
+      const fillsForm = await accept.evaluate(button =>
+        Math.abs(button.getBoundingClientRect().width - button.form.getBoundingClientRect().width) < 1);
+      require(fillsForm,
+        'Aceptar no ocupa todo el ancho disponible a ' + width);
+    }
+    await tab.setViewportSize({ width: 1440, height: 980 });
+    await nickname.fill('  Antonio  ');
+    await accept.click();
+    await tab.waitForURL(base + '/dashboard');
+    await welcome.waitFor({ state: 'hidden' });
+    require(rows('adam_preferences')[0]?.name === 'Antonio', 'El apodo inicial no se guardó en preferencias');
+    await heading(tab, 'Hola, Antonio.');
+    await tab.reload();
     await heading(tab, 'Hola, Antonio.');
     require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
@@ -274,9 +291,40 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     const mobile = await newPage(phone);
     await login(mobile);
     await heading(mobile, 'Hola, Anto Pérez.');
-    await tab.goto(base + '/cuenta');
-    await button(tab, 'Cerrar sesión').click();
+    const sessionPrompt = '¿Deseas cerrar sesión?';
+    const isBelowAvatar = panel => panel.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const avatar = element.previousElementSibling.getBoundingClientRect();
+      return bounds.top > avatar.bottom && bounds.top - avatar.bottom < 16
+        && Math.abs(bounds.right - avatar.right) < 1 && bounds.left >= 0;
+    });
+    await button(mobile, 'Opciones de sesión').tap();
+    const mobileSession = mobile.getByRole('dialog', { name: sessionPrompt });
+    require(await isBelowAvatar(mobileSession), 'El desplegable móvil no está anclado al avatar');
+    await button(mobileSession, 'Cancelar').tap();
+    await mobileSession.waitFor({ state: 'hidden' });
+    await heading(mobile, 'Hola, Anto Pérez.');
+
+    await tab.goto(base + '/configuracion');
+    await heading(tab, 'Configuración');
+    const avatar = button(tab, 'Opciones de sesión');
+    const session = tab.getByRole('dialog', { name: sessionPrompt });
+    require(await tab.getByRole('link', { name: 'Gestionar sesión' }).count() === 0 && await session.count() === 0,
+      'La sesión tiene una acción visible fuera del avatar');
+    await avatar.press('Enter');
+    await session.waitFor();
+    require(await isBelowAvatar(session), 'El desplegable no está debajo del avatar');
+    await tab.keyboard.press('Escape');
+    await session.waitFor({ state: 'hidden' });
+    require(await avatar.evaluate(element => document.activeElement === element), 'El avatar no recuperó el foco');
+    await avatar.click();
+    await tab.getByRole('heading', { name: 'Configuración', level: 1 }).click();
+    await session.waitFor({ state: 'hidden' });
+    await avatar.click();
+    await button(session, 'Cerrar sesión').click();
+    await tab.waitForURL(url => url.pathname === '/acceso');
     await heading(tab, 'Ingresa a tu espacio académico');
+    checks.push('desplegable anclado al avatar, cancelación táctil, clic fuera, foco por teclado y cierre confirmado');
     require(await button(tab, 'Ingresar con QR').count() === 0, 'Aparece el acceso retirado');
     await tab.goto(base + '/auth/qr?id=' + uuid());
     await tab.waitForURL(url => url.pathname === '/acceso' && !url.search);

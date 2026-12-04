@@ -574,7 +574,7 @@ export function Settings() {
   useEffect(() => { if (hash === '#privacidad') privacy.current?.scrollIntoView({ block: 'start' }); }, [hash]);
   const update = (profile: Partial<AppData['profile']>) => { setChanges(current => ({ ...current, ...profile })); setSaved(false); };
   return <div className="flow">
-    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Gestionar sesión</Link>}/>
+    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA."/>
     <form className="settings-form" onSubmit={async event => {
       event.preventDefault();
       const name = normalizeProfileName(draft.name);

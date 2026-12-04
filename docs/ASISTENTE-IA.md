@@ -43,7 +43,9 @@ Con el contexto académico habilitado, pide «Analiza mis calificaciones y organ
 
 La respuesta explica qué cursos se priorizaron y propone hasta cuatro bloques. Abre **Ver ejecución de agentes** para consultar los pasos y sus duraciones. **Revisar y confirmar** muestra el lote de tareas de repaso y eventos de estudio. Guardar el lote valida que el horario siga disponible. Si cambió, pide un plan nuevo.
 
-El planificador usa los datos institucionales autorizados y puede ejecutarse con el proveedor de texto apagado. Para habilitarlo en un entorno de demostración, aplica la migración de ejecución y usa la versión de `adam-chat` de esta rama. [Arquitectura y preparación de la demostración](ARQUITECTURA-MULTIAGENTE.md#demostración)
+Con el proveedor y la privacidad del servidor habilitados, el Explicador selecciona cómo presentar la evidencia y el Orientador asigna actividades a bloques ya comprobados. Las cifras, fechas y escrituras siguen las reglas de Core. El visor muestra las llamadas registradas y las recuperaciones con reglas si una inferencia falla o devuelve una decisión inválida.
+
+Para habilitarlo en un entorno de demostración, aplica la migración de ejecución y usa la versión de `adam-chat` de esta rama, con su mapa de importación `deno.json`. La validación del modelo local con datos sintéticos se puede repetir con `node --env-file=.env.adam-chat.local tests/live-agents-model.mjs`. [Arquitectura y preparación de la demostración](ARQUITECTURA-MULTIAGENTE.md#demostración)
 
 La [migración de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) está aplicada en Supabase con la versión remota `20261203231534`. Los tres permisos empiezan desactivados. Cada cuenta puede cambiarlos en Configuración. El backend aplica el valor vigente incluso cuando el navegador envía campos de versiones anteriores.
 

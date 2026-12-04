@@ -5,7 +5,6 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const alerts = [], checks = [];
   const collections = new Map();
-  const challenges = new Map();
   const userId = 'cc85c746-6f89-4da0-94bb-410f0f5ce34c';
   const institution = 'qa@urp.edu.pe';
   const user = { id: userId, aud: 'authenticated', role: 'authenticated', email: institution, email_confirmed_at: new Date().toISOString(),
@@ -15,7 +14,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     Buffer.from(JSON.stringify({ sub: userId, role: 'authenticated', exp })).toString('base64url'), 'test'].join('.');
   const session = { access_token: jwt, refresh_token: 'browser-test-refresh', token_type: 'bearer', expires_in: 3600, expires_at: exp, user };
   const uuid = () => crypto.randomUUID();
-  let otpRequests = 0, qrRedeems = 0, qrAvailable = false;
+  let otpRequests = 0;
   let invalidOtp = false;
   const stamp = () => new Date().toISOString();
   const rows = name => { if (!collections.has(name)) collections.set(name, []); return collections.get(name); };
@@ -36,41 +35,16 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     if (path === '/auth/v1/otp') { otpRequests++; return reply({}); }
     if (path === '/auth/v1/verify') {
       const body = unwrap(request);
-      if (body.token === '462719' || body.token_hash === 'fixture-qr-token') return reply(session);
+      if (body.token === '462719') return reply(session);
       invalidOtp = true;
       return reply({ code: 'otp_expired', message: 'Invalid code' }, 403);
     }
     if (path === '/auth/v1/user') return reply(user);
     if (path === '/auth/v1/logout') return reply(undefined, 204);
-    if (path === '/functions/v1/adam-qr') {
-      if (method === 'GET') return reply({ available: qrAvailable });
-      const { challenge, deviceProof } = unwrap(request);
-      const current = challenges.get(challenge);
-      if (current?.device_proof !== deviceProof || !current.approved || current.redeemed) return reply({}, 409);
-      current.redeemed = true;
-      qrRedeems++;
-      return reply({ tokenHash: 'fixture-qr-token' });
-    }
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
     if (table.startsWith('rpc/')) {
       const payload = unwrap(request);
-      if (table.endsWith('adam_qr_start')) {
-        if (payload.challenge) throw new Error('El cliente intentó asignar el identificador de un QR');
-        const challenge = uuid();
-        challenges.set(challenge, { ...payload, approved: false, redeemed: false });
-        return reply({ challenge, expiresAt: new Date(Date.now() + 180_000).toISOString() });
-      }
-      if (table.endsWith('adam_qr_status')) {
-        const c = challenges.get(payload.challenge);
-        return reply(c?.device_proof === payload.device_proof ? c.approved ? 'approved' : 'pending' : 'invalid');
-      }
-      if (table.endsWith('adam_qr_approve')) {
-        const c = challenges.get(payload.challenge);
-        if (c?.approval_code !== payload.approval_code) return reply(false);
-        c.approved = true;
-        return reply(true);
-      }
       if (table.endsWith('adam_add_message')) {
         const threadId = payload.requested_thread || uuid();
         const messageId = uuid();
@@ -166,7 +140,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await heading(tab, 'Hola, Antonio.');
     require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
-    checks.push('ruta privada, dominio institucional y acceso exclusivamente por OTP o QR');
+    checks.push('ruta privada, dominio institucional y acceso por código enviado por correo');
     await tab.goto(base + '/configuracion');
     await tab.getByRole('heading', {name:'Mi perfil'}).waitFor();
     await tab.getByLabel('Nombre o apodo').fill('Anto Pérez');
@@ -303,29 +277,14 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.goto(base + '/cuenta');
     await button(tab, 'Cerrar sesión').click();
     await heading(tab, 'Ingresa a tu espacio académico');
-    await button(tab, 'Ingresar con QR').click();
-    await tab.getByRole('alert').getByText(/QR aún no está habilitado/).waitFor();
-    require(challenges.size === 0, 'Se creó un QR cuando el servidor no estaba disponible');
-    qrAvailable = true;
-    await button(tab, 'Ingresar con QR').click();
-    await tab.getByRole('img', { name: /Código QR/ }).waitFor();
-    const [id, challenge] = [...challenges.entries()][0];
-    const link = await tab.getByRole('link', { name: 'Abrir confirmación en otra pestaña' }).getAttribute('href');
-    const approvalUrl = new URL(link);
-    require(approvalUrl.origin === 'https://adamia-browser.example' && approvalUrl.pathname === '/auth/qr'
-      && approvalUrl.search === '?id=' + id, 'El QR contiene un origen local o expone la prueba privada');
-    await mobile.goto(base + approvalUrl.pathname + approvalUrl.search);
-    await heading(mobile, 'Aprobar acceso con QR');
-    await mobile.getByLabel('Código que ves en el otro navegador').fill(challenge.approval_code === '000000' ? '999999' : '000000');
-    await button(mobile, 'Aprobar este acceso').click();
-    await mobile.getByRole('alert').getByText(/código es incorrecto/).waitFor();
-    await mobile.getByLabel('Código que ves en el otro navegador').fill(challenge.approval_code);
-    await button(mobile, 'Aprobar este acceso').click();
-    await mobile.getByRole('status').getByText(/Acceso aprobado/).waitFor();
+    require(await button(tab, 'Ingresar con QR').count() === 0, 'Aparece el acceso retirado');
+    await tab.goto(base + '/auth/qr?id=' + uuid());
+    await tab.waitForURL(url => url.pathname === '/acceso' && !url.search);
+    await heading(tab, 'Ingresa a tu espacio académico');
+    await login(tab);
     await heading(tab, 'Hola, Anto Pérez.');
-    require(qrRedeems === 1, 'El navegador canjeó más de una vez');
-    require(await welcome.count() === 0, 'El acceso QR volvió a pedir el apodo guardado');
-    checks.push('QR en origen HTTPS y confirmación entre dos sesiones aisladas, con un solo canje');
+    require(await welcome.count() === 0, 'El acceso por correo volvió a pedir el apodo guardado');
+    checks.push('enlaces antiguos de QR redirigen al acceso por correo y el apodo se conserva');
 
     const routes = [
       ['/dashboard','Hola, Anto Pérez.'], ['/cursos','Mis cursos'], ['/cursos/' + courseId,'Cálculo QA'],

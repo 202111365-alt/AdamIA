@@ -7,7 +7,6 @@ import { DataProvider } from '../store';
 import { supabase } from '../supabase';
 import { isInstitutionalEmail, normalizeEmail, safeReturnPath } from './domain';
 import { useAuth } from './session';
-import { QrApproval, QrDesktop, validQrId } from './qr';
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return <main className="auth-shell"><section className="card auth-card">
@@ -88,7 +87,6 @@ function Login() {
         <button className="button" disabled={pending}><Mail size={16}/> Enviar código</button>
       </form>}
       {(error || blocked) && <p role="alert" className="notice">{error || 'La cuenta debe tener un correo institucional verificado.'}</p>}
-      {!next.startsWith('/auth/qr') && <QrDesktop/>}
     </>}
   </AuthCard>;
 }
@@ -116,22 +114,11 @@ function Account() {
   </AuthCard>;
 }
 
-function ApproveQr() {
-  const { user, loading } = useAuth();
-  const [params] = useSearchParams();
-  const id = params.get('id');
-  if (!validQrId(id)) return <AuthCard title="QR no válido"><Link className="button" to="/acceso">Ir al acceso</Link></AuthCard>;
-  if (loading) return <AuthCard title="Aprobar acceso"><p role="status">Verificando sesión…</p></AuthCard>;
-  if (!user) return <Navigate to={`/acceso?next=${encodeURIComponent('/auth/qr?id=' + id)}`} replace/>;
-  return <AuthCard title="Aprobar acceso con QR"><QrApproval challenge={id} email={user.email || ''}/>
-    <Link className="text-link" to="/dashboard">Volver a AdamIA</Link></AuthCard>;
-}
-
 export function AuthRoutes() {
   return <Routes>
     <Route path="/acceso" element={<Login/>}/>
     <Route path="/auth/callback" element={<AuthCallback/>}/>
-    <Route path="/auth/qr" element={<ApproveQr/>}/>
+    <Route path="/auth/qr" element={<Navigate replace to="/acceso"/>}/>
     <Route path="/cuenta" element={<Account/>}/>
     <Route path="/*" element={<Protected/>}/>
   </Routes>;

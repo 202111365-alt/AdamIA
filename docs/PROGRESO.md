@@ -1,14 +1,14 @@
 # Progreso funcional de AdamIA
 
-La etapa activa es el desarrollo en Visual Studio Code con inferencia local y Supabase alojado para Auth y datos. La publicación de la interfaz está aplazada. Las secciones de Cloudflare, Vercel y QR se conservan para retomarlas al publicar.
+La etapa activa es el desarrollo en Visual Studio Code con inferencia local y Supabase alojado para Auth y datos. La publicación de la interfaz está aplazada.
 
 La [guía del asistente](ASISTENTE-IA.md) documenta los modelos evaluados, los permisos sobre datos privados y los pasos de activación en Supabase.
 
 La [matriz de auditoría funcional](AUDITORIA-FUNCIONAL.md) contiene los resultados del 3 de diciembre de 2026 y distingue Supabase alojado, PostgreSQL local y Playwright.
 
-## Publicación HTTPS y QR
+## Publicación HTTPS
 
-El inicio de sesión por correo institucional y OTP, el SMTP de Resend y las diez tablas con RLS están confirmados en Supabase. AdamIA ofrece OTP y QR. La aplicación usa los datos y preferencias guardados en Supabase para cada cuenta.
+AdamIA usa un código enviado al correo institucional para iniciar sesión. Los enlaces QR antiguos llevan a la pantalla de acceso. La aplicación usa los datos y preferencias guardados en Supabase para cada cuenta.
 
 ### Publicar en Cloudflare Pages
 
@@ -19,22 +19,7 @@ El inicio de sesión por correo institucional y OTP, el SMTP de Resend y las die
    - `NODE_VERSION=24`
    - `VITE_SUPABASE_URL=https://ifsckqkuejbgtrjscugh.supabase.co`
    - `VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publicable del proyecto
-3. Publica y copia el origen `https://<tu-proyecto>.pages.dev` que te muestre Cloudflare. La navegación directa a `/auth/qr` usa el comportamiento de página única de Pages. [Rutas SPA](https://developers.cloudflare.com/pages/configuration/serving-pages/#single-page-application-spa-rendering).
-
-### Activar el QR en Supabase
-
-1. Si las primeras cuatro migraciones ya se aplicaron, ejecuta **únicamente** [la quinta migración](../supabase/migrations/20261203000500_adam_qr_identificador.sql) en el [SQL Editor del proyecto](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/sql/new), si sigue pendiente. Para comprobarla, ejecuta `select to_regprocedure('public.adam_qr_start(text,text)') is not null as qr_actualizado;`. Aplicar SQL desde el panel requiere conciliar el historial antes de usar `db push` en el futuro. [Historial de migraciones](https://supabase.com/docs/guides/deployment/database-migrations).
-2. En [Edge Functions → Secrets](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/functions/secrets), establece `ADAM_APP_ORIGIN` con el origen `https://<tu-proyecto>.pages.dev`, sin barra final. La función admite una lista de orígenes exactos separada por comas si también necesitas pruebas locales.
-3. Desde el repositorio, con [Supabase CLI autenticada](https://supabase.com/docs/guides/functions/deploy), despliega la función. En la CLI 3.x:
-
-   ```sh
-   supabase functions deploy adam-qr --remote=ifsckqkuejbgtrjscugh --no-verify-jwt --use-api
-   ```
-
-   En CLI 2.x, usa `--project-ref ifsckqkuejbgtrjscugh` en lugar de `--remote=ifsckqkuejbgtrjscugh`. El canje comprueba una prueba privada de 256 bits propia del navegador de escritorio. La aprobación exige una sesión URP y el código de seis dígitos.
-4. Abre el sitio publicado en ambos dispositivos. En el celular, entra con OTP. En la computadora, elige **Ingresar con QR**, escanea con el celular y confirma allí el código mostrado en la computadora. El QR caduca tras tres minutos y admite un solo canje. Comprueba que aparecen el mismo apodo, curso y preferencias. Una segunda cuenta URP debe mostrar únicamente sus propios datos.
-
-El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_ORIGIN` solo se necesita para un escritorio en localhost que deba generar enlaces para un sitio HTTPS ya publicado.
+3. Publica y copia el origen `https://<tu-proyecto>.pages.dev` que te muestre Cloudflare. Registra el origen HTTPS en Supabase Auth y en `ADAM_APP_ORIGIN` para usar el asistente. [Rutas SPA](https://developers.cloudflare.com/pages/configuration/serving-pages/#single-page-application-spa-rendering)
 
 ### Instalar AdamIA
 
@@ -48,7 +33,7 @@ El sitio publicado obtiene su origen HTTPS automáticamente. `VITE_ADAM_PUBLIC_O
 - Las tareas y sus eventos sincronizados, las notas ponderadas, los recordatorios y el historial mantienen las políticas de acceso por usuario. El asistente conserva el historial aunque el proveedor de IA esté desactivado.
 - `npm test` verifica dominios, calificaciones, el manifiesto, la separación de datos entre cuentas, la caducidad del QR y el rechazo de reutilización en PostgreSQL con PGlite.
 - `npm run build` verifica TypeScript y genera el sitio en `dist`.
-- `tests/playwright.mjs` prueba OTP y QR con Supabase interceptado, persistencia del apodo y datos académicos, diez rutas en 1440, 768, 390 y 320 px, el flujo de instalación y la página sin conexión. Usa una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture` y `VITE_ADAM_PUBLIC_ORIGIN=https://adamia-browser.example`, servida con `npm run preview -- --host 127.0.0.1 --port 5195`. La prueba usa cuentas y datos aislados.
+- `tests/playwright.mjs` prueba el acceso por correo, la redirección de enlaces QR antiguos, la persistencia de datos y la navegación adaptable con Supabase interceptado. Usa una compilación con `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_playwright_fixture`, servida con `npm run preview -- --host 127.0.0.1 --port 5195`.
 - Las respuestas de `adam-chat` requieren configurar el proveedor de IA mediante secretos de servidor.
 
 ## Integración y memoria de estudio

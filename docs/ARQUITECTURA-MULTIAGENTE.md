@@ -58,6 +58,8 @@ El inventario usa las fechas registradas por la aplicación manual. Estas filas 
 | `adam_core_acciones` | `20261203223500` | `20261203224231` |
 | `adam_chat_privacidad` | `20261203230755` | `20261203231534` |
 | `adam_ejecucion_agentes` | `20261204000300` | `20261204184102` |
+| `adam_portal_docente` | `20261204000100` | `20261204185320` |
+| `adam_docente_ia_limites` | `20261204000200` | `20261204185324` |
 
 Para verificar el resultado en el destino, ejecuta esta consulta de solo lectura. La función de finalización debe estar disponible para `service_role` y restringida para `authenticated` y `anon`.
 

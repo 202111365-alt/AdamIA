@@ -4,7 +4,9 @@
 
 [build.environment]
   NODE_VERSION = "24"
+  VITE_ADAM_AI_ENABLED = "true"
   VITE_ADAM_AI_LOCAL = "false"
+  VITE_ADAM_TEACHER_AI_LOCAL = "false"
 
 [[redirects]]
   from = "/*"

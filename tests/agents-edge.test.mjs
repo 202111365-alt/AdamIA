@@ -17,9 +17,11 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
   globalThis.Deno = { env: { get: name => vars[name] } };
   t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
   const owner = crypto.randomUUID();
+  const otherOwner = crypto.randomUUID();
   const course = crypto.randomUUID();
   const thread = crypto.randomUUID();
   const token = 'token-prueba';
+  const otherToken = 'token-otra-cuenta';
   const messages = new Map();
   const finished = [];
   const reads = [];
@@ -53,9 +55,11 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
     const method = init?.method || 'GET';
     const headers = new Headers(init?.headers);
     const rows = value => Response.json(value ? [value] : []);
+    const jwt = headers.get('authorization');
     if (url.pathname === '/auth/v1/user') {
-      assert.equal(headers.get('authorization'), `Bearer ${token}`);
-      return Response.json({ id: owner, email: 'prueba@urp.edu.pe', email_confirmed_at: new Date().toISOString() });
+      const account = jwt === `Bearer ${token}` ? owner : jwt === `Bearer ${otherToken}` ? otherOwner : null;
+      if (!account) return Response.json({ code: 'bad_jwt', msg: 'JWT inválido' }, { status: 401 });
+      return Response.json({ id: account, email: 'prueba@urp.edu.pe', email_confirmed_at: new Date().toISOString() });
     }
     if (path === 'adam_claim_ai') {
       assert.equal(body.account, owner);
@@ -71,7 +75,8 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
       assert.deepEqual(body.course_ids, [course]);
       return rows({ course_id: course, course_name: 'Cálculo', goal: 11, weight: 60, contribution: 4.8 });
     }
-    assert.equal(url.searchParams.get('user_id'), `eq.${owner}`);
+    assert.equal(url.searchParams.get('user_id'), `eq.${jwt === `Bearer ${otherToken}` ? otherOwner : owner}`);
+    if (jwt === `Bearer ${otherToken}`) return rows(null);
     if (path === 'adam_messages') {
       if (method === 'PATCH') return rows({ id: url.searchParams.get('id').slice(3) });
       const selector = url.searchParams.get('id');
@@ -90,6 +95,16 @@ test('Edge coordina el plan híbrido con consentimiento, telemetría y API simul
     { available: false, academicAgents: true });
   const unauthorized = await handleAdamChat(new Request(`${origin}/functions/v1/adam-chat`, { method: 'POST', headers: { Origin: origin } }), true);
   assert.equal(unauthorized.status, 401);
+  const ownMessage = crypto.randomUUID();
+  messages.set(ownMessage, { thread_id: thread, content: 'Diagnóstico privado', created_at: new Date().toISOString() });
+  const incoming = bearer => handleAdamChat(new Request(`${origin}/functions/v1/adam-chat`, { method: 'POST',
+    headers: { Origin: origin, Authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId: ownMessage, user_id: owner }),
+  }), true);
+  assert.equal((await incoming('token-inválido')).status, 403);
+  assert.equal((await incoming(otherToken)).status, 404);
+  assert.equal(finished.length, 0);
+  assert.equal(inference.length, 0);
   const prompt = 'Analiza mis calificaciones y organiza un horario de estudio.';
   assert.equal((await ask(prompt, { shareAcademic: true, user_id: crypto.randomUUID() })).status, 200);
   assert.equal(reads.length, 0);

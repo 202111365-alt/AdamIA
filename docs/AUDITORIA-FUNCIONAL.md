@@ -30,7 +30,7 @@ El ensayo ejercitó el adaptador y la orquestación con inferencia HTTP real, da
 
 ### Verificaciones pendientes para la entrega
 
-- **OTP en Supabase alojado.** El inventario de solo lectura encontró `adam-chat` v2 activa, RLS en mensajes y el esquema anterior de propuestas. La RPC `adam_finish_agent_chat` y la columna `adam_messages.agent_execution` siguen ausentes. El único proyecto accesible es el compartido y no tiene rama de pruebas. Se conservaron sus datos, configuración y despliegues. La prueba completa de esta versión necesita un entorno alojado autorizado y una sesión OTP de una cuenta de prueba. [Procedimiento de la prueba alojada](ARQUITECTURA-MULTIAGENTE.md#prueba-otp-en-supabase-alojado)
+- **OTP en Supabase alojado.** El inventario previo encontró `adam-chat` v2 activa, RLS en mensajes y el esquema anterior de propuestas. El estado del esquema después de la autorización figura en la sección de actualización. La prueba completa requiere una sesión OTP institucional. [Procedimiento de la prueba alojada](ARQUITECTURA-MULTIAGENTE.md#prueba-otp-en-supabase-alojado)
 - **R1–R10.** El cotejo posterior se documenta con los requisitos del apartado 6 de *Trabajo Final 2026-2*. [Matriz de trazabilidad](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
 
 ### Validación de la versión candidata para el 6 de diciembre
@@ -48,7 +48,12 @@ La revisión empezó en `5707fd6`, con el árbol limpio. GitHub confirmó que `o
 - El ensayo de actualización aplicó `20261204000300` después de crear un padrón docente, una alerta, un seguimiento y un consumo de la cuota de IA. Verificó la conservación de esos datos, la cuota acumulada y los permisos entre docentes y estudiantes. [Prueba SQL del portal](../tests/teacher.test.mjs)
 - Playwright MCP abrió la demostración docente, guardó una intervención desde una alerta y la recuperó al recargar. Comprobó la ficha a 1440, 768 y 390 px sin errores de consola. La demostración usa el almacenamiento del navegador.
 - Las puntas revisadas de `frontend/adamia-interacciones` (`d1c1b14`) y `feature/adamia-funcional` (`04c736c`) ya son ancestros de `feature/adamia-multiagente`. Sus cambios están incorporados en el historial de la candidata. Vuelve a comparar la rama de trabajo del compañero cuando tenga nuevos commits.
-- El Supabase compartido conserva las dos tablas de memoria estudiantil y la RPC anterior de finalización. El catálogo aún carece del portal docente, de su cuota y de los objetos multiagente. [Orden de migración y ensayo](ARQUITECTURA-MULTIAGENTE.md#actualización-segura-de-supabase)
+- El inventario anterior encontró las dos tablas de memoria estudiantil y la RPC anterior de finalización. El portal docente y su cuota seguían pendientes. [Orden de migración y ensayo](ARQUITECTURA-MULTIAGENTE.md#actualización-segura-de-supabase)
+
+### Actualización del Supabase autorizado
+
+- Se verificaron PostgreSQL 17.12, las firmas de Core y los permisos existentes en `ifsckqkuejbgtrjscugh`. El respaldo previo se cifró y guardó fuera de Git. Incluyó 15 tablas de AdamIA y el historial de migraciones. Se verificó su integridad por SHA-256. La restauración de las tablas de la aplicación en PGlite confirmó que la migración conserva todas las filas antes y después. El respaldo excluye las tablas de Auth y los secretos.
+- Supabase registró la migración estudiantil como `20261204184102`. El catálogo confirmó `adam_messages.agent_execution`, el índice de calendario y `adam_finish_agent_chat`, con RLS en mensajes y ejecución exclusiva de `service_role` entre los roles API. La Data API devolvió HTTP 401 al consultar la traza como anónimo. Los 28 mensajes existentes se conservaron y permanecieron sin trazas añadidas. La intervención se limitó al esquema estudiantil.
 
 ## Verificación histórica · 3 de diciembre de 2026
 

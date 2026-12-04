@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, GraduationCap, Mail } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import App from '../App';
@@ -6,7 +6,11 @@ import { AppearanceProvider } from '../appearance';
 import { DataProvider } from '../store';
 import { supabase } from '../supabase';
 import { isInstitutionalEmail, normalizeEmail, safeReturnPath } from './domain';
+import { codeRequestError } from './errors';
 import { useAuth } from './session';
+
+const TeacherPortal = lazy(() => import('../teacher/portal'));
+const TeacherDemoLogin = lazy(() => import('../teacher/portal').then(module => ({ default: module.TeacherDemoLogin })));
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return <main className="auth-shell"><section className="card auth-card">
@@ -23,10 +27,10 @@ function Protected() {
   return <DataProvider key={user.id} user={user}><AppearanceProvider><App/></AppearanceProvider></DataProvider>;
 }
 
-function Login() {
+function Login({ teacher = false }: { teacher?: boolean }) {
   const [params] = useSearchParams();
   const { user, loading, blocked } = useAuth();
-  const next = safeReturnPath(params.get('next'), location.origin);
+  const next = teacher ? '/docente' : safeReturnPath(params.get('next'), location.origin);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -46,7 +50,7 @@ function Login() {
     setPending(true);
     try {
       const { error } = await configured.auth.signInWithOtp({ email: normalizeEmail(email), options: { shouldCreateUser: true } });
-      if (error) setError('No se pudo enviar el código. Revisa tu dirección institucional o inténtalo más tarde.');
+      if (error) setError(codeRequestError(error));
       else { setSent(true); setLastSent(Date.now()); }
     } catch {
       setError('No se pudo conectar al servicio de acceso.');
@@ -70,8 +74,8 @@ function Login() {
     }
   }
 
-  return <AuthCard title="Ingresa a tu espacio académico">
-    <p>Accede con tu cuenta institucional <strong>@urp.edu.pe</strong>.</p>
+  return <AuthCard title={teacher ? 'Ingresa a tu espacio docente' : 'Ingresa a tu espacio académico'}>
+    <p>{teacher ? 'Acompaña a tus estudiantes con tu cuenta institucional ' : 'Accede con tu cuenta institucional '}<strong>@urp.edu.pe</strong>.</p>
     {!configured ? <p role="status" className="notice">Supabase aún no está configurado para este entorno.</p> : <>
       {sent ? <form onSubmit={verify} className="functional-form">
         <p role="status">Código enviado a {normalizeEmail(email)}.</p>
@@ -88,6 +92,10 @@ function Login() {
       </form>}
       {(error || blocked) && <p role="alert" className="notice">{error || 'La cuenta debe tener un correo institucional verificado.'}</p>}
     </>}
+    <div className="auth-teacher-link">
+      {teacher ? <><Link to="/docente/demo/acceso" className="button secondary">Probar portal docente</Link><p className="muted">Demostración con correo y contraseña de prueba, sin datos reales.</p><Link className="text-link" to="/acceso">Soy estudiante · Volver al acceso</Link></>
+        : <><Link className="button secondary" to="/docente/acceso">Soy profesor · Iniciar sesión aquí</Link><p className="muted">Accede a las alertas y al seguimiento de tus estudiantes.</p></>}
+    </div>
   </AuthCard>;
 }
 
@@ -117,6 +125,10 @@ function Account() {
 export function AuthRoutes() {
   return <Routes>
     <Route path="/acceso" element={<Login/>}/>
+    <Route path="/docente/acceso" element={<Login teacher/>}/>
+    <Route path="/docente/demo/acceso" element={<Suspense fallback={<p role="status">Cargando demostración…</p>}><TeacherDemoLogin/></Suspense>}/>
+    <Route path="/docente/demo/*" element={<Suspense fallback={<p role="status">Cargando portal docente…</p>}><TeacherPortal demo/></Suspense>}/>
+    <Route path="/docente/*" element={<Suspense fallback={<p role="status">Cargando portal docente…</p>}><TeacherPortal/></Suspense>}/>
     <Route path="/auth/callback" element={<AuthCallback/>}/>
     <Route path="/auth/qr" element={<Navigate replace to="/acceso"/>}/>
     <Route path="/cuenta" element={<Account/>}/>

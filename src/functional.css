@@ -20,7 +20,6 @@
   background: var(--input);
   color: var(--text);
 }
-.auth-action { width: 100%; justify-content: space-between; }
 .welcome-profile { width: min(calc(100% - 28px), 470px); }
 .welcome-profile .actions { margin-top: 8px; }
 .welcome-profile .modal-head h2 { font-size: 26px; }
@@ -31,12 +30,8 @@
 .grade-row > span:first-child { flex: 1; }
 .simulation-result { display: grid; gap: 7px; margin-top: 16px; }
 .notification-row .icon-button { margin-left: auto; }
-.qr-access { display: grid; justify-items: start; gap: 8px; }
-.qr-access p { color: var(--muted); }
-.qr-access img { display: block; border-radius: 6px; }
-.qr-code { font-size: 24px; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
-  .auth-card .notice, .qr-access img { animation: auth-entry 160ms ease-out both; }
+  .auth-card .notice { animation: auth-entry 160ms ease-out both; }
   @keyframes auth-entry {
     from { opacity: .6; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }

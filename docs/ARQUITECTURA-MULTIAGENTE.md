@@ -1,6 +1,6 @@
 # AdamIA Core y el planificador académico
 
-AdamIA Core coordina cinco agentes especializados en las consultas de diagnóstico y planificación. El recorrido lee datos autorizados, explica las prioridades, calcula un horario y prepara un lote. PostgreSQL aplica el lote solo después de la confirmación del estudiante. El visor carga la traza medida y guardada con la respuesta.
+AdamIA Core coordina cinco componentes especializados y deterministas en las consultas de diagnóstico y planificación. El recorrido lee datos autorizados, explica las prioridades, calcula un horario y prepara un lote. PostgreSQL aplica el lote solo después de la confirmación del estudiante. El visor carga la traza medida y guardada con la respuesta. La [auditoría de entrega](#auditoría-de-entrega) detalla qué puede acreditarse como arquitectura multiagente.
 
 ## Demostración
 
@@ -168,3 +168,26 @@ La consigna compartida menciona R1–R10 sin definirlos. Esta correspondencia us
 - `tests/playwright-chat.mjs` ejecuta Chromium a 1440, 768 y 390 px con Supabase interceptado. Comprueba la regresión de adjuntos y privacidad, el diálogo de disponibilidad, la revisión explícita y la traza al recargar.
 - La regresión de `tests/playwright.mjs` recorrió diez rutas a 1440, 768, 390 y 320 px con Supabase interceptado y sin errores de consola.
 - La prueba con una cuenta OTP real y la nueva migración en un entorno alojado queda pendiente. Las integraciones personales con ChatGPT y Claude se reservan para otra entrega.
+
+## Auditoría de entrega
+
+La revisión del 3 de diciembre de 2026 tomó como base visual `04c736c` y como versión auditada `6a78c2d`.
+
+| Área | Evidencia verificada | Resultado |
+| --- | --- | --- |
+| Agentes | `coordinateAcademicAgents` llama a cinco etapas con contratos separados y orden controlado. La traza declara `model: null` y `tokens: 0`. El enrutador de modelos atiende otras consultas del asistente. | La coordinación y las responsabilidades se demuestran. La toma independiente de decisiones o la inferencia de los subagentes queda sin acreditar. |
+| Requisitos académicos | La presentación de AdamIA de la semana 13 propone un coordinador, un generador de preguntas y un evaluador de respuestas, con un proveedor de IA. Sus códigos se presentan como RF y RNF propuestos. | Es un antecedente. La matriz R1–R10 queda provisional hasta recibir el enunciado final y sus criterios para los agentes. |
+| Supabase alojado | El inventario remoto registra `adam-chat` v2. La consulta de catálogo confirmó la ausencia de `adam_finish_agent_chat` y de `adam_messages.agent_execution`. Actualmente no hay una rama de pruebas de Supabase en ese proyecto. | La prueba completa con OTP en la versión alojada queda pendiente de un entorno aprobado con el esquema y la función de esta rama. |
+| Diseño original | Comparación en Chromium de Inicio, Cursos, Calendario, Configuración y Asistente, a 1440, 768 y 390 px. Se usaron los mismos datos, tema, fecha y fuentes, con animaciones reducidas y la barra de desplazamiento nativa oculta para la comparación. | 14 de 15 comparaciones idénticas píxel a píxel. En Inicio a 1440 px, 7 píxeles de la ilustración variaron una unidad de intensidad RGB. El visor de ejecución y los estados del planificador son los añadidos del Asistente en la rama auditada. |
+
+### Comprobación de patrones en el código
+
+| Patrón | Ubicación y uso observado |
+| --- | --- |
+| Orchestrator | [`coordinateAcademicAgents`](../supabase/functions/adam-chat/agent-orchestrator.ts#L14) decide el recorrido de diagnóstico o planificación, delega etapas y consolida la respuesta y la traza. |
+| Puerto y adaptador | [`AcademicDataPort` y `academicDataPort`](../supabase/functions/adam-chat/agent-data.ts#L7) separan el contrato de lectura académica de las consultas a Supabase. Las pruebas sustituyen el puerto. |
+| Adapter de inferencia | [`provider.ts`](../supabase/functions/adam-chat/provider.ts#L63) traduce el contrato común de generación a las peticiones de cada tipo de proveedor. |
+| Strategy de enrutamiento | [`routing.ts`](../supabase/functions/adam-chat/routing.ts#L31) selecciona candidatos según la consulta y los permisos. `generateRouted` aplica la política de recuperación antes de mostrar la respuesta. |
+| Repository | [`repository.ts`](../src/academic/repository.ts#L58) concentra consultas y persistencia académica para el frontend. |
+| Facade de acciones | [`prepareCore`](../supabase/functions/adam-chat/core.ts#L203) valida acciones, comprueba propietarios y devuelve un lote para confirmar mediante [`adam_confirm_chat_change`](../supabase/migrations/20261204000300_adam_ejecucion_agentes.sql#L77). |
+| Capas y canalización | [`Assistant`](../src/pages.tsx#L292) presenta la interacción. [`handleAdamChat`](../supabase/functions/adam-chat/handler.ts#L24) autentica y coordina. [`input.ts`](../supabase/functions/adam-chat/input.ts#L53) y [`documents.ts`](../supabase/functions/adam-chat/documents.ts#L8) validan y procesan adjuntos en el recorrido generativo. |

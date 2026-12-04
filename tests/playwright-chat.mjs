@@ -60,9 +60,13 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
         const status = prepared ? 'completed' : 'needs_input';
         const steps = ['core', 'data', 'detector', 'explainer', 'advisor', ...(prepared ? ['followup'] : [])].map(agent => ({
           agent, operation: 'Operación de la fixture', status, durationMs: 1, input: 'Resumen de entrada', output: 'Resumen de resultado',
+          ...(prepared && ['explainer', 'advisor'].includes(agent) && { modelAttempts: [
+            { model: 'modelo-fixture', provider: 'compatible', durationMs: 1, tokens: 8, status: 'completed' },
+          ] }),
         }));
         messages.push({ id, thread_id: threadId, role: 'assistant', content: prepared ? 'Tu plan de estudio (hora de Lima).' : availabilityPrompt,
-          created_at: new Date().toISOString(), agent_execution: { id: crypto.randomUUID(), status, durationMs: 6, model: null, tokens: 0, steps } });
+          created_at: new Date().toISOString(), agent_execution: { id: crypto.randomUUID(), status, durationMs: 6,
+            model: prepared ? 'modelo-fixture' : null, tokens: prepared ? 16 : 0, steps } });
         if (prepared) drafts.push({ id: crypto.randomUUID(), message_id: id, thread_id: threadId, kind: 'core.batch', status: 'pending',
           payload: { actions: [{ summary: 'Crear evento de estudio' }, { summary: 'Crear tarea de repaso' }] } });
         return reply({ saved: true });
@@ -175,12 +179,16 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await tab.getByLabel('Tu pregunta').fill('Analiza mis calificaciones y organiza un horario de estudio.');
     await b('Enviar consulta').click();
     await tab.getByText(availabilityPrompt, { exact: true }).waitFor();
+    const waiting = tab.locator('.conversation-message').filter({ hasText: availabilityPrompt });
+    await waiting.getByText('Ver ejecución de agentes', { exact: true }).click();
+    check(await waiting.getByText('Sin llamada a un modelo · 0 tokens', { exact: true }).isVisible(), 'El visor no distingue una ejecución sin modelo');
     await tab.getByLabel('Tu pregunta').fill('lunes 18:00–20:00');
     await b('Enviar consulta').click();
     const plan = tab.locator('.conversation-message').filter({ hasText: 'Tu plan de estudio (hora de Lima).' });
     await plan.getByText('Ver ejecución de agentes', { exact: true }).click();
     await plan.getByText('Agente de seguimiento', { exact: true }).waitFor();
-    check(await plan.getByText('Sin llamada a un modelo · 0 tokens', { exact: true }).isVisible(), 'El visor no muestra la ejecución sin modelo');
+    check(await plan.getByText('Modelo modelo-fixture · 16 tokens', { exact: true }).isVisible(), 'El visor no muestra el modelo y consumo totales');
+    check(await plan.getByText(/modelo-fixture · compatible · .* · 8 tokens · Decisión válida/).count() === 2, 'Falta el detalle de alguna llamada');
     check(decisions.length === 1, 'El plan se guardó sin confirmación');
     for (const width of [1440, 768, 390]) {
       await tab.setViewportSize({ width, height: 850 });

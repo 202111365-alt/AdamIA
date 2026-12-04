@@ -1,7 +1,7 @@
-import { clockTime, type findStudyBlocks } from './agent-advisor.ts';
+import { clockTime, studyActivities, type StudyBlock } from './agent-advisor.ts';
 import type { Intent, prepareCore } from './core.ts';
 
-export type StudyBlocks = ReturnType<typeof findStudyBlocks>;
+export type StudyBlocks = StudyBlock[];
 export type PrepareActions = (intents: Intent[]) => ReturnType<typeof prepareCore>;
 
 export async function prepareStudyFollowup(blocks: StudyBlocks, prepare: PrepareActions) {
@@ -11,7 +11,7 @@ export async function prepareStudyFollowup(blocks: StudyBlocks, prepare: Prepare
     return [
       { entity: 'event', operation: 'create', fields: { title: `Estudio ${period} · ${name}`, course_id: block.courseId,
         date: block.date, time: clockTime(block.start), type: 'Estudio' } },
-      { entity: 'task', operation: 'create', fields: { title: `Repasar y practicar · ${name}`, course_id: block.courseId,
+      { entity: 'task', operation: 'create', fields: { title: `${studyActivities[block.activity ?? 'practice']} · ${name}`, course_id: block.courseId,
         due: block.date, priority: 'Alta' } },
     ];
   });

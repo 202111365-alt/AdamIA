@@ -5,6 +5,16 @@ export const agentNames = {
 
 export type AgentId = keyof typeof agentNames;
 export type AgentStatus = 'completed' | 'needs_input' | 'failed';
+export type ModelIssue = 'timeout' | 'rate_limit' | 'provider_error' | 'invalid_output' | 'interrupted';
+
+export interface ModelAttempt {
+  provider: string;
+  model: string;
+  durationMs: number;
+  tokens: number | null;
+  status: 'completed' | 'failed' | 'rejected';
+  issue?: ModelIssue;
+}
 
 export interface AgentStep {
   agent: AgentId;
@@ -14,6 +24,7 @@ export interface AgentStep {
   input: string;
   output: string;
   recovery?: string;
+  modelAttempts?: ModelAttempt[];
 }
 
 export interface AgentExecution {

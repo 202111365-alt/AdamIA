@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 
-test('Edge coordina planificación y seguimiento con API simulada, sin invocar un modelo ni confiar en el navegador', async t => {
+test('Edge coordina el plan híbrido con consentimiento, telemetría y API simulada', async t => {
   const hook = registerHooks({ resolve(specifier, context, next) {
     if (specifier === 'npm:unpdf@2.2.3') {
       return { url: 'data:text/javascript,export function getDocumentProxy() { throw new Error("No se esperaba leer un PDF"); }', shortCircuit: true };
@@ -23,6 +23,7 @@ test('Edge coordina planificación y seguimiento con API simulada, sin invocar u
   const messages = new Map();
   const finished = [];
   const reads = [];
+  const inference = [];
   let allow = false;
   let previousReply = null;
   const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
@@ -37,11 +38,19 @@ test('Edge coordina planificación y seguimiento con API simulada, sin invocar u
 
   t.mock.method(globalThis, 'fetch', async (resource, init) => {
     const url = new URL(resource instanceof Request ? resource.url : resource);
+    const body = init?.body ? JSON.parse(init.body) : null;
+    if (url.origin === 'https://provider-fixture.example') {
+      const [instruction, context] = body.messages;
+      inference.push(instruction.content);
+      assert.doesNotMatch(context.content, new RegExp(`${owner}|${course}|Cálculo|@urp`));
+      const choice = instruction.content.includes('explicador') ? { items: [{ course: 1, focus: 'recovery' }] }
+        : { assignments: [{ course: 1, activity: 'recall' }] };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(choice) } }], usage: { total_tokens: 15 } });
+    }
     assert.equal(url.origin, api);
     const path = url.pathname.split('/').at(-1);
     const method = init?.method || 'GET';
     const headers = new Headers(init?.headers);
-    const body = init?.body ? JSON.parse(init.body) : null;
     const rows = value => Response.json(value ? [value] : []);
     if (url.pathname === '/auth/v1/user') {
       assert.equal(headers.get('authorization'), `Bearer ${token}`);
@@ -98,4 +107,18 @@ test('Edge coordina planificación y seguimiento con API simulada, sin invocar u
   assert.deepEqual(response.proposed.actions.map(action => action.entity), ['event', 'task']);
   assert.equal(response.execution.steps.length, 6);
   assert.equal(response.execution.tokens, 0);
+
+  vars.ADAM_AI_PROVIDER = 'compatible';
+  vars.ADAM_AI_MODEL = 'planificador-fixture';
+  vars.ADAM_AI_BASE_URL = 'https://provider-fixture.example/v1';
+  assert.equal((await ask(`${prompt} ${date} 18:00–21:00`)).status, 200);
+  assert.equal(inference.length, 0, 'El permiso de servidor se respeta incluso si hay proveedor');
+  vars.ADAM_AI_PRIVATE_INPUT = 'true';
+  assert.equal((await ask(`${prompt} ${date} 18:00–21:00`)).status, 200);
+  assert.equal(inference.length, 2);
+  const hybrid = finished.at(-1);
+  assert.equal(hybrid.execution.model, 'planificador-fixture');
+  assert.equal(hybrid.execution.tokens, 30);
+  assert.equal(hybrid.execution.steps.filter(step => step.modelAttempts?.length).length, 2);
+  assert.equal(hybrid.proposed.actions[1].data.title, 'Practicar recuperación de conceptos · Cálculo');
 });

@@ -1,6 +1,7 @@
 import type { CalendarEntry } from './agent-data.ts';
 import { addLocalDays, type AcademicNeeds } from './agent-detector.ts';
 import { availabilityQuestion, availabilityRanges } from '../../../src/academic/agent-request.ts';
+import { record, rejectedDecision, type AgentModel } from './agent-inference.ts';
 
 const days = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 export const availabilityInstructions = `${availabilityQuestion} Usa rangos en formato de 24 horas como lunes 18:00–20:00 o miércoles 16:30–18:00.`;
@@ -13,6 +14,19 @@ const minutes = (value: string) => {
 
 export const clockTime = (value: number) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 type Window = { date: string; start: number; end: number };
+export const studyActivities = { practice: 'Repasar y practicar', recall: 'Practicar recuperación de conceptos',
+  mock: 'Resolver un simulacro' } as const;
+type Activity = keyof typeof studyActivities;
+export type StudyBlock = Window & { courseId: string; courseName: string; activity?: Activity };
+
+const advisorInstruction = 'Eres el orientador de AdamIA. Asigna exactamente un curso y una actividad a cada bloque en su orden original. Usa los alias y opciones permitidas. Prioriza el riesgo y las fechas próximas. Incluye el curso 1 si requireFirst es true. Devuelve solo el JSON assignments. El horario y el guardado se gestionan en Core.';
+const advisorSchema = (options: Activity[][], count: number) => ({
+  type: 'object', additionalProperties: false, required: ['assignments'],
+  properties: { assignments: { type: 'array', minItems: count, maxItems: count, items: {
+    type: 'object', additionalProperties: false, required: ['course', 'activity'],
+    properties: { course: { enum: options.map((_, index) => index + 1) }, activity: { enum: [...new Set(options.flat())] } },
+  } } },
+});
 
 export function parseAvailability(question: string, today: string): Window[] {
   const dates = Array.from({ length: 7 }, (_, index) => addLocalDays(today, index + 1));
@@ -28,10 +42,14 @@ export function parseAvailability(question: string, today: string): Window[] {
   return windows.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start).slice(0, 14);
 }
 
-export function findStudyBlocks(needs: AcademicNeeds, windows: Window[], calendar: CalendarEntry[]) {
+function prioritiesFor(needs: AcademicNeeds) {
   const selected = needs.courses.filter(course => course.score > 0);
-  const priorities = selected.length ? selected : needs.courses;
-  const blocks: (Window & { courseId: string; courseName: string })[] = [];
+  return selected.length ? selected : needs.courses;
+}
+
+export function findStudyBlocks(needs: AcademicNeeds, windows: Window[], calendar: CalendarEntry[]) {
+  const priorities = prioritiesFor(needs);
+  const blocks: StudyBlock[] = [];
   const busy = calendar.map(event => ({ date: event.date, start: minutes(event.time) }));
   if (busy.some(event => !Number.isFinite(event.start))) throw new Error('Horario registrado inválido');
   for (const window of windows) {
@@ -55,4 +73,36 @@ export function findStudyBlocks(needs: AcademicNeeds, windows: Window[], calenda
     blocks.push({ date: window.date, start, end: Math.min(start + 45, end), courseId: course.id, courseName: course.name });
   }
   return blocks;
+}
+
+function parseAssignments(value: unknown, blocks: StudyBlock[], options: Activity[][], requireFirst: boolean) {
+  if (!record(value) || Object.keys(value).length !== 1 || !Array.isArray(value.assignments) || value.assignments.length !== blocks.length) return null;
+  const choices: { course: number; activity: Activity }[] = [];
+  for (const item of value.assignments as unknown[]) {
+    if (!record(item) || Object.keys(item).length !== 2 || typeof item.course !== 'number' || !Number.isInteger(item.course)
+      || !options[item.course - 1]?.some(activity => activity === item.activity)) return null;
+    choices.push({ course: item.course, activity: item.activity as Activity });
+  }
+  return requireFirst && !choices.some(choice => choice.course === 1) ? null : choices;
+}
+
+export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], model?: AgentModel) {
+  if (!blocks.length || !model) return { blocks, attempts: [], selected: false };
+  const courses = prioritiesFor(needs).slice(0, 5);
+  const requireFirst = courses[0].difficult;
+  const options = courses.map((course): Activity[] => needs.exams.some(exam => exam.course_id === course.id)
+    ? ['practice', 'recall', 'mock'] : ['practice', 'recall']);
+  const decision = await model(advisorInstruction, {
+    requireFirst, count: blocks.length,
+    courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult, activities: options[index] })),
+    blocks: blocks.map(block => ({ minutes: block.end - block.start,
+      beforeDeadline: courses.flatMap((course, index) => course.deadlines.some(date => date >= block.date) ? [index + 1] : []) })),
+  }, advisorSchema(options, blocks.length));
+  const assignments = parseAssignments(decision.output, blocks, options, requireFirst);
+  if (!assignments) return { blocks, attempts: rejectedDecision(decision.attempts), selected: false };
+  return { blocks: blocks.map((block, index) => {
+    const choice = assignments[index];
+    const course = courses[choice.course - 1];
+    return { ...block, courseId: course.id, courseName: course.name, activity: choice.activity };
+  }), attempts: decision.attempts, selected: true };
 }

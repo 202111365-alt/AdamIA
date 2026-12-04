@@ -268,7 +268,10 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
     const createPlan = async (start, end, title) => {
       await as('authenticated', student);
       const { messageId } = (await db.query("select public.adam_add_message(null, 'Organiza mi horario de estudio') as entry")).rows[0].entry;
-      const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 1, model: null, tokens: 0, steps: [] };
+      const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 2, model: 'modelo-fixture', tokens: null, steps: [
+        { agent: 'explainer', status: 'completed', modelAttempts: [{ provider: 'compatible', model: 'modelo-fixture', durationMs: 1, tokens: 19, status: 'completed' }] },
+        { agent: 'advisor', status: 'completed', modelAttempts: [{ provider: 'compatible', model: 'modelo-fixture', durationMs: 1, tokens: null, status: 'failed', issue: 'timeout' }] },
+      ] };
       const draft = { kind: 'core.batch', study_schedule: [{ date, start, end }], actions: [
         createCore('event', { course_id: plannedCourse, title, type: 'Estudio', date, time: start }),
         createCore('task', { course_id: plannedCourse, title, due: date, priority: 'Alta', status: 'Pendiente', progress: 0 }),

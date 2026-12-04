@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { academicIntent } from '../src/academic/agent-request.ts';
-import { findStudyBlocks, parseAvailability } from '../supabase/functions/adam-chat/agent-advisor.ts';
+import { findStudyBlocks, parseAvailability, runAdvisor } from '../supabase/functions/adam-chat/agent-advisor.ts';
 import { collectAcademicData } from '../supabase/functions/adam-chat/agent-data.ts';
 import { detectAcademicNeeds } from '../supabase/functions/adam-chat/agent-detector.ts';
-import { explainAcademicNeeds } from '../supabase/functions/adam-chat/agent-explainer.ts';
+import { explainAcademicNeeds, runExplainer } from '../supabase/functions/adam-chat/agent-explainer.ts';
 import { prepareStudyFollowup } from '../supabase/functions/adam-chat/agent-followup.ts';
 import { coordinateAcademicAgents } from '../supabase/functions/adam-chat/agent-orchestrator.ts';
+import { createAgentModel } from '../supabase/functions/adam-chat/agent-inference.ts';
 import { summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { prepareCore } from '../supabase/functions/adam-chat/core.ts';
 
@@ -27,6 +28,9 @@ const snapshot = {
 const calendar = [{ date: '2026-12-07', time: '18:00:00' }];
 const availability = 'lunes 18:00–21:00, miércoles 16:30–18:00';
 const port = () => ({ snapshot: async () => snapshot, calendar: async () => calendar });
+const provider = { kind: 'compatible', model: 'modelo-estudio', url: 'https://model-fixture.example/chat/completions', images: false };
+const completion = (output, usage) => Response.json({ model: 'modelo-estudio-actual', usage,
+  choices: [{ message: { content: typeof output === 'string' ? output : JSON.stringify(output) } }] });
 
 function coreFacade() {
   const tables = { adam_courses: snapshot.cursos.map(({ id, nombre }) => ({ id, name: nombre })), adam_tasks: [], adam_events: [] };
@@ -138,4 +142,112 @@ test('Core acota el calendario y el lote incluso si hay disponibilidad para los 
   });
   assert.equal(saturated.proposal, null);
   assert.match(saturated.answer, /500 eventos/);
+});
+
+test('explicador usa instrucciones y contrato propios; la decisión guía el texto con cifras verificadas', async () => {
+  const needs = detectAcademicNeeds(snapshot);
+  const model = createAgentModel([provider], { send: async (url, init) => {
+    assert.equal(url, provider.url);
+    const payload = JSON.parse(init.body);
+    assert.match(payload.messages[0].content, /explicador de AdamIA/);
+    assert.deepEqual(JSON.parse(payload.messages[1].content).courses[0], {
+      course: 1, risk: true, deadlines: 2, focus: ['deadline', 'recovery', 'revise_goal'],
+    });
+    assert.equal(payload.response_format.schema.properties.items.type, 'array');
+    assert.equal(payload.response_format.schema.properties.items.minItems, 1);
+    assert.equal(payload.response_format.schema.properties.items.maxItems, 1);
+    assert.ok(payload.max_tokens <= 512);
+    assert.doesNotMatch(payload.messages[1].content, /Cálculo|Historia|@urp|8a13f0a0|22\/20/);
+    return completion({ items: [{ course: 1, focus: 'revise_goal' }] }, { total_tokens: 43 });
+  } });
+  const accepted = await runExplainer(snapshot, needs, model);
+  assert.match(accepted.answer, /Cálculo · 0\/20 con 50 % evaluado, meta 11\/20/);
+  assert.match(accepted.answer, /22\/20/);
+  assert.match(accepted.answer, /Revisa la viabilidad de la meta/);
+  assert.equal(accepted.attempts[0].model, 'modelo-estudio-actual');
+  assert.equal(accepted.attempts[0].tokens, 43);
+  const unsafe = createAgentModel([provider], { send: async () => completion({ items: [{ course: 1, focus: 'recovery', grade: 20 }] }) });
+  const rejected = await runExplainer(snapshot, needs, unsafe);
+  assert.equal(rejected.answer, explainAcademicNeeds(snapshot, needs));
+  assert.equal(rejected.attempts[0].issue, 'invalid_output');
+  assert.equal(rejected.attempts[0].status, 'rejected');
+  assert.equal(rejected.attempts[0].tokens, null);
+});
+
+test('orientador asigna actividades a bloques válidos y delega solamente propuestas a Core', async () => {
+  const baseNeeds = detectAcademicNeeds(snapshot);
+  const needs = { ...baseNeeds, courses: baseNeeds.courses.map(course => course.id === history ? { ...course, score: 3 } : course) };
+  const slots = findStudyBlocks(needs, parseAvailability(availability, snapshot.fechaLocal), calendar);
+  const model = createAgentModel([provider], { send: async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    assert.match(payload.messages[0].content, /orientador de AdamIA/);
+    const input = JSON.parse(payload.messages[1].content);
+    assert.deepEqual(input.courses.map(course => course.course), [1, 2]);
+    assert.deepEqual(input.blocks.map(block => block.minutes), [45, 45]);
+    assert.equal(payload.response_format.schema.properties.assignments.maxItems, 2);
+    assert.doesNotMatch(payload.messages[1].content, /Cálculo|Historia|18:00|2026-12/);
+    return completion({ assignments: [{ course: 1, activity: 'mock' }, { course: 2, activity: 'recall' }] },
+      { prompt_tokens: 35, completion_tokens: 10 });
+  } });
+  const result = await runAdvisor(needs, slots, model);
+  assert.equal(result.selected, true);
+  assert.equal(result.attempts[0].tokens, 45);
+  assert.deepEqual(result.blocks.map(({ date, start, end }) => ({ date, start, end })), slots.map(({ date, start, end }) => ({ date, start, end })));
+  assert.deepEqual(result.blocks.map(block => block.courseId), [calculus, history]);
+  const draft = await prepareStudyFollowup(result.blocks, coreFacade());
+  assert.deepEqual(draft.proposal.actions.filter(action => action.entity === 'task').map(action => action.data.title),
+    ['Resolver un simulacro · Cálculo', 'Practicar recuperación de conceptos · Historia']);
+  const unsafe = createAgentModel([provider], { send: async () => completion({ assignments: [{ course: 99, activity: 'practice' }] }) });
+  const rejected = await runAdvisor(needs, slots, unsafe);
+  assert.deepEqual(rejected.blocks, slots);
+  assert.equal(rejected.attempts[0].status, 'rejected');
+});
+
+test('Core coordina ambas inferencias con límite de intentos y conserva la propuesta al recuperarse', async () => {
+  const alternate = { ...provider, model: 'alternativo', url: 'https://backup-fixture.example/chat/completions' };
+  const model = createAgentModel([provider, alternate], { send: async (url, init) => {
+    if (url === provider.url) return new Response(null, { status: 429 });
+    const { messages } = JSON.parse(init.body);
+    return messages[0].content.includes('explicador') ? completion({ items: [{ course: 1, focus: 'recovery' }] }, { total_tokens: 15 })
+      : completion('Texto inválido con notas inventadas 20/20', { total_tokens: 8 });
+  } });
+  const result = await coordinateAcademicAgents({ mode: 'plan', question: availability }, { data: port(), prepare: coreFacade(), model });
+  assert.equal(result.trace.status, 'completed');
+  assert.equal(result.trace.tokens, null);
+  const steps = result.trace.steps.filter(step => step.modelAttempts);
+  assert.deepEqual(steps.map(step => step.agent), ['explainer', 'advisor']);
+  assert.deepEqual(steps.map(step => step.modelAttempts.map(attempt => [attempt.status, attempt.tokens])),
+    [[['failed', null], ['completed', 15]], [['failed', null], ['rejected', 8]]]);
+  assert.match(steps[0].recovery, /proveedor alternativo/);
+  assert.match(steps[1].recovery, /reglas deterministas/);
+  assert.ok(result.proposal?.study_schedule.length);
+  assert.doesNotMatch(result.answer, /Texto inválido/);
+});
+
+test('el adaptador Gemini mide el consumo informado y aplica el mismo límite de salida', async () => {
+  const model = createAgentModel([{ ...provider, kind: 'gemini' }], { send: async (_url, init) => {
+    assert.equal(JSON.parse(init.body).generationConfig.maxOutputTokens, 512);
+    return Response.json({ modelVersion: 'gemini-fixture', usageMetadata: { totalTokenCount: 38 },
+      candidates: [{ content: { parts: [{ thought: true, text:'privado' }, { text: '{"ok":true}' }] } }] });
+  } });
+  const result = await model('instrucción', {}, { type: 'object' });
+  assert.deepEqual(result.output, { ok: true });
+  assert.equal(result.attempts[0].tokens, 38);
+  assert.deepEqual(result.attempts.map(attempt => attempt.model), ['gemini-fixture']);
+});
+
+test('la traza distingue un tiempo de espera de una salida inválida y una cancelación evita nuevas llamadas', async () => {
+  const alternate = { ...provider, model: 'alternativo', url: 'https://backup-fixture.example/chat/completions' };
+  const abort = new AbortController();
+  let requests = 0;
+  const model = createAgentModel([provider, alternate], { signal: abort.signal, send: async () => {
+    requests++;
+    throw new DOMException('Tiempo agotado', 'TimeoutError');
+  } });
+  const result = await model('instrucción', {}, { type: 'object' });
+  assert.equal(result.output, null);
+  assert.deepEqual(result.attempts.map(attempt => attempt.issue), ['timeout', 'timeout']);
+  abort.abort();
+  assert.deepEqual(await model('instrucción', {}, { type: 'object' }), { output: null, attempts: [] });
+  assert.equal(requests, 2);
 });

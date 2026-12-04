@@ -12,6 +12,7 @@ import { academicIntent, availabilityQuestion, isAvailabilityReply } from '../..
 import type { AgentExecution } from '../../../src/academic/agent-execution.ts';
 import { academicDataPort } from './agent-data.ts';
 import { coordinateAcademicAgents } from './agent-orchestrator.ts';
+import { createAgentModel } from './agent-inference.ts';
 
 function publicKey() {
   try {
@@ -130,8 +131,9 @@ export async function handleAdamChat(request: Request, local = false) {
     };
     if (agentMode) {
       if (!prefs?.chat_academic) return await finish('Para usar el análisis y planificador, habilita el contexto académico en Configuración → Privacidad.', null);
+      const model = academic ? createAgentModel(modelCandidates(defaultProvider, hosted, { text: '', privateInput: true }), { signal: request.signal }) : undefined;
       const result = await coordinateAcademicAgents({ mode: agentMode, question, courseId: selectedCourse }, {
-        data: academicDataPort(db, user.id), prepare: intents => prepareCore(db, user.id, intents, selectedCourse),
+        data: academicDataPort(db, user.id), prepare: intents => prepareCore(db, user.id, intents, selectedCourse), model,
       });
       return await finish(result.answer, result.proposal, result.trace);
     }

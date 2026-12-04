@@ -1,10 +1,9 @@
 import type { CalendarEntry } from './agent-data.ts';
 import { addLocalDays, type AcademicNeeds } from './agent-detector.ts';
-import { availabilityRanges } from '../../../src/academic/agent-request.ts';
+import { availabilityQuestion, availabilityRanges } from '../../../src/academic/agent-request.ts';
 
 const days = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
-export const availabilityQuestion = '¿Qué días y horas tienes disponibles para estudiar durante los próximos siete días?';
-export const availabilityInstructions = `${availabilityQuestion} Escríbelo en formato de 24 horas, por ejemplo: lunes 18:00–20:00, miércoles 16:30–18:00.`;
+export const availabilityInstructions = `${availabilityQuestion} Usa rangos en formato de 24 horas como lunes 18:00–20:00 o miércoles 16:30–18:00.`;
 
 const minutes = (value: string) => {
   const [hour, minute] = value.split(':').map(Number);

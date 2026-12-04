@@ -63,6 +63,12 @@
 .conversation-message.user { background: var(--accent-soft); margin-left: min(6vw, 42px); }
 .conversation-message.assistant { background: var(--surface-raised); margin-right: min(6vw, 42px); }
 .conversation-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.agent-execution { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.agent-execution summary { width: fit-content; max-width: 100%; color: var(--accent-text); font-size: 12px; font-weight: 650; cursor: pointer; }
+.agent-execution-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.agent-execution code { overflow-wrap: anywhere; }
+.agent-execution-steps { display: grid; gap: 8px; padding-inline-start: 20px; margin-block: 10px 0; font-size: 13px; }
+.agent-execution-steps small { display: block; color: var(--muted); }
 .assistant-status { font-size: 12px; color: var(--muted); padding: 0 0 8px; }
 .assistant-utilities { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 8px; }
 .assistant-drop { position: relative; min-width: 0; }

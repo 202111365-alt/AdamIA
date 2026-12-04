@@ -1,11 +1,12 @@
 import type { AgentExecution, AgentId, AgentStatus, AgentStep } from '../../../src/academic/agent-execution.ts';
+import type { AcademicAgentMode } from '../../../src/academic/agent-request.ts';
 import { collectAcademicData, type AcademicDataPort } from './agent-data.ts';
 import { addLocalDays, detectAcademicNeeds } from './agent-detector.ts';
 import { availabilityInstructions, clockTime, findStudyBlocks, parseAvailability } from './agent-advisor.ts';
 import { explainAcademicNeeds } from './agent-explainer.ts';
 import { prepareStudyFollowup, type PrepareActions } from './agent-followup.ts';
 
-type Request = { mode: 'diagnosis' | 'plan'; question: string; courseId?: string };
+type Request = { mode: AcademicAgentMode; question: string; courseId?: string };
 type Dependencies = { data: AcademicDataPort; prepare: PrepareActions; now?: () => number };
 type Result = { answer: string; proposal: Awaited<ReturnType<typeof prepareStudyFollowup>>['proposal']; trace: AgentExecution };
 type Summary = Pick<AgentStep, 'output' | 'status' | 'recovery'>;
@@ -67,7 +68,7 @@ export async function coordinateAcademicAgents(request: Request, { data, prepare
         : { status: 'failed', output: 'Core rechazó el lote.', recovery: 'Pide un plan nuevo para volver a comprobar los datos.' });
     if (!prepared.proposal) return finish(`${explanation}\n\n${prepared.answer || 'El plan no pudo prepararse. Vuelve a solicitarlo.'}`, 'failed');
     const agenda = guidance.blocks.map(block => `• ${block.date} · ${clockTime(block.start)}–${clockTime(block.end)} · ${block.courseName}`);
-    return finish([explanation, '', 'Tu plan de estudio (hora de Lima):', ...agenda,
+    return finish([explanation, '', 'Tu plan de estudio (hora de Lima)', ...agenda,
       'Para evitar cruces, reservo una hora desde el inicio de cada evento registrado. Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.'].join('\n'), 'completed', prepared.proposal);
   } catch {
     return finish('No pude completar el análisis académico. Revisa la conexión o prueba con una nueva consulta.', 'failed');

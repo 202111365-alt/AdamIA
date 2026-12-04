@@ -53,11 +53,11 @@ test('agente detector distingue el cero de la falta de notas; explicador muestra
   assert.equal(needs.ungraded, 1);
   assert.deepEqual(needs.courses[0].deadlines, ['2026-12-04', '2026-12-08']);
   const answer = explainAcademicNeeds(snapshot, needs);
-  assert.match(answer, /Cálculo: 0\/20/);
+  assert.match(answer, /Cálculo · 0\/20/);
   assert.match(answer, /22\/20/);
   assert.match(answer, /Práctica de límites/);
   assert.match(answer, /Examen parcial/);
-  assert.doesNotMatch(answer, /Historia: 0\/20/);
+  assert.doesNotMatch(answer, /Historia · 0\/20/);
 });
 
 test('agente orientador respeta los rangos declarados, evita cruces y rechaza disponibilidad ambigua', () => {
@@ -89,6 +89,7 @@ test('Core enruta la solicitud personal, coordina cinco agentes y mide ejecució
   assert.equal(academicIntent('Analiza mis notas'), 'diagnosis');
   assert.equal(academicIntent('Calcula qué nota necesito en el curso'), null);
   assert.equal(academicIntent('Crea un plan de estudio para aprender inglés'), null);
+  assert.equal(academicIntent('Analiza el riesgo eléctrico'), null);
   let clock = 0;
   const deps = { data: port(), prepare: coreFacade(), now: () => ++clock };
   const missing = await coordinateAcademicAgents({ mode: 'plan', question: prompt }, deps);
@@ -125,4 +126,16 @@ test('Core registra fallos de etapa sin exponer errores internos ni preparar cam
   assert.ok(result.trace.steps.at(-1).recovery);
   assert.equal(result.proposal, null);
   assert.doesNotMatch(JSON.stringify(result), /detalle interno/);
+});
+
+test('Core acota el calendario y el lote incluso si hay disponibilidad para los siete días', async () => {
+  const days = 'viernes 08:00–10:00; sábado 08:00–10:00; domingo 08:00–10:00; lunes 08:00–10:00; martes 08:00–10:00; miércoles 08:00–10:00; jueves 08:00–10:00';
+  const bounded = await coordinateAcademicAgents({ mode: 'plan', question: days }, { data: port(), prepare: coreFacade() });
+  assert.equal(bounded.proposal.study_schedule.length, 4);
+  assert.equal(bounded.proposal.actions.length, 8);
+  const saturated = await coordinateAcademicAgents({ mode: 'plan', question: days }, {
+    data: { ...port(), calendar: async () => Array.from({ length: 501 }, () => calendar[0]) }, prepare: coreFacade(),
+  });
+  assert.equal(saturated.proposal, null);
+  assert.match(saturated.answer, /500 eventos/);
 });

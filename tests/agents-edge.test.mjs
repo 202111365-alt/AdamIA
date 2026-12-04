@@ -88,6 +88,8 @@ test('Edge coordina planificación y seguimiento con API simulada, sin invocar u
   assert.equal((await ask(prompt)).status, 200);
   assert.equal(finished.at(-1).execution.status, 'needs_input');
   assert.equal(finished.at(-1).proposed, null);
+  assert.equal((await ask('Los lunes por la tarde')).status, 200);
+  assert.equal(finished.at(-1).execution.status, 'needs_input');
   const followup = await ask(`${date} 18:00–21:00`);
   assert.equal(followup.status, 200);
   const response = finished.at(-1);

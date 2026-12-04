@@ -3,6 +3,7 @@ import { supabase } from '../supabase';
 import { addDays, asDate, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
 import { normalizeProfileName } from './profile-name';
+import type { AgentExecution } from './agent-execution';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
@@ -16,7 +17,7 @@ type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }
 type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_id: string; assessed_on: string }>;
 type ReminderRow = Row<{ id: string; task_id: string; remind_at: string; dismissed_at: string | null }>;
 type ThreadRow = Row<{ id: string; title: string; created_at: string }>;
-type MessageRow = Row<{ id: string; thread_id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
+type MessageRow = Row<{ id: string; thread_id: string; role: 'user' | 'assistant'; content: string; created_at: string; agent_execution?: AgentExecution | null }>;
 export interface SavedMessage { threadId: string; messageId: string }
 
 function client() {
@@ -125,7 +126,9 @@ export async function loadAcademicData(user: User): Promise<AppData> {
       id, taskId: task_id, remindAt: remind_at, dismissedAt: dismissed_at || undefined,
     })),
     threads: threadRows.map(({ id, title, created_at }) => ({ id, title, createdAt: created_at })),
-    messages: messageRows.map(({ id, thread_id, role, content, created_at }) => ({ id, threadId: thread_id, role, content, createdAt: created_at })),
+    messages: messageRows.map(({ id, thread_id, role, content, created_at, agent_execution }) => ({
+      id, threadId: thread_id, role, content, createdAt: created_at, agentExecution: agent_execution ?? undefined,
+    })),
   };
 }
 

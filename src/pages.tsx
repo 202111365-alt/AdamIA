@@ -14,6 +14,8 @@ import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
+import { academicIntent, availabilityQuestion, isAvailabilityReply } from './academic/agent-request';
+import { AgentExecutionDetails } from './academic/agent-execution-details';
 import { attachmentProblem } from './academic/attachments';
 import { ChatComposer } from './academic/chat-composer';
 import { localAssistant } from './supabase';
@@ -320,6 +322,12 @@ export function Assistant() {
       : 'Inicia el backend local de AdamIA.';
   const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
   const lastMessage = history.at(-1);
+  const lastReply = history.filter(item => item.role === 'assistant').at(-1);
+  const waitingForAvailability = lastReply?.agentExecution?.status === 'needs_input' && lastReply.content.includes(availabilityQuestion);
+  const plannerCanAnswer = (question: string) => Boolean(capabilities?.academicAgents &&
+    (academicIntent(question) || (waitingForAvailability && isAvailabilityReply(question))));
+  const plannerPrompt = !files.length && plannerCanAnswer(message);
+  const plannerRetry = lastMessage?.role === 'user' && plannerCanAnswer(lastMessage.content);
   const attachmentMarker = '\n\nArchivos adjuntos:\n';
   const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
   const latestActivity = new Map(data.messages.map(item => [item.threadId, item.createdAt]));
@@ -400,8 +408,8 @@ export function Assistant() {
       setMessage('');
       setFiles([]);
       setRetry({ messageId: saved.messageId, files });
-      if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
-      await requestAnswer(saved.messageId, files);
+      if (!provider && !plannerPrompt) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
+      await requestAnswer(saved.messageId, files, plannerPrompt);
     } finally { sending.current = false; }
   }
 
@@ -418,8 +426,8 @@ export function Assistant() {
     setStatus('');
   }
 
-  async function requestAnswer(messageId: string, attachments: File[] = []) {
-    if (!provider || generating) return;
+  async function requestAnswer(messageId: string, attachments: File[] = [], planner = false) {
+    if ((!provider && !planner) || generating) return;
     setGenerating(true);
     setPartialAnswer('');
     setStatus('Preparando respuesta…');
@@ -483,7 +491,7 @@ export function Assistant() {
       }}>
     <Card className="assistant">
       <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span>
-        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span>
+        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : capabilities?.academicAgents ? 'Planificador disponible' : 'Historial disponible'}</span>
           <Link className="icon-button" aria-label="Privacidad del asistente" title="Privacidad del asistente" to="/configuracion#privacidad"><Shield size={17}/></Link></div></div>
       <div className="assistant-history-toolbar">
         <label className="inline-select" htmlFor="chat-history">Conversaciones
@@ -503,6 +511,7 @@ export function Assistant() {
         }}>
         {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
           <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
+          {item.agentExecution && <AgentExecutionDetails execution={item.agentExecution}/>}
           {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
             <ProposalDetails proposal={proposal}/>
             {proposal.status === 'pending' ? <div className="actions">
@@ -521,7 +530,8 @@ export function Assistant() {
           <h2>¿Qué quieres estudiar?</h2>
           <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
           <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => {
-            const subject = course ? `${prompt} del curso «${course.name}»` : prompt;
+            const subject = prompt === prompts[3] && capabilities?.academicAgents ? 'Analiza mis calificaciones y organiza un horario de estudio.'
+              : course ? `${prompt} del curso «${course.name}»` : prompt;
             setMessage(prompt === prompts[2] && !data.profile.chatAcademic ? `${subject}. Estas son las tareas y sus fechas: ` : subject);
             setStatus('');
           }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
@@ -530,15 +540,15 @@ export function Assistant() {
       <div className="assistant-composer">
         {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
         {status && !partialAnswer && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
-        {provider && lastMessage?.role === 'user' && !generating && (needsFiles
+        {(provider || plannerRetry) && lastMessage?.role === 'user' && !generating && (needsFiles
           ? <p className="assistant-status">Vuelve a adjuntar los archivos en un nuevo mensaje para retomar el análisis.</p>
-          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [])}>Solicitar respuesta</button>)}
-        {!provider && !status && <p className="assistant-status">{localAssistant
+          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [], plannerRetry)}>Solicitar respuesta</button>)}
+        {!provider && !status && <p className="assistant-status">{capabilities?.academicAgents ? 'Puedes pedir un análisis de tus notas o un plan de estudio desde el chat.' : localAssistant
           ? `Puedes guardar preguntas. ${localHint}`
           : 'Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.'}</p>}
         <ChatComposer files={files} value={message} onChange={setMessage} onAdd={addFiles} onSubmit={submit}
           onRemove={index => { setFiles(current => current.filter((_, position) => position !== index)); setStatus(''); }}
-          capabilities={capabilities} online={provider} busy={busy}/>
+          capabilities={capabilities} online={provider || plannerPrompt} busy={busy}/>
       </div>
     </Card>
     {dragging && <div className="assistant-drop-indicator" aria-hidden="true">Suelta los archivos para adjuntarlos</div>}

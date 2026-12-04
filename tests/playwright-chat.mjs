@@ -13,9 +13,11 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   const threadId = crypto.randomUUID();
   const courseId = crypto.randomUUID();
   let studyMemory = '';
+  let modelAvailable = true;
   let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
     passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
   const drafts = [], messages = [], submissions = [], decisions = [];
+  const availabilityPrompt = '¿Qué días y horas tienes disponibles para estudiar durante los próximos siete días?';
   const b = (name) => tab.getByRole('button', { name, exact: true });
   const check = (pass, message) => { if (!pass) throw new Error(message); };
   const errors = [];
@@ -49,9 +51,22 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       return reply(studyMemory ? [{ study_context: studyMemory }] : []);
     }
     if (path.endsWith('/adam-chat')) {
-      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, coreActions: true, documents: true, images: true, pdf: true });
+      if (req.method() === 'GET') return reply({ available: modelAvailable, privateInput: modelAvailable, academicAgents: true,
+        studyMemory: true, coreActions: modelAvailable, documents: modelAvailable, images: modelAvailable, pdf: modelAvailable });
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
+      if (submissions.length >= 3) {
+        const prepared = submissions.length === 4;
+        const status = prepared ? 'completed' : 'needs_input';
+        const steps = ['core', 'data', 'detector', 'explainer', 'advisor', ...(prepared ? ['followup'] : [])].map(agent => ({
+          agent, operation: 'Operación de la fixture', status, durationMs: 1, input: 'Resumen de entrada', output: 'Resumen de resultado',
+        }));
+        messages.push({ id, thread_id: threadId, role: 'assistant', content: prepared ? 'Tu plan de estudio (hora de Lima).' : availabilityPrompt,
+          created_at: new Date().toISOString(), agent_execution: { id: crypto.randomUUID(), status, durationMs: 6, model: null, tokens: 0, steps } });
+        if (prepared) drafts.push({ id: crypto.randomUUID(), message_id: id, thread_id: threadId, kind: 'core.batch', status: 'pending',
+          payload: { actions: [{ summary: 'Crear evento de estudio' }, { summary: 'Crear tarea de repaso' }] } });
+        return reply({ saved: true });
+      }
       messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.', created_at: new Date().toISOString() });
       if (submissions.length === 1 && submissions[0].stream === true) return route.fulfill({
         headers: { 'access-control-allow-origin': '*', 'content-type': 'text/event-stream' },
@@ -153,8 +168,38 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await b('Aplicar cambio').click();
     await tab.getByText('Cambio aplicado.', { exact: true }).waitFor();
     check(decisions.length === 1 && decisions[0].proposal_id === drafts[0].id && decisions[0].approve === true, 'La confirmación no correspondió a la propuesta');
+
+    modelAvailable = false;
+    await tab.reload();
+    await tab.getByText('Planificador disponible', { exact: true }).waitFor();
+    await tab.getByLabel('Tu pregunta').fill('Analiza mis calificaciones y organiza un horario de estudio.');
+    await b('Enviar consulta').click();
+    await tab.getByText(availabilityPrompt, { exact: true }).waitFor();
+    await tab.getByLabel('Tu pregunta').fill('lunes 18:00–20:00');
+    await b('Enviar consulta').click();
+    const plan = tab.locator('.conversation-message').filter({ hasText: 'Tu plan de estudio (hora de Lima).' });
+    await plan.getByText('Ver ejecución de agentes', { exact: true }).click();
+    await plan.getByText('Agente de seguimiento', { exact: true }).waitFor();
+    check(await plan.getByText('Sin llamada a un modelo · 0 tokens', { exact: true }).isVisible(), 'El visor no muestra la ejecución sin modelo');
+    check(decisions.length === 1, 'El plan se guardó sin confirmación');
+    for (const width of [1440, 768, 390]) {
+      await tab.setViewportSize({ width, height: 850 });
+      check(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `El visor desborda a ${width} px`);
+      await tab.screenshot({ path: `.playwright-mcp/adamia-agentes-${width}.png` });
+    }
+    await plan.getByRole('button', { name: 'Revisar y confirmar' }).click();
+    const confirmation = tab.getByRole('dialog', { name: 'Confirmar acciones' });
+    await confirmation.getByText('Crear evento de estudio', { exact: true }).waitFor();
+    await confirmation.getByText('Crear tarea de repaso', { exact: true }).waitFor();
+    await b('Aplicar cambio').click();
+    await plan.getByText('Cambio aplicado.', { exact: true }).waitFor();
+    check(decisions.length === 2 && decisions[1].proposal_id === drafts[1].id, 'La propuesta del plan se confirmó más de una vez');
+    await tab.reload();
+    await plan.getByText('Ver ejecución de agentes', { exact: true }).click();
+    await plan.getByText('Agente de seguimiento', { exact: true }).waitFor();
     check(errors.length === 0, 'Errores del navegador');
-    return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true, persistedPrivacy: true, widths: [1440, 768, 390] };
+    return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true,
+      persistedPrivacy: true, persistedAgentExecution: true, widths: [1440, 768, 390] };
   } catch (error) {
     return { ok: false, error: error.message, errors };
   } finally { await device.close(); }

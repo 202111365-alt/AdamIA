@@ -8,9 +8,8 @@ import { analyzeAttachments } from './documents.ts';
 import { coreInstruction, coreSchema, groundCorePlan, parseCorePlan, prepareCore, wantsCore } from './core.ts';
 import { generateRouted, hostedModels, modelCandidates } from './routing.ts';
 import { progressiveResponse } from './progress.ts';
-import { academicIntent, availabilityRanges } from '../../../src/academic/agent-request.ts';
+import { academicIntent, availabilityQuestion, isAvailabilityReply } from '../../../src/academic/agent-request.ts';
 import type { AgentExecution } from '../../../src/academic/agent-execution.ts';
-import { availabilityQuestion } from './agent-advisor.ts';
 import { academicDataPort } from './agent-data.ts';
 import { coordinateAcademicAgents } from './agent-orchestrator.ts';
 
@@ -96,9 +95,9 @@ export async function handleAdamChat(request: Request, local = false) {
     const metadata = files.length ? source.content.lastIndexOf('\n\nArchivos adjuntos:\n') : -1;
     const question = metadata >= 0 ? source.content.slice(0, metadata) : source.content;
     let agentMode = academicAgents && !files.length ? academicIntent(question) : null;
-    if (!agentMode && academicAgents && !files.length && prefs?.chat_academic && !availabilityRanges(question).next().done) {
+    if (!agentMode && academicAgents && !files.length && prefs?.chat_academic && isAvailabilityReply(question)) {
       const previous = await read<{ role: string; content: string; agent_execution: AgentExecution | null } | null>(db.from('adam_messages').select('role,content,agent_execution')
-        .eq('thread_id', source.thread_id).eq('user_id', user.id).lt('created_at', source.created_at)
+        .eq('thread_id', source.thread_id).eq('user_id', user.id).eq('role', 'assistant').lt('created_at', source.created_at)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle());
       if (previous?.role === 'assistant' && previous.agent_execution?.status === 'needs_input' && previous.content.includes(availabilityQuestion)) agentMode = 'plan';
     }

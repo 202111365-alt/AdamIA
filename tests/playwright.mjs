@@ -41,6 +41,9 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     }
     if (path === '/auth/v1/user') return reply(user);
     if (path === '/auth/v1/logout') return reply(undefined, 204);
+    if (path === '/functions/v1/adam-chat' && method === 'GET') {
+      return reply({ available: false, academicAgents: false, privateInput: false, pdf: false, images: false });
+    }
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
     if (table.startsWith('rpc/')) {

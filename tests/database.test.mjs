@@ -26,7 +26,9 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
     $$;
   `);
   const migrations = new URL('../supabase/migrations/', import.meta.url);
+  const agentMigration = '20261204000300_adam_ejecucion_agentes.sql';
   for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    if (filename === agentMigration) continue;
     await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
   }
   await db.query(`
@@ -112,6 +114,25 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   )).rows[0].ok;
   assert.equal(await finishChat(followup.messageId, taskDraft), true);
   assert.equal(await finishChat(followup.messageId, taskDraft), false);
+
+  await t.test('la migración de agentes conserva filas, permisos y una propuesta anterior en una base poblada', async () => {
+    await db.exec('reset role');
+    const snapshot = async () => {
+      const data = {};
+      for (const table of ['auth.users', 'public.adam_preferences', 'public.adam_courses', 'public.adam_grades', 'public.adam_tasks',
+        'public.adam_events', 'public.adam_threads', 'public.adam_messages', 'public.adam_chat_proposals', 'adam_private.ai_runs']) {
+        data[table] = (await db.query(`select to_jsonb(r) - 'agent_execution' as row from ${table} r order by 1`)).rows;
+      }
+      return data;
+    };
+    const before = await snapshot();
+    await db.exec(await readFile(new URL(agentMigration, migrations), 'utf8'));
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual((await db.query('select agent_execution from public.adam_messages where agent_execution is not null')).rows, []);
+    assert.equal((await db.query(`select relrowsecurity from pg_class where oid = 'public.adam_messages'::regclass`)).rows[0].relrowsecurity, true);
+    assert.equal((await db.query(`select has_function_privilege('authenticated', 'public.adam_finish_agent_chat(uuid,uuid,text,boolean,jsonb,jsonb)', 'execute') as allowed`)).rows[0].allowed, false);
+  });
+
   await as('authenticated', identities.first);
   const proposal = (await db.query("select id from public.adam_chat_proposals where kind = 'task.create'")).rows[0].id;
   const countDraft = async () => (await db.query("select id from public.adam_tasks where title = 'Propuesta temporal'")).rows.length;

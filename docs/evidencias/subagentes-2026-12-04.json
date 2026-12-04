@@ -1,0 +1,664 @@
+{
+  "model": "qwen-auditoria",
+  "repetitions": 3,
+  "results": [
+    {
+      "scenario": "parcial-con-examen",
+      "consistent": true,
+      "variants": [
+        {
+          "answer": "Diagnóstico según tus datos académicos registrados\n• Cálculo sintético · 8/20 con 60 % evaluado, meta 11/20. Nota mínima necesaria: 15.5/20 de promedio en el 40 % de peso pendiente para llegar a 11/20. Prioridad académica. Empieza por preparar el contenido de la entrega o examen más próximo.\nTareas pendientes y exámenes hasta los próximos siete días\n• Examen · Examen sintético · 2026-12-08 12:00\n\nTu plan de estudio (hora de Lima)\n• 2026-12-07 · 18:00–18:45 · Cálculo sintético · Repasar y practicar\nPara evitar cruces, reservo una hora desde el inicio de cada evento registrado. Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.",
+          "schedule": [
+            {
+              "date": "2026-12-07",
+              "start": "18:00",
+              "end": "18:45"
+            }
+          ],
+          "activities": [
+            "Repasar y practicar · Cálculo sintético"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "repetition": 1,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 3189.96,
+          "tokens": 323,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1547.31,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1637.66,
+                  "tokens": 168,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 2,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 1984.74,
+          "tokens": 319,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1067.06,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 916.83,
+                  "tokens": 164,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 3,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 2069.44,
+          "tokens": 319,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1098.15,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 970.7,
+                  "tokens": 164,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "cero-y-curso-sin-notas",
+      "consistent": true,
+      "variants": [
+        {
+          "answer": "Diagnóstico según tus datos académicos registrados\n• Cálculo sintético · 0/20 con 50 % evaluado, meta 11/20. Nota mínima necesaria: 22/20 de promedio en el 50 % de peso pendiente para llegar a 11/20. La meta supera el máximo de 20/20. Prioridad académica. Empieza por preparar el contenido de la entrega o examen más próximo.\n• Historia sintética · sin notas registradas Registra tus evaluaciones cuando estén disponibles para poder calcular el rendimiento.\nTareas pendientes y exámenes hasta los próximos siete días\n• Tarea · Ensayo sintético · 2026-12-09\n• Examen · Examen sintético · 2026-12-08 12:00\n\nTu plan de estudio (hora de Lima)\n• 2026-12-07 · 18:00–18:45 · Cálculo sintético · Repasar y practicar\n• 2026-12-09 · 15:00–15:45 · Cálculo sintético · Practicar recuperación de conceptos\nPara evitar cruces, reservo una hora desde el inicio de cada evento registrado. Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.",
+          "schedule": [
+            {
+              "date": "2026-12-07",
+              "start": "18:00",
+              "end": "18:45"
+            },
+            {
+              "date": "2026-12-09",
+              "start": "15:00",
+              "end": "15:45"
+            }
+          ],
+          "activities": [
+            "Repasar y practicar · Cálculo sintético",
+            "Practicar recuperación de conceptos · Cálculo sintético"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "repetition": 1,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 3872.44,
+          "tokens": 411,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1857.12,
+                  "tokens": 197,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 2004.02,
+                  "tokens": 214,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 2,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 3144.23,
+          "tokens": 407,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1618.19,
+                  "tokens": 197,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1525.16,
+                  "tokens": 210,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 3,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 3200.43,
+          "tokens": 407,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1662.99,
+                  "tokens": 197,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1536.61,
+                  "tokens": 210,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "conflicto-de-calendario",
+      "consistent": true,
+      "variants": [
+        {
+          "answer": "Diagnóstico según tus datos académicos registrados\n• Cálculo sintético · 8/20 con 60 % evaluado, meta 11/20. Nota mínima necesaria: 15.5/20 de promedio en el 40 % de peso pendiente para llegar a 11/20. Prioridad académica. Empieza por preparar el contenido de la entrega o examen más próximo.\nTareas pendientes y exámenes hasta los próximos siete días\n• Examen · Examen sintético · 2026-12-08 12:00\n\nTu plan de estudio (hora de Lima)\n• 2026-12-07 · 19:00–19:45 · Cálculo sintético · Repasar y practicar\nPara evitar cruces, reservo una hora desde el inicio de cada evento registrado. Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.",
+          "schedule": [
+            {
+              "date": "2026-12-07",
+              "start": "19:00",
+              "end": "19:45"
+            }
+          ],
+          "activities": [
+            "Repasar y practicar · Cálculo sintético"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "repetition": 1,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 2500.35,
+          "tokens": 323,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1197.07,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1302.59,
+                  "tokens": 168,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 2,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 2114.41,
+          "tokens": 323,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1024.46,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1089.41,
+                  "tokens": 168,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 3,
+          "variant": 1,
+          "status": "completed",
+          "durationMs": 2049.38,
+          "tokens": 323,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1002.48,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "agent": "advisor",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1046.26,
+                  "tokens": 168,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "disponibilidad-ambigua",
+      "consistent": true,
+      "variants": [
+        {
+          "answer": "Diagnóstico según tus datos académicos registrados\n• Cálculo sintético · 8/20 con 60 % evaluado, meta 11/20. Nota mínima necesaria: 15.5/20 de promedio en el 40 % de peso pendiente para llegar a 11/20. Prioridad académica. Empieza por preparar el contenido de la entrega o examen más próximo.\nTareas pendientes y exámenes hasta los próximos siete días\n• Examen · Examen sintético · 2026-12-08 12:00\n\n¿Qué días y horas tienes disponibles para estudiar durante los próximos siete días? Usa rangos en formato de 24 horas como lunes 18:00–20:00 o miércoles 16:30–18:00.",
+          "schedule": [],
+          "activities": []
+        }
+      ],
+      "runs": [
+        {
+          "repetition": 1,
+          "variant": 1,
+          "status": "needs_input",
+          "durationMs": 1022.64,
+          "tokens": 155,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1022.03,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 2,
+          "variant": 1,
+          "status": "needs_input",
+          "durationMs": 989.71,
+          "tokens": 155,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 989.46,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        },
+        {
+          "repetition": 3,
+          "variant": 1,
+          "status": "needs_input",
+          "durationMs": 1026.42,
+          "tokens": 155,
+          "steps": [
+            {
+              "agent": "explainer",
+              "attempts": [
+                {
+                  "provider": "compatible",
+                  "model": "qwen-auditoria",
+                  "durationMs": 1026.2,
+                  "tokens": 155,
+                  "status": "completed"
+                }
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "label": "Decisiones válidas de los subagentes esperados",
+              "passed": true
+            },
+            {
+              "label": "Cifras y hechos académicos de referencia",
+              "passed": true
+            },
+            {
+              "label": "Disponibilidad y conflictos respetados",
+              "passed": true
+            },
+            {
+              "label": "Solo una propuesta de estudio y repaso cuando corresponde",
+              "passed": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

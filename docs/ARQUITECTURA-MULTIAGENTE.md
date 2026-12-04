@@ -1,6 +1,6 @@
 # AdamIA Core y el planificador académico
 
-AdamIA Core coordina un flujo híbrido de diagnóstico y planificación. Datos, Detección y Seguimiento aplican reglas verificables. El Explicador y el Orientador usan instrucciones y contratos propios con el proveedor de IA existente. PostgreSQL aplica el lote solo después de la confirmación del estudiante. El visor carga la traza medida y guardada con la respuesta. La [auditoría de entrega](#auditoría-de-entrega) registra la revisión de la primera versión.
+AdamIA Core coordina un flujo híbrido de diagnóstico y planificación. Datos, Detección y Seguimiento aplican reglas verificables. El Explicador y el Orientador usan instrucciones y contratos propios con el proveedor de IA existente. PostgreSQL aplica el lote solo después de la confirmación del estudiante. El visor carga la traza medida y guardada con la respuesta. La [auditoría funcional](AUDITORIA-FUNCIONAL.md#cierre-de-la-revisión-multiagente--4-de-diciembre-de-2026) registra la evidencia del cierre.
 
 ## Demostración
 
@@ -28,6 +28,14 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 4. Abre **Ver ejecución de agentes** en la respuesta del plan. Muestra las cinco etapas y verifica un intento con decisión válida en el Explicador y otro en el Orientador. El visor muestra el consumo que informó el proveedor y distingue las recuperaciones con reglas.
 5. Comprueba que el plan aún no figura en **Tareas** ni en **Calendario**. Vuelve a la conversación, selecciona **Revisar y confirmar** y aplica el lote. Verifica el evento de estudio y la tarea de repaso. La tarea también genera su vencimiento en el calendario mediante el comportamiento habitual de AdamIA.
 6. Para demostrar recuperación, prepara otro horario y agrega manualmente un evento en el intervalo antes de confirmar. El lote queda obsoleto y se puede pedir un horario nuevo.
+
+## Prueba OTP en Supabase alojado
+
+1. Identifica el entorno de pruebas autorizado y un perfil de navegador dedicado a una cuenta institucional de prueba. Comprueba el historial de migraciones, el esquema de propuestas, RLS en mensajes y las firmas de RPC que conserva la migración. Concilia las versiones registradas manualmente antes de aplicar SQL. La migración añade una columna compatible con el historial anterior, valida una restricción y crea un índice que puede bloquear escrituras concurrentes durante su construcción.
+2. Aplica las migraciones faltantes del asistente en ese entorno y despliega `supabase/functions/adam-chat` con su `deno.json`. Verifica en el catálogo la columna `adam_messages.agent_execution` y la RPC `adam_finish_agent_chat` con ejecución restringida a `service_role`. Comprueba que el historial existente sigue visible y que las propuestas anteriores mantienen su confirmación.
+3. Configura el frontend con la URL del proyecto de pruebas, su clave publicable, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. Usa el origen exacto del frontend, `ADAM_AI_CORE_ACTIONS=true`, `ADAM_AI_PRIVATE_INPUT=true` y un proveedor compatible autorizado para los datos sintéticos de la prueba. Verifica que la función alojada anuncie la disponibilidad de agentes y del contexto privado.
+4. Solicita el código en **Acceso** e ingrésalo desde el perfil de prueba. Sigue el [recorrido de demostración](#demostración) con registros temporales identificables de esa cuenta. Tras recargar, comprueba que persisten la conversación, ambas inferencias válidas, sus tiempos y sus tokens. Antes de confirmar verifica que el plan aún está pendiente. Después verifica que confirmar el mismo lote de nuevo conserva las mismas tareas y eventos.
+5. Guarda la versión de la función, los resultados y capturas con datos sintéticos. Retira solo el hilo y los registros temporales creados durante la prueba, verifica su eliminación y cierra la sesión. Comprueba que una ruta privada vuelve a pedir acceso.
 
 ## C4 nivel 1 · Contexto
 
@@ -169,22 +177,22 @@ La consigna compartida menciona R1–R10 sin definirlos. Esta correspondencia us
 
 ## Verificación y alcance de la evidencia
 
-- `npm test` pasó 51 pruebas de lógica, inferencia con respuestas interceptadas de los proveedores, SQL real en PGlite y entrada Edge en Node con la API de Supabase interceptada. El ensayo de 25 planes con repositorio simulado mide la orquestación determinista.
+- `npm test` pasó 52 pruebas de lógica, inferencia con respuestas interceptadas de los proveedores, SQL real en PGlite y entrada Edge en Node con la API de Supabase interceptada. El ensayo de 25 planes con repositorio simulado mide la orquestación determinista.
 - `npm run build` compila TypeScript para el frontend y genera la distribución de Vite.
 - `tests/playwright-chat.mjs` ejecuta Chromium a 1440, 768 y 390 px con Supabase interceptado. Comprueba adjuntos, privacidad, disponibilidad, confirmación y persistencia del visor, tanto con llamadas registradas como sin ellas.
-- Deno comprobó las entradas alojada y local con el mapa de importación de la función. PGlite comprobó la migración `20261204000300`, el aislamiento de metadatos por cuenta y la persistencia de intentos híbridos.
-- El 4 de diciembre de 2026, Qwen2.5 1.5B en llama.cpp produjo decisiones válidas con datos sintéticos. El proveedor informó 155 tokens para el Explicador y 168 para el Orientador. La ejecución conservó 8/20 como promedio, 15,5/20 como nota requerida y las 18:00 como inicio del bloque. Repite el ensayo con `node --env-file=.env.adam-chat.local tests/live-agents-model.mjs` y el proveedor compatible activo en el bucle local.
+- Deno comprobó las entradas alojada y local con el mapa de importación de la función. PGlite aplicó `20261204000300` a una base poblada, conservó las filas y una propuesta anterior, y comprobó el aislamiento y la persistencia de intentos híbridos.
+- Qwen2.5 1.5B en llama.cpp produjo 21 decisiones válidas en 12 ejecuciones con datos sintéticos. El proveedor informó 3620 tokens. Repite el ensayo con `node --env-file=.env.adam-chat.local tests/live-agents-model.mjs` y el proveedor compatible activo en el bucle local. [Resultados por escenario e intento](evidencias/subagentes-2026-12-04.json)
 - La regresión de `tests/playwright.mjs` recorrió diez rutas a 1440, 768, 390 y 320 px con Supabase interceptado y sin errores de consola.
 - La comparación visual de esta revisión repitió las cinco pantallas de la auditoría. Catorce de las quince combinaciones fueron idénticas. La diferencia restante fue de 17 píxeles en la ilustración de Inicio a 1440 px. El visor conserva sus estilos y agrega el detalle de cada intento.
 - La prueba con una cuenta OTP real y la nueva migración en un entorno alojado queda pendiente de confirmar un destino de pruebas autorizado. La matriz R1–R10 espera el enunciado oficial del profesor.
 
 ## Auditoría de entrega
 
-La revisión del 3 de diciembre de 2026 tomó como base visual `04c736c` y como versión auditada `6a78c2d`.
+La revisión del 3 de diciembre de 2026 tomó como base visual `04c736c` y como versión auditada `6a78c2d`. Los hallazgos de agentes y Supabase incluyen el estado comprobado el 4 de diciembre.
 
 | Área | Evidencia verificada | Resultado |
 | --- | --- | --- |
-| Agentes | `coordinateAcademicAgents` llama a cinco etapas con contratos separados y orden controlado. La traza declara `model: null` y `tokens: 0`. El enrutador de modelos atiende otras consultas del asistente. | La coordinación y las responsabilidades se demuestran. La toma independiente de decisiones o la inferencia de los subagentes queda sin acreditar. |
+| Agentes | `6a78c2d` ejecutaba cinco etapas con reglas. Desde `824b689`, el Explicador y el Orientador solicitan inferencias independientes y Core registra las decisiones y recuperaciones. | Inferencia real verificada con Qwen2.5 1.5B. Falta el cotejo de los agentes con la definición oficial del profesor. [Auditoría funcional](AUDITORIA-FUNCIONAL.md#calidad-y-consistencia-con-el-modelo-real) |
 | Requisitos académicos | La presentación de AdamIA de la semana 13 propone un coordinador, un generador de preguntas y un evaluador de respuestas, con un proveedor de IA. Sus códigos se presentan como RF y RNF propuestos. | Es un antecedente. La matriz R1–R10 queda provisional hasta recibir el enunciado final y sus criterios para los agentes. |
 | Supabase alojado | El inventario remoto registra `adam-chat` v2. La consulta de catálogo confirmó la ausencia de `adam_finish_agent_chat` y de `adam_messages.agent_execution`. Actualmente no hay una rama de pruebas de Supabase en ese proyecto. | La prueba completa con OTP en la versión alojada queda pendiente de un entorno aprobado con el esquema y la función de esta rama. |
 | Diseño original | Comparación en Chromium de Inicio, Cursos, Calendario, Configuración y Asistente, a 1440, 768 y 390 px. Se usaron los mismos datos, tema, fecha y fuentes, con animaciones reducidas y la barra de desplazamiento nativa oculta para la comparación. | 14 de 15 comparaciones idénticas píxel a píxel. En Inicio a 1440 px, 7 píxeles de la ilustración variaron una unidad de intensidad RGB. El visor de ejecución y los estados del planificador son los añadidos del Asistente en la rama auditada. |

@@ -1,6 +1,41 @@
 # Auditoría funcional de AdamIA
 
-Fecha de verificación: 3 de diciembre de 2026. Rama: `feature/adamia-funcional`.
+## Cierre de la revisión multiagente · 4 de diciembre de 2026
+
+Rama `feature/adamia-multiagente`. El [Explicador](../supabase/functions/adam-chat/agent-explainer.ts) y el [Orientador](../supabase/functions/adam-chat/agent-advisor.ts) realizan inferencias separadas mediante el proveedor existente. El Explicador decide qué evidencia priorizar y el Orientador asigna actividades a los horarios previamente validados. Cada uno tiene instrucciones y un contrato de salida propios. AdamIA Core conserva el cálculo de notas, el control de horarios y la confirmación de las escrituras.
+
+### Calidad y consistencia con el modelo real
+
+Qwen2.5 1.5B en llama.cpp ejecutó cuatro casos sintéticos tres veces cada uno. Pasaron las 48 comprobaciones. Cada caso produjo la misma respuesta, horarios y actividades en sus tres repeticiones. Los tiempos corresponden al equipo de prueba y los tokens son los reportados por el proveedor.
+
+| Subagente | Llamadas válidas | Duración por llamada | Tokens por llamada | Tokens totales |
+| --- | ---: | ---: | ---: | ---: |
+| Explicador | 12 de 12 | 0,99–1,86 s | 155–197 | 1986 |
+| Orientador | 9 de 9 | 0,92–2,00 s | 164–214 | 1634 |
+
+| Caso | Resultado en las tres repeticiones | Duración del flujo | Tokens en las tres repeticiones |
+| --- | --- | ---: | ---: |
+| Parcial con examen próximo | Conservó 8/20, el 60 % evaluado y la meta de 15,5/20 en el peso restante. Preparó un bloque de 18:00 a 18:45. | 1,98–3,19 s | 961 |
+| Cero y curso sin notas | Distinguió ambos estados, explicó por qué la meta de 22/20 es inalcanzable y mantuvo la prioridad del curso con riesgo. | 3,14–3,87 s | 1225 |
+| Conflictos de calendario | Usó el único bloque libre de 19:00 a 19:45 y omitió la otra franja ocupada. | 2,05–2,50 s | 969 |
+| Disponibilidad ambigua | Pidió días y horas. El Explicador respondió con el diagnóstico y Core omitió el Orientador y el lote. | 0,99–1,03 s | 465 |
+
+El ensayo ejercitó el adaptador y la orquestación con inferencia HTTP real, datos sintéticos y un puerto de propuestas de prueba. El total fue de 3620 tokens en 21 llamadas. Los fallos de transporte, tiempo de espera y contrato se ejercitaron con respuestas interceptadas en el conjunto automatizado. [Informe JSON por llamada y repetición](evidencias/subagentes-2026-12-04.json)
+
+### Regresión y migración
+
+- `npm test` pasó 52 pruebas. PGlite aplicó la migración `20261204000300` a una base poblada, comparó filas anteriores de diez tablas y verificó RLS y permisos de la nueva RPC. La prueba siguiente confirmó la propuesta creada antes de migrar y comprobó una propuesta híbrida, su idempotencia y la escritura atómica en tareas y calendario.
+- `npm run build` compiló TypeScript y Vite con el aviso existente de tamaño de los paquetes. Deno verificó las entradas alojada y local de `adam-chat`. El proyecto carece de un comando de lint.
+- Chromium comprobó diez rutas a 1440, 768, 390 y 320 px sin errores inesperados. Cubrió el acceso, el apodo inicial, el menú anclado al avatar y el cierre de sesión, cursos, tareas, calendario, calificaciones, recordatorios, recursos y PWA con Supabase interceptado. El asistente verificó adjuntos, privacidad, confirmación y recarga del visor a 1440, 768 y 390 px. Las capturas contienen datos sintéticos. [Escritorio](evidencias/visor-1440.png) · [Tableta](evidencias/visor-768.png) · [Móvil](evidencias/visor-390.png)
+
+### Verificaciones pendientes para la entrega
+
+- **OTP en Supabase alojado.** El inventario de solo lectura encontró `adam-chat` v2 activa, RLS en mensajes y el esquema anterior de propuestas. La RPC `adam_finish_agent_chat` y la columna `adam_messages.agent_execution` siguen ausentes. El único proyecto accesible es el compartido y no tiene rama de pruebas. Se conservaron sus datos, configuración y despliegues. La prueba completa de esta versión necesita un entorno alojado autorizado y una sesión OTP de una cuenta de prueba. [Procedimiento de la prueba alojada](ARQUITECTURA-MULTIAGENTE.md#prueba-otp-en-supabase-alojado)
+- **R1–R10.** El documento oficial aún no está disponible en los materiales de esta revisión. La tabla conserva correspondencias provisionales e identifica su evidencia. [Matriz de trazabilidad](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
+
+## Verificación histórica · 3 de diciembre de 2026
+
+Rama `feature/adamia-funcional`. Los apartados siguientes registran las verificaciones de esa versión y su integración posterior.
 
 - **Supabase alojado** significa que se usó `ifsckqkuejbgtrjscugh` con una sesión OTP institucional real y registros temporales. La prueba confirmó su eliminación. Conservó las preferencias existentes.
 - **PostgreSQL local** significa que PGlite ejecutó las migraciones reales con roles y cuentas de prueba.
@@ -24,7 +59,7 @@ Fecha de verificación: 3 de diciembre de 2026. Rama: `feature/adamia-funcional`
 | Progreso y estudio (`/progreso`) | Registro de estudio verificado en vivo | Solo existía el alta. Se añadieron consulta, edición y baja con confirmación, usando la misma tabla de estudio. El gráfico usa notas registradas y las horas usan los registros de estudio. | CRUD real de sesiones y Playwright en el formulario móvil. |
 | Apodo y preferencias (`/configuracion`) | Persistencia de la cuenta verificada en vivo | La consulta institucional recuperó el apodo y la configuración guardados. Se comprobó que una escritura parcial de la meta mantiene exactamente el resto de los campos. La vista recarga datos al recuperar el foco. Falta repetir con dos sesiones OTP reales independientes. | Supabase real. Playwright cubrió alta y edición de apodo, período, tema, acento, avisos y fijación de la barra. |
 | Aislamiento privado de las diez tablas | Acceso anónimo comprobado en vivo y aislamiento entre alumnos comprobado en PostgreSQL local | Se rechazó o filtró toda lectura anónima en producción. Se comprobó el aislamiento de lectura, modificación, borrado y referencias ajenas con dos identidades locales. Falta repetir la prueba cruzada con una segunda cuenta URP real autorizada. | Sonda anónima contra las diez tablas alojadas y `tests/database.test.mjs`. |
-| Asistente e historial (`/asistente`) | Historial real verificado. Respuestas y memoria del modelo bloqueadas | Supabase guardó y recuperó dos mensajes en el mismo hilo y borró los mensajes con su conversación. `adam-chat` responde `404`. Se corrigió la sugerencia que insinuaba acceso automático a tareas y se añadió la recuperación de una respuesta fallida sin duplicar la pregunta. La sexta migración permite reintentar tras un minuto y bloquea respuestas duplicadas. | Historial real y pruebas de PostgreSQL local del reintento y los permisos. El código de la Edge Function recupera hasta ocho mensajes previos del mismo hilo. La memoria y la salida de un proveedor real requieren desplegar y configurar la función. |
+| Asistente e historial (`/asistente`) | Historial real verificado. La función aún no estaba desplegada en esa revisión. | Supabase guardó y recuperó dos mensajes del mismo hilo y los borró con su conversación. En ese corte, `adam-chat` respondía `404`. Se corrigió la sugerencia que insinuaba acceso automático a tareas y se añadió el reintento sin duplicar la pregunta. | Historial alojado y pruebas locales de reintentos y permisos. El cierre del 4 de diciembre recoge la evidencia vigente de ambos subagentes. |
 | Errores y cambios concurrentes | Correcciones verificadas en código y operaciones reales | Las mutaciones que afectaban cero filas podían aparentar éxito. Las bajas y descartes ahora comprueban la fila. Una escritura confirmada seguida de un fallo de lectura indica qué ocurrió y ofrece reintentar. Se añadieron lecturas paginadas y ordenadas. | Operaciones reales, compilación, pruebas de base y ejercicio de operaciones en Playwright. |
 | Navegación y PWA | Navegación verificada con datos reales en Chromium. Pendientes dispositivos físicos | Nueve vistas principales cargaron con Supabase real a 1440 y 390 px, sin desborde horizontal ni aviso de datos. Playwright recorrió diez vistas a 1440, 768, 390 y 320 px y comprobó el menú móvil y el almacenamiento del aviso público sin conexión. La instalación en dispositivos reales queda pendiente. | Sesión institucional real, Playwright sin errores inesperados y capturas locales `auditoria-notas-*.png`. |
 

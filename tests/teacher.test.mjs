@@ -75,7 +75,10 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   `);
   const migrations = new URL('../supabase/migrations/', import.meta.url);
-  for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
+  const agentMigration = '20261204000300_adam_ejecucion_agentes.sql';
+  for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    if (filename !== agentMigration) await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
+  }
   const [teacher, otherTeacher, student, unverified] = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`);
   await db.query(`insert into auth.users values ($1, 'docente@urp.edu.pe', now(), null), ($2, 'otra@urp.edu.pe', now(), null),
     ($3, 'estudiante@urp.edu.pe', now(), null), ($4, 'pendiente@urp.edu.pe', null, null)`, [teacher, otherTeacher, student, unverified]);
@@ -108,6 +111,14 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
   assert.equal((await db.query('select * from adam_teacher_followups')).rows.length, 1);
   await db.query('update adam_teacher_records set grade = 9 where id = $1', [record]);
   assert.equal((await db.query('select status from adam_teacher_alerts')).rows[0].status, 'en_seguimiento');
+  assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, true);
+
+  await db.exec('reset role');
+  await db.exec(await readFile(new URL(agentMigration, migrations), 'utf8'));
+  await as(teacher);
+  assert.deepEqual((await db.query('select id, grade from adam_teacher_records')).rows, [{ id: record, grade: '9' }]);
+  assert.deepEqual((await db.query('select id, status from adam_teacher_alerts')).rows, [{ id: alert.id, status: 'en_seguimiento' }]);
+  assert.deepEqual((await db.query('select id, comment from adam_teacher_followups')).rows, [{ id: followup, comment: 'Necesita práctica' }]);
   await as(otherTeacher);
   for (const table of ['adam_teacher_records', 'adam_teacher_alerts', 'adam_teacher_followups']) assert.deepEqual((await db.query(`select * from ${table}`)).rows, []);
   assert.equal((await db.query('update adam_teacher_records set grade = 20 where id = $1', [record])).affectedRows, 0);
@@ -137,7 +148,7 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
   await db.query("insert into adam_courses(name) values ('Curso personal privado')");
   await as(teacher);
   assert.deepEqual((await db.query('select * from adam_courses')).rows, []);
-  for (let i = 0; i < 6; i++) assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, true);
+  for (let i = 0; i < 5; i++) assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, true);
   assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, false);
   await as(student);
   await assert.rejects(db.query('select adam_teacher_claim_ai()'), { code: '42501' });

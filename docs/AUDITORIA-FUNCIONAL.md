@@ -31,7 +31,7 @@ El ensayo ejercitó el adaptador y la orquestación con inferencia HTTP real, da
 ### Verificaciones pendientes para la entrega
 
 - **OTP en Supabase alojado.** El inventario de solo lectura encontró `adam-chat` v2 activa, RLS en mensajes y el esquema anterior de propuestas. La RPC `adam_finish_agent_chat` y la columna `adam_messages.agent_execution` siguen ausentes. El único proyecto accesible es el compartido y no tiene rama de pruebas. Se conservaron sus datos, configuración y despliegues. La prueba completa de esta versión necesita un entorno alojado autorizado y una sesión OTP de una cuenta de prueba. [Procedimiento de la prueba alojada](ARQUITECTURA-MULTIAGENTE.md#prueba-otp-en-supabase-alojado)
-- **R1–R10.** El documento oficial aún no está disponible en los materiales de esta revisión. La tabla conserva correspondencias provisionales e identifica su evidencia. [Matriz de trazabilidad](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
+- **R1–R10.** El cotejo posterior se documenta con los requisitos del apartado 6 de *Trabajo Final 2026-2*. [Matriz de trazabilidad](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
 
 ### Validación de la versión candidata para el 6 de diciembre
 
@@ -41,7 +41,14 @@ La revisión empezó en `5707fd6`, con el árbol limpio. GitHub confirmó que `o
 - **Subagentes.** El Explicador aplica la recomendación directamente cuando solo hay un curso y una opción válida. El Orientador solo acepta simulacros que terminen antes del examen o a la hora de inicio. Una asignación fuera de ese límite activa la recuperación con el plan verificado.
 - **Inferencia real.** Qwen2.5 1.5B en llama.cpp pasó las 48 comprobaciones de los cuatro casos de referencia, cada uno con tres repeticiones de resultado idéntico. El Orientador consumió 1503 tokens en nueve llamadas, un 8 % menos que la referencia de 1634. El Explicador conservó los 1986 tokens en doce llamadas. En total se consumieron 3489 tokens. La duración por llamada fue 1,05–2,23 s para el Explicador y 1,11–2,13 s para el Orientador. La prueba de una única recomendación verificó cero llamadas de ese agente mediante un proveedor interceptado. [Informe de la repetición](evidencias/subagentes-estabilizacion-2026-12-04.json)
 - **Regresión local.** Pasaron 54 pruebas con `npm test`, la compilación con `npm run build`, `deno check` para las dos entradas de `adam-chat` y `deno lint` para los dos módulos modificados. Vite mantuvo el aviso de dos paquetes superiores a 500 kB. Playwright MCP comprobó las diez rutas a 1440, 768, 390 y 320 px y el asistente a 1440, 768 y 390 px, con Supabase interceptado. Se inspeccionaron las tres capturas nuevas del visor. También se verificó la instalación de la PWA y su aviso sin conexión sobre la compilación de producción.
-- **Validación de entrega pendiente.** La prueba OTP de la versión candidata requiere un proyecto de pruebas y una cuenta institucional autorizados. El cotejo de R1–R10 requiere el enunciado oficial. La búsqueda en el repositorio, GitHub, Drive y correo no encontró ese enunciado. La presentación de la semana 13 sigue como antecedente. [Matriz provisional](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
+- **Cotejo académico.** Se revisó el apartado 6 del documento oficial *Trabajo Final 2026-2*. La matriz identifica la evidencia disponible para R1–R10. Sigue pendiente la confirmación del alcance temático de la propuesta de la semana 13 y la prueba OTP de esta versión en un proyecto aislado autorizado. [Matriz oficial](ARQUITECTURA-MULTIAGENTE.md#matriz-de-trazabilidad-r1r10)
+
+### Compatibilidad para la integración
+
+- El ensayo de actualización aplicó `20261204000300` después de crear un padrón docente, una alerta, un seguimiento y un consumo de la cuota de IA. Verificó la conservación de esos datos, la cuota acumulada y los permisos entre docentes y estudiantes. [Prueba SQL del portal](../tests/teacher.test.mjs)
+- Playwright MCP abrió la demostración docente, guardó una intervención desde una alerta y la recuperó al recargar. Comprobó la ficha a 1440, 768 y 390 px sin errores de consola. La demostración usa el almacenamiento del navegador.
+- Las puntas revisadas de `frontend/adamia-interacciones` (`d1c1b14`) y `feature/adamia-funcional` (`04c736c`) ya son ancestros de `feature/adamia-multiagente`. Sus cambios están incorporados en el historial de la candidata. Vuelve a comparar la rama de trabajo del compañero cuando tenga nuevos commits.
+- El Supabase compartido conserva las dos tablas de memoria estudiantil y la RPC anterior de finalización. El catálogo aún carece del portal docente, de su cuota y de los objetos multiagente. [Orden de migración y ensayo](ARQUITECTURA-MULTIAGENTE.md#actualización-segura-de-supabase)
 
 ## Verificación histórica · 3 de diciembre de 2026
 

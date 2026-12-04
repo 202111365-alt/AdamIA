@@ -2,6 +2,12 @@
 
 AdamIA Core coordina un flujo híbrido de diagnóstico y planificación. Datos, Detección y Seguimiento aplican reglas verificables. El Explicador y el Orientador usan instrucciones y contratos propios con el proveedor de IA existente. PostgreSQL aplica el lote solo después de la confirmación del estudiante. El visor carga la traza medida y guardada con la respuesta. La [auditoría funcional](AUDITORIA-FUNCIONAL.md#cierre-de-la-revisión-multiagente--4-de-diciembre-de-2026) registra la evidencia del cierre.
 
+## Problema y alcance
+
+Un estudiante de la URP necesita relacionar sus notas, entregas y exámenes para decidir qué estudiar y cuándo. AdamIA debe consultar el contexto autorizado, explicar el rendimiento y sus límites, pedir disponibilidad si falta, proponer bloques compatibles con el calendario y registrar tareas y eventos solo tras confirmación. El estudiante debe poder consultar el historial y revisar qué etapas produjeron el resultado.
+
+El estudiante ingresa con correo institucional verificado y administra los datos de sus propios cursos. Los cálculos usan las evaluaciones y ponderaciones registradas en AdamIA. La disponibilidad se limita a los próximos siete días y el sistema conserva los permisos individuales sobre contexto y memoria. El profesor usa un portal independiente para su padrón y sus seguimientos. [Portal docente](PORTAL-DOCENTE.md)
+
 ## Demostración
 
 **Preparación.** Usa Node.js 24 para instalar y probar el proyecto. Para ejecutar la aplicación con cuentas autenticadas, prepara un entorno Supabase de demostración con las migraciones de la rama, incluida [la migración de ejecución](../supabase/migrations/20261204000300_adam_ejecucion_agentes.sql). Si la instancia ya tiene versiones registradas manualmente, concilia el historial antes de aplicar cambios. Usa datos sintéticos para la presentación.
@@ -32,10 +38,12 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ## Prueba OTP en Supabase alojado
 
 1. Identifica el entorno de pruebas autorizado y un perfil de navegador dedicado a una cuenta institucional de prueba. Comprueba el historial de migraciones, el esquema de propuestas, RLS en mensajes y las firmas de RPC que conserva la migración. Concilia las versiones registradas manualmente antes de aplicar SQL. La migración añade una columna compatible con el historial anterior, valida una restricción y crea un índice que puede bloquear escrituras concurrentes durante su construcción.
-2. Aplica las migraciones faltantes del asistente en ese entorno y despliega `supabase/functions/adam-chat` con su `deno.json`. Verifica en el catálogo la columna `adam_messages.agent_execution` y la RPC `adam_finish_agent_chat` con ejecución restringida a `service_role`. Comprueba que el historial existente sigue visible y que las propuestas anteriores mantienen su confirmación.
+2. Aplica las migraciones faltantes en el orden de la [actualización de Supabase](#actualización-segura-de-supabase) y despliega `supabase/functions/adam-chat` con su `deno.json`. Verifica en el catálogo la columna `adam_messages.agent_execution` y la RPC `adam_finish_agent_chat` con ejecución restringida a `service_role`. Comprueba que el historial existente sigue visible y que las propuestas anteriores mantienen su confirmación.
 3. Configura el frontend con la URL del proyecto de pruebas, su clave publicable, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. Usa el origen exacto del frontend, `ADAM_AI_CORE_ACTIONS=true`, `ADAM_AI_PRIVATE_INPUT=true` y un proveedor compatible autorizado para los datos sintéticos de la prueba. Verifica que la función alojada anuncie la disponibilidad de agentes y del contexto privado.
 4. Solicita el código en **Acceso** e ingrésalo desde el perfil de prueba. Sigue el [recorrido de demostración](#demostración) con registros temporales identificables de esa cuenta. Tras recargar, comprueba que persisten la conversación, ambas inferencias válidas, sus tiempos y sus tokens. Antes de confirmar verifica que el plan aún está pendiente. Después verifica que confirmar el mismo lote de nuevo conserva las mismas tareas y eventos.
-5. Guarda la versión de la función, los resultados y capturas con datos sintéticos. Retira solo el hilo y los registros temporales creados durante la prueba, verifica su eliminación y cierra la sesión. Comprueba que una ruta privada vuelve a pedir acceso.
+5. Edita un curso y una tarea temporales. Verifica los cambios tras recargar y comprueba que el evento de vencimiento sigue la fecha de la tarea. Guarda una nota de estudio temporal y verifica que persiste tras recargar con su permiso de uso. Si se ejercitan recuerdos nombrados de Core, revísalos y confírmalos mediante su propuesta. El cierre de una sesión de prueba debe devolver las rutas privadas a Acceso.
+6. Con un docente de prueba autorizado, valida padrón, alerta y seguimiento. Repite la lectura con un docente de otra cuenta y con el estudiante para comprobar el aislamiento. Recarga y verifica que el seguimiento persiste. Comprueba el análisis con reglas y realiza una consulta generativa solo si está habilitada con datos sintéticos autorizados.
+7. Guarda la versión de cada función, los resultados y las capturas con datos sintéticos. Registra el resultado del envío y la verificación OTP sin guardar el código ni el token. Elimina los registros temporales identificados en ambos recorridos y comprueba su ausencia.
 
 ### Historial del proyecto compartido al 4 de diciembre
 
@@ -67,6 +75,13 @@ select
   has_function_privilege('anon', finish_rpc, 'EXECUTE') as anon_can_finish
 from target;
 ```
+
+### Actualización segura de Supabase
+
+1. Confirma la referencia de pruebas, los orígenes permitidos y el mecanismo de respaldo y restauración antes de cambios de esquema. En una base nueva, aplica las 13 migraciones en orden. En una base poblada con historial manual, compara los objetos, permisos y SQL antes de conciliar las versiones. Revisa la previsualización de migraciones pendientes antes de aplicarlas. [Referencia de migraciones de Supabase](https://supabase.com/docs/reference/cli/supabase-db-push)
+2. Si el catálogo coincide con el inventario compartido, quedan tres migraciones. `20261204000100` crea el portal, sus políticas y seguimientos. `20261204000200` agrega la cuota del asistente docente y depende de `adam_teachers` y `adam_private.teacher_id()`. `20261204000300` agrega la traza estudiantil y el índice de calendario. Conserva las firmas de `adam_finish_chat` y `adam_confirm_chat_change`. Programa la creación del índice y la validación de la restricción en una ventana que tolere bloqueos de escritura. [Migraciones SQL](../supabase/migrations/)
+3. Después de migrar, consulta el catálogo y verifica RLS, la RPC de cuota docente, las firmas estudiantiles y los permisos de ejecución. Comprueba que una propuesta estudiantil anterior todavía se confirma y que el portal mantiene roles, alertas y seguimientos. Verifica las funciones por separado y activa las opciones generativas después de verificar el acceso. [Activación docente](PORTAL-DOCENTE.md#activar-los-datos-reales-en-supabase)
+4. Si falla la verificación, detén la activación de las opciones nuevas. Restaura las versiones anteriores de frontend y Edge según el componente afectado. Conserva la columna, el índice y las tablas nuevas mientras se diagnostica para preservar trazas y seguimientos. Si se requiere revertir datos, usa el respaldo del destino mediante el procedimiento acordado.
 
 ## C4 nivel 1 · Contexto
 
@@ -170,6 +185,13 @@ sequenceDiagram
 
 El procesamiento de adjuntos conserva la canalización de validación, extracción y respuesta existente en `input.ts` y `documents.ts`. Los agentes permanecen como módulos del mismo backend y comparten sus contratos. Cada uno puede cambiarse y probarse sin desplegar un servicio separado.
 
+| Alternativa evaluada | Ventaja | Límite para AdamIA |
+| --- | --- | --- |
+| Una llamada generativa para todo el flujo | Una única interacción con el proveedor. | Mezclaría cálculos, planificación y texto en una sola salida, con menos evidencia para identificar una decisión incorrecta. |
+| Planificación enteramente determinista | Reproducibilidad y cero consumo de inferencia. | La explicación y la asignación de actividades quedarían fijas. Se conserva como recuperación y para decisiones que solo tienen una opción. |
+| Un servicio por subagente | Capacidad de desplegar y escalar cada componente por separado. | Requiere que el flujo gestione llamadas adicionales, permisos y fallos distribuidos. Los módulos internos permiten probar y sustituir agentes dentro del backend actual. |
+| Coordinación híbrida en un backend | Conserva notas, fechas y confirmaciones bajo reglas, y permite validar y medir cada decisión generativa. | Las inferencias añaden latencia y consumo. Las salidas que incumplen el contrato se descartan y el margen de planificación depende de los datos registrados. |
+
 ### Límites operativos
 
 - El contexto de diagnóstico considera hasta 14 cursos, 20 tareas abiertas y 15 exámenes. El cálculo ponderado utiliza todas las notas registradas de los cursos seleccionados.
@@ -191,31 +213,33 @@ El procesamiento de adjuntos conserva la canalización de validación, extracci�
 
 ## Matriz de trazabilidad R1–R10
 
-La consigna compartida menciona R1–R10 sin definirlos. Esta correspondencia usa las prioridades del encargo y queda pendiente de cotejar con la rúbrica oficial.
+Fuente directa. *Trabajo Final 2026-2*, curso Arquitectura y evolución de Software, archivo `Trabajo final 2026-2  G2.docx`, apartado 6. Los estados indican el alcance de la evidencia disponible para esta versión.
 
-| Código provisional | Criterio del encargo | Evidencia |
-| --- | --- | --- |
-| R1 | Conservar la aplicación del estudiante | Regresión de compositor, privacidad e interfaz en `tests/playwright-chat.mjs`. |
-| R2 | Coordinar agentes con responsabilidades y contratos | `agent-orchestrator.ts` y módulos especializados. |
-| R3 | Consultar y detectar con datos autorizados | `agent-data.ts`, `agent-detector.ts` y pruebas de aislamiento. |
-| R4 | Aplicar patrones de arquitectura con evidencia | C4, ADR y contratos de este documento. |
-| R5 | Integrar el planificador académico | Flujo de disponibilidad y bloques sin cruces entre `agent-advisor.ts` y `agent-followup.ts`. |
-| R6 | Integrar tareas y calendario con confirmación | `prepareCore`, RPC de confirmación y prueba de PostgreSQL. |
-| R7 | Exponer ejecución y métricas reales | Traza persistida y `AgentExecutionDetails`. |
-| R8 | Proteger permisos y privacidad | JWT, RLS, consentimiento y revalidación al confirmar. |
-| R9 | Demostrar confiabilidad, rendimiento y mantenibilidad | Pruebas de agentes, Edge con API interceptada y escenarios de calidad. |
-| R10 | Documentar instalación, arquitectura y límites | README, guía del asistente, C4, ADR y este procedimiento de demostración. |
+| Código | Requisito oficial | Evidencia | Estado |
+| --- | --- | --- | --- |
+| R1 | Identificación del problema | [Problema y alcance](#problema-y-alcance) describe usuarios, funciones y restricciones. | Documentado |
+| R2 | Agente principal | Core recibe la solicitud, elige diagnóstico o planificación, delega y consolida. [Coordinador](../supabase/functions/adam-chat/agent-orchestrator.ts) | Verificado en pruebas |
+| R3 | Subagentes especializados | Explicador y Orientador tienen contratos, decisiones y validación distintos. El modelo real ejecutó ambos. [Contratos](#contratos-y-acceso) · [Resultados](evidencias/subagentes-estabilizacion-2026-12-04.json) | Verificado con inferencia real |
+| R4 | Orquestación | Secuencia, transferencia de datos entre etapas y consolidación de resultados y propuestas. [Secuencia](#secuencia-de-planificación-y-confirmación) · [Prueba Edge](../tests/agents-edge.test.mjs) | Verificado con API interceptada |
+| R5 | Integración tecnológica | Qwen2.5 por HTTP, puerto de datos Supabase y escrituras PostgreSQL. [Inferencia](evidencias/subagentes-estabilizacion-2026-12-04.json) · [Pruebas de datos](../tests/database.test.mjs) | Componentes verificados. Pendiente el recorrido alojado completo |
+| R6 | Gestión de errores | Recuperación ante contrato inválido, proveedor indisponible, cuota o tiempo de espera. Límites del plan y rechazo atómico de lotes obsoletos. [Pruebas de agentes](../tests/agents.test.mjs) · [Pruebas SQL](../tests/database.test.mjs) | Verificado en pruebas |
+| R7 | Seguridad y control | JWT institucional, validación de entradas, alias y consentimiento, RLS y confirmación humana antes de aplicar tareas y eventos. [Escenarios de calidad](#escenarios-de-calidad) | Verificado en PostgreSQL y Edge de pruebas. Pendiente el recorrido OTP alojado |
+| R8 | Persistencia y trazabilidad | Solicitudes, respuestas, planes, intentos y decisiones se guardan y el visor los recupera. [Pruebas SQL](../tests/database.test.mjs) · [Regresión del visor](../tests/playwright-chat.mjs) | Verificado localmente. Pendiente verificar la traza alojada |
+| R9 | Pruebas y evaluación | Pruebas unitarias, de integración, recuperación y consistencia. Métricas de latencia y consumo por intento. [Resultados y alcance](#verificación-y-alcance-de-la-evidencia) | Verificado para los escenarios locales. Pendiente el recorrido completo alojado |
+| R10 | Justificación arquitectónica | C4, contratos, secuencia, decisiones, alternativas y límites. [Decisiones arquitectónicas](#decisiones-arquitectónicas) | Documentado |
+
+El apartado 7 presenta ejercicios, verificación de respuestas y retroalimentación como ejemplo de tema de apoyo académico. La propuesta de la semana 13 de AdamIA describía un generador y un evaluador. La versión actual demuestra diagnóstico y planificación con Explicador y Orientador. Queda por confirmar con el docente si el alcance de la propuesta aprobada exige también el recorrido de ejercicios.
 
 ## Verificación y alcance de la evidencia
 
-- `npm test` pasó 52 pruebas de lógica, inferencia con respuestas interceptadas de los proveedores, SQL real en PGlite y entrada Edge en Node con la API de Supabase interceptada. El ensayo de 25 planes con repositorio simulado mide la orquestación determinista.
+- `npm test` pasó 54 pruebas de lógica, inferencia con respuestas interceptadas de los proveedores, SQL real en PGlite y entrada Edge en Node con la API de Supabase interceptada. El ensayo de 25 planes con repositorio simulado mide la orquestación determinista.
 - `npm run build` compila TypeScript para el frontend y genera la distribución de Vite.
 - `tests/playwright-chat.mjs` ejecuta Chromium a 1440, 768 y 390 px con Supabase interceptado. Comprueba adjuntos, privacidad, disponibilidad, confirmación y persistencia del visor, tanto con llamadas registradas como sin ellas.
 - Deno comprobó las entradas alojada y local con el mapa de importación de la función. PGlite aplicó `20261204000300` a una base poblada, conservó las filas y una propuesta anterior, y comprobó el aislamiento y la persistencia de intentos híbridos.
 - Qwen2.5 1.5B en llama.cpp produjo 21 decisiones válidas en 12 ejecuciones con datos sintéticos. El proveedor informó 3620 tokens. Repite el ensayo con `node --env-file=.env.adam-chat.local tests/live-agents-model.mjs` y el proveedor compatible activo en el bucle local. [Resultados por escenario e intento](evidencias/subagentes-2026-12-04.json)
 - La regresión de `tests/playwright.mjs` recorrió diez rutas a 1440, 768, 390 y 320 px con Supabase interceptado y sin errores de consola.
 - La comparación visual de esta revisión repitió las cinco pantallas de la auditoría. Catorce de las quince combinaciones fueron idénticas. La diferencia restante fue de 17 píxeles en la ilustración de Inicio a 1440 px. El visor conserva sus estilos y agrega el detalle de cada intento.
-- La prueba con una cuenta OTP real y la nueva migración en un entorno alojado queda pendiente de confirmar un destino de pruebas autorizado. La matriz R1–R10 espera el enunciado oficial del profesor.
+- La prueba con una cuenta OTP real y la nueva migración queda pendiente de un destino alojado autorizado.
 
 ## Auditoría de entrega
 
@@ -223,8 +247,8 @@ La revisión del 3 de diciembre de 2026 tomó como base visual `04c736c` y como 
 
 | Área | Evidencia verificada | Resultado |
 | --- | --- | --- |
-| Agentes | `6a78c2d` ejecutaba cinco etapas con reglas. Desde `824b689`, el Explicador y el Orientador solicitan inferencias independientes y Core registra las decisiones y recuperaciones. | Inferencia real verificada con Qwen2.5 1.5B. Falta el cotejo de los agentes con la definición oficial del profesor. [Auditoría funcional](AUDITORIA-FUNCIONAL.md#calidad-y-consistencia-con-el-modelo-real) |
-| Requisitos académicos | La presentación de AdamIA de la semana 13 propone un coordinador, un generador de preguntas y un evaluador de respuestas, con un proveedor de IA. Sus códigos se presentan como RF y RNF propuestos. | Es un antecedente. La matriz R1–R10 queda provisional hasta recibir el enunciado final y sus criterios para los agentes. |
+| Agentes | `6a78c2d` ejecutaba cinco etapas con reglas. Desde `824b689`, el Explicador y el Orientador solicitan inferencias independientes y Core registra las decisiones y recuperaciones. | Inferencia real verificada con Qwen2.5 1.5B y cotejada con R2–R4. [Auditoría funcional](AUDITORIA-FUNCIONAL.md#calidad-y-consistencia-con-el-modelo-real) |
+| Requisitos académicos | Se cotejaron los requisitos mínimos con el apartado 6 del trabajo final. | La matriz registra la evidencia y el alcance de la verificación. Queda por confirmar el alcance temático aprobado para la demostración. [Matriz oficial](#matriz-de-trazabilidad-r1r10) |
 | Supabase alojado | El inventario remoto registra `adam-chat` v2. La consulta de catálogo confirmó la ausencia de `adam_finish_agent_chat` y de `adam_messages.agent_execution`. Actualmente no hay una rama de pruebas de Supabase en ese proyecto. | La prueba completa con OTP en la versión alojada queda pendiente de un entorno aprobado con el esquema y la función de esta rama. |
 | Diseño original | Comparación en Chromium de Inicio, Cursos, Calendario, Configuración y Asistente, a 1440, 768 y 390 px. Se usaron los mismos datos, tema, fecha y fuentes, con animaciones reducidas y la barra de desplazamiento nativa oculta para la comparación. | 14 de 15 comparaciones idénticas píxel a píxel. En Inicio a 1440 px, 7 píxeles de la ilustración variaron una unidad de intensidad RGB. El visor de ejecución y los estados del planificador son los añadidos del Asistente en la rama auditada. |
 

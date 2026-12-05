@@ -16,7 +16,7 @@ export async function loadTeacher(userId: string): Promise<TeacherData | null> {
   return { rules: results[0].data as RiskRules || { ...defaultRules }, records: results[1].data as unknown as StudentRecord[] || [],
     alerts: results[2].data as unknown as TeacherData['alerts'] || [], followups: results[3].data as unknown as TeacherData['followups'] || [] };
 }
-export async function saveTeacherRecord(record: Omit<StudentRecord, 'updated_at'>) {
+export async function saveTeacherRecord(record: StudentRecord) {
   const { error } = await db().from('adam_teacher_records').upsert(record);
   if (error) throw error;
 }
@@ -30,3 +30,10 @@ export async function saveTeacherFollowup(alertId: string, comment: string, acti
   });
   if (error) throw error;
 }
+
+export const teacherRepository = {
+  load: loadTeacher,
+  saveRecord: saveTeacherRecord,
+  saveRules: saveTeacherRules,
+  saveFollowup: saveTeacherFollowup,
+};

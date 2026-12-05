@@ -130,9 +130,8 @@ export async function loadAcademicData(user: User): Promise<AppData> {
 }
 
 export const academicRepository = {
-  saveCourse: ({ id, name, teacher, color, favorite, description, units }: Course) =>
-    result(client().from('adam_courses').upsert({ id, name, teacher, color, favorite, description, units })),
-  deleteCourse: (id: string) => remove('adam_courses', id),
+  toggleCourseFavorite: (id: string, favorite: boolean) =>
+    changed(client().from('adam_courses').update({ favorite }).eq('id', id).select('id').maybeSingle()),
   saveCourseGoal: (id: string, goal: number | null) => changed(client().from('adam_courses').update({ passing_grade: goal }).eq('id', id).select('id').maybeSingle()),
   saveTask: ({ id, title, courseId, due, priority, status, progress }: Task) =>
     result(client().from('adam_tasks').upsert({ id, course_id: courseId || null, title, due, priority, status, progress })),
@@ -143,9 +142,6 @@ export const academicRepository = {
   saveResource: ({ id, title, courseId, type, favorite, url, content }: Resource) =>
     result(client().from('adam_resources').upsert({ id, title, course_id: courseId || null, type, favorite, url: url || null, content: content || null })),
   deleteResource: (id: string) => remove('adam_resources', id),
-  saveGrade: ({ id, courseId, title, score, weight, assessedOn }: Grade) =>
-    result(client().from('adam_grades').upsert({ id, course_id: courseId, title, score, weight, assessed_on: assessedOn })),
-  deleteGrade: (id: string) => remove('adam_grades', id),
   saveStudy: ({ id, date, minutes }: StudySession) => result(client().from('adam_study_sessions').upsert({ id, date, minutes })),
   deleteStudy: (id: string) => remove('adam_study_sessions', id),
   saveReminder: ({ taskId, remindAt }: Pick<Reminder, 'taskId' | 'remindAt'>) =>

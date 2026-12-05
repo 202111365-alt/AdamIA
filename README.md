@@ -11,4 +11,4 @@ Configura el proyecto con `.env.example` y sigue las [instrucciones de Supabase 
 
 La [documentación de la interfaz](docs/interfaz.md) describe la navegación, las preferencias de apariencia, el mapa de cursos y las comprobaciones de esta rama.
 
-El [portal docente](docs/PORTAL-DOCENTE.md) incorpora datos, análisis de riesgo, alertas y seguimiento. Incluye una demostración en `/docente/demo/acceso` y una migración independiente para activar el módulo con RLS en Supabase.
+El portal docente usa Supabase para asignar cursos y actualizar las notas que consulta cada estudiante. Ambos portales admiten acceso con contraseña o con un código por correo. [Activar el portal docente y las asignaciones](docs/PORTAL-DOCENTE.md).

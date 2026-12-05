@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { codeRequestError } from '../src/auth/errors.ts';
+import { codeRequestError, passwordAccessError } from '../src/auth/errors.ts';
 
 test('identifica el fallo real de envío aunque Supabase devuelva unexpected_failure', () => {
   const message = codeRequestError({
@@ -9,6 +9,13 @@ test('identifica el fallo real de envío aunque Supabase devuelva unexpected_fai
   assert.match(message, /configuración de envío/);
   assert.doesNotMatch(message, /Revisa tu dirección/);
   assert.doesNotMatch(codeRequestError({ status: 500, code: 'unexpected_failure' }), /configuración de envío/);
+});
+
+test('el acceso por contraseña indica el siguiente paso sin mostrar detalles internos', () => {
+  assert.match(passwordAccessError({ code: 'invalid_credentials' }), /entra con un código/);
+  assert.match(passwordAccessError({ code: 'email_not_confirmed' }), /Verifica el correo/);
+  assert.match(passwordAccessError({ status: 429 }), /demasiados intentos/);
+  assert.doesNotMatch(passwordAccessError({ message: 'private server detail' }), /private server detail/);
 });
 
 test('distingue restricciones de destinatario, cuotas y fallos de red', () => {

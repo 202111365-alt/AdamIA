@@ -83,6 +83,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
 
   try {
     await tab.goto(app + `/asistente?curso=${courseId}`);
+    await b('Ingresar con un código por correo').click();
     await tab.getByLabel('Correo institucional').fill(user.email);
     await b('Enviar código').click();
     await tab.getByLabel('Código de acceso').fill('654321');

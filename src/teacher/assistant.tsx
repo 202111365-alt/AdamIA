@@ -6,7 +6,7 @@ import { teacherDataAnswer, teacherScope, type TeacherScope } from './insights';
 import { askTeacherAI, teacherAICapabilities } from './assistant-api';
 
 export type TeacherAssistantMessage = {
-  id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; createdAt: string;
+  id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; scopeKey: string; createdAt: string;
 };
 type Props = { data: TeacherData; root: string; demo: boolean; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
 const prompts = [
@@ -51,26 +51,45 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
     if (busy.current || !question.trim()) return;
     if (question.length > 2000) { setError('La consulta puede tener hasta 2000 caracteres.'); return; }
     if (useMode === 'model' && (!available || !share)) { setError('Activa el permiso de contexto docente para consultar a la IA.'); return; }
-    try { teacherScope(data, scope); } catch (reason) { setError((reason as Error).message); return; }
+    let scoped: TeacherData;
+    try { scoped = teacherScope(data, scope, question); } catch (reason) { setError((reason as Error).message); return; }
+    const scopedCourses = summarizeCourses(scoped).map(item => item.key).sort();
+    const scopeKey = JSON.stringify([scope.recordId ?? null, scopedCourses]);
+    const replyContext = !scope.course && !scope.recordId && scopedCourses.length === 1
+      ? scoped.records[0].course : context;
     busy.current = true; setPending(true); setError(''); setDraft(''); setCopyStatus('');
     const now = new Date().toISOString();
-    const userMessage: TeacherAssistantMessage = { id: crypto.randomUUID(), role: 'user', text: question.trim(), mode: useMode, recordIds: [], context, createdAt: now };
+    const userMessage: TeacherAssistantMessage = { id: crypto.randomUUID(), role: 'user', text: question.trim(), mode: useMode, recordIds: [], context: replyContext, scopeKey, createdAt: now };
     setMessages(previous => [...previous, userMessage]);
     const controller = new AbortController(); request.current = controller;
+    const appendReply = (text: string, recordIds: string[], replyMode: 'analysis' | 'model') => {
+      if (controller.signal.aborted) return;
+      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text,
+        mode: replyMode, recordIds, context: replyContext, scopeKey, createdAt: new Date().toISOString() }]);
+    };
     try {
-      let text: string; let references: string[];
       if (useMode === 'analysis') {
         const response = teacherDataAnswer(data, question, scope);
-        text = response.text; references = response.recordIds;
+        appendReply(response.text, response.recordIds, 'analysis');
       } else {
         // History from other scopes or non-generative analyses is not forwarded.
-        const history = messages.filter(turn => turn.context === context && turn.mode === 'model').slice(-6).map(turn => ({ role: turn.role, content: turn.text }));
+        const history = messages.filter(turn => turn.scopeKey === scopeKey && turn.mode === 'model').slice(-6).map(turn => ({ role: turn.role, content: turn.text }));
         const response = await askTeacherAI(question, scope, history, controller.signal);
-        text = response.answer; references = (response.recordIds || []).filter(id => students.some(record => record.id === id));
+        const references = (response.recordIds || []).filter(id => scoped.records.some(record => record.id === id));
+        appendReply(response.answer, references, 'model');
       }
-      if (!controller.signal.aborted) setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text, mode: useMode, recordIds: references, context, createdAt: new Date().toISOString() }]);
     } catch (reason) {
-      if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : 'No se pudo responder a la consulta.'); setDraft(question); }
+      if (controller.signal.aborted) return;
+      if (useMode === 'model') {
+        const fallback = teacherDataAnswer(data, question, scope);
+        if (fallback.intent !== 'help') {
+          appendReply(fallback.text, fallback.recordIds, 'analysis');
+          setError('La IA generativa no respondió. Mostramos el análisis del padrón con los datos actuales.');
+          return;
+        }
+      }
+      setError(reason instanceof Error ? reason.message : 'No se pudo responder a la consulta.');
+      setDraft(question);
     } finally { if (!controller.signal.aborted) { setPending(false); busy.current = false; } }
   }
   function submit(event: FormEvent) { event.preventDefault(); void send(draft); }

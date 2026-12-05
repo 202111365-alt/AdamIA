@@ -1,5 +1,12 @@
 type AccessError = { code?: string; status?: number; message?: string };
 
+export function passwordAccessError(error: AccessError) {
+  if (error.code === 'email_not_confirmed') return 'Verifica el correo institucional. Puedes ingresar con un código por correo.';
+  if (error.status === 429) return 'Hubo demasiados intentos. Espera unos minutos antes de volver a intentar.';
+  if (error.status === 0 || (error.status && error.status >= 500)) return 'No se pudo conectar al servicio de acceso. Inténtalo de nuevo.';
+  return 'El correo o la contraseña son incorrectos. Si tienes acceso al correo, entra con un código para configurar tu contraseña.';
+}
+
 export function codeRequestError(error: AccessError) {
   if (error.code === 'over_email_send_rate_limit') {
     return 'El servicio alcanzó su límite de correos. Inténtalo más tarde o contacta al administrador.';

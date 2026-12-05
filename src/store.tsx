@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { academicRepository, loadAcademicData, type SavedMessage } from './academic/repository';
-import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from './types';
+import { supabase } from './supabase';
+import type { AppData, EventItem, Profile, Reminder, Resource, StudySession, Task } from './types';
 
 type Mutation = Promise<boolean>;
 interface Store {
@@ -9,8 +10,7 @@ interface Store {
   error: string;
   pending: boolean;
   clearError: () => void;
-  saveCourse: (course: Course) => Mutation;
-  deleteCourse: (id: string) => Mutation;
+  toggleCourseFavorite: (id: string, favorite: boolean) => Mutation;
   saveCourseGoal: (id: string, goal: number | null) => Mutation;
   saveTask: (task: Task) => Mutation;
   deleteTask: (id: string) => Mutation;
@@ -18,8 +18,6 @@ interface Store {
   deleteEvent: (id: string) => Mutation;
   saveResource: (resource: Resource) => Mutation;
   deleteResource: (id: string) => Mutation;
-  saveGrade: (grade: Grade) => Mutation;
-  deleteGrade: (id: string) => Mutation;
   saveStudy: (study: StudySession) => Mutation;
   deleteStudy: (id: string) => Mutation;
   saveReminder: (reminder: Pick<Reminder, 'taskId' | 'remindAt'>) => Mutation;
@@ -56,8 +54,18 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     void refresh();
     const onFocus = () => { if (!operations.current) void refresh(); };
     window.addEventListener('focus', onFocus);
-    return () => { window.removeEventListener('focus', onFocus); mounted.current = false; revision.current++; };
-  }, [refresh]);
+    const timer = window.setInterval(onFocus, 30000);
+    const channel = supabase?.channel(`academic-assignments:${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter: `user_id=eq.${user.id}` }, onFocus)
+      .subscribe(status => { if (status === 'SUBSCRIBED') onFocus(); });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+      if (channel) void supabase?.removeChannel(channel);
+      mounted.current = false;
+      revision.current++;
+    };
+  }, [refresh, user.id]);
 
   useEffect(() => {
     if (data) document.documentElement.dataset.theme = data.profile.theme;
@@ -91,8 +99,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
 
     return {
       data, error, pending, clearError: () => setError(''), refresh,
-      saveCourse: course => write(() => academicRepository.saveCourse(course)),
-      deleteCourse: id => write(() => academicRepository.deleteCourse(id)),
+      toggleCourseFavorite: (id, favorite) => write(() => academicRepository.toggleCourseFavorite(id, favorite)),
       saveCourseGoal: (id, goal) => write(() => academicRepository.saveCourseGoal(id, goal)),
       saveTask: task => write(() => academicRepository.saveTask(task)),
       deleteTask: id => write(() => academicRepository.deleteTask(id)),
@@ -100,8 +107,6 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       deleteEvent: id => write(() => academicRepository.deleteEvent(id)),
       saveResource: resource => write(() => academicRepository.saveResource(resource)),
       deleteResource: id => write(() => academicRepository.deleteResource(id)),
-      saveGrade: grade => write(() => academicRepository.saveGrade(grade)),
-      deleteGrade: id => write(() => academicRepository.deleteGrade(id)),
       saveStudy: study => write(() => academicRepository.saveStudy(study)),
       deleteStudy: id => write(() => academicRepository.deleteStudy(id)),
       saveReminder: reminder => write(() => academicRepository.saveReminder(reminder)),

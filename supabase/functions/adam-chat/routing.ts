@@ -7,7 +7,8 @@ export function modelTier({ text, actions, files = 0 }: RequestProfile) {
   const normalized = text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
   const reasoning = /\b(?:demuestra|demostracion|integral|derivada|ecuacion|autovalores?|matriz|matrices|optimizacion|probabilidad|estadistica|algoritm\w*|depura\w*|complejidad|recursion|recursivo|pseudocodigo|programa\w*|implementa\w*|demuestre|razona\w*)\b|\b(?:paso a paso|varias etapas|analisis profundo|compara los archivos)\b|\x60\x60\x60/.test(normalized);
   const batch = actions && /\b(?:y luego|despues|ademas|y (?:crea|agrega|completa|actualiza|elimina|registra|cambia))\b/.test(normalized);
-  return reasoning || batch || files > 1 || (files === 1 && /\b(?:compara|contrasta|analiza|justifica|examina)\b/.test(normalized)) || text.length > 700 ? 'deep' : 'fast';
+  const tutoring = /\b(?:resuelve|verifica (?:el resultado|mi solucion)|detecta el error|ejercicio|contraejemplo|induccion|recurrencia|grafo|refactoriz\w*|patrones de diseno)\b/.test(normalized);
+  return reasoning || tutoring || batch || files > 1 || (files === 1 && /\b(?:compara|contrasta|analiza|justifica|examina)\b/.test(normalized)) || text.length > 700 ? 'deep' : 'fast';
 }
 
 export function hostedModels(env: Env) {
@@ -29,8 +30,10 @@ export function hostedModels(env: Env) {
 }
 
 export function modelCandidates(localOrDefault: Provider | null, hosted: ReturnType<typeof hostedModels>, profile: RequestProfile) {
-  const cloud = hosted && (!profile.privateInput || hosted.privateInput) && !profile.images ? hosted[modelTier(profile)] : null;
-  return [cloud, localOrDefault].filter((item, index, all): item is Provider =>
+  const cloud = hosted && (!profile.privateInput || hosted.privateInput) && !profile.images ? hosted : null;
+  const tier = modelTier(profile);
+  const backup = localOrDefault ?? cloud?.[tier === 'deep' ? 'fast' : 'deep'];
+  return [cloud?.[tier], backup].filter((item, index, all): item is Provider =>
     Boolean(item && (!profile.images || item.images) && all.findIndex(model => model?.url === item.url && model?.model === item.model) === index));
 }
 

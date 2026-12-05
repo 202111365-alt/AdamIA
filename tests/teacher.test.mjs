@@ -65,7 +65,7 @@ test('demo conserva el caso y sus comentarios, resuelve al mejorar y reabre ante
   assert.equal(data.alerts.length, 1);
 });
 
-test('portal docente: roles, alertas automáticas, seguimiento atómico y aislamiento RLS', async t => {
+async function openTeacherDatabase(t) {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
@@ -76,6 +76,11 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
   `);
   const migrations = new URL('../supabase/migrations/', import.meta.url);
   for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
+  return db;
+}
+
+test('portal docente: roles, alertas automáticas, seguimiento atómico y aislamiento RLS', async t => {
+  const db = await openTeacherDatabase(t);
   const [teacher, otherTeacher, student, unverified] = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`);
   await db.query(`insert into auth.users values ($1, 'docente@urp.edu.pe', now(), null), ($2, 'otra@urp.edu.pe', now(), null),
     ($3, 'estudiante@urp.edu.pe', now(), null), ($4, 'pendiente@urp.edu.pe', null, null)`, [teacher, otherTeacher, student, unverified]);
@@ -132,11 +137,34 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
   await assert.rejects(db.query("insert into adam_teacher_records(name,email,course) values ('Ajeno','x@example.org','Curso')"), { code: '23514' });
   await assert.rejects(db.query('update adam_teacher_records set absences = 9, late = 3 where id = $1', [record]), { code: '23514' });
   await assert.rejects(db.query("insert into adam_teacher_records(name,email,course) values ('Duplicado','ALUMNA@urp.edu.pe','estadística')"), { code: '23505' });
-  // El rol docente no amplía el acceso a los cursos privados del estudiante.
+  // Una asignación previa a la verificación aparece al confirmar el correo.
+  const assignment = (await db.query(`insert into adam_teacher_records(name,email,course,grade)
+    values ('Estudiante', 'PENDIENTE@urp.edu.pe', 'Física', 0) returning id`)).rows[0].id;
+  await as(unverified);
+  assert.deepEqual((await db.query('select id from adam_courses')).rows, []);
+  await db.exec('reset role');
+  await db.query('update auth.users set email_confirmed_at = now() where id = $1', [unverified]);
+  await as(unverified);
+  const classId = (await db.query("select id from adam_courses where name = 'Física'")).rows[0].id;
+  assert.equal(Number((await db.query('select score from adam_grades')).rows[0].score), 0);
+  await db.query('update adam_courses set favorite = true where id = $1', [classId]);
+  await assert.rejects(db.query("update adam_courses set name = 'Curso inventado'"), { code: '42501' });
+  await assert.rejects(db.query('delete from adam_grades'), { code: '42501' });
   await as(student);
-  await db.query("insert into adam_courses(name) values ('Curso personal privado')");
+  assert.deepEqual((await db.query('select id from adam_courses')).rows, []);
+  assert.deepEqual((await db.query('select id from adam_grades')).rows, []);
   await as(teacher);
   assert.deepEqual((await db.query('select * from adam_courses')).rows, []);
+  await db.query("update adam_teacher_records set grade = 18, course = 'Física II' where id = $1", [assignment]);
+  await assert.rejects(db.query("update adam_teacher_records set email = 'estudiante@urp.edu.pe' where id = $1", [assignment]), { code: '23514' });
+  await as(unverified);
+  assert.deepEqual((await db.query('select id, name, favorite from adam_courses')).rows, [{ id: classId, name: 'Física II', favorite: true }]);
+  assert.equal(Number((await db.query('select score from adam_grades')).rows[0].score), 18);
+  await as(teacher);
+  await db.query('update adam_teacher_records set grade = null where id = $1', [assignment]);
+  await as(unverified);
+  assert.deepEqual((await db.query('select id from adam_grades')).rows, []);
+  await as(teacher);
   for (let i = 0; i < 6; i++) assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, true);
   assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, false);
   await as(student);
@@ -145,7 +173,47 @@ test('portal docente: roles, alertas automáticas, seguimiento atómico y aislam
   assert.equal((await db.query('select adam_teacher_claim_ai() as allowed')).rows[0].allowed, true);
   await db.exec('reset role');
   await db.query('delete from adam_teachers where user_id = $1', [teacher]);
+  await as(unverified);
+  assert.deepEqual((await db.query('select id from adam_courses')).rows, []);
   await as(teacher);
   assert.equal((await db.query('select adam_private.teacher_id() as id')).rows[0].id, null);
   assert.deepEqual((await db.query('select * from adam_teacher_records')).rows, []);
+});
+
+test('la carga inicial asigna tres cursos y conserva las notas editadas al repetirse', async t => {
+  const db = await openTeacherDatabase(t);
+  const teacher = crypto.randomUUID();
+  const student = crypto.randomUUID();
+  await db.query(`insert into auth.users values
+    ($1, '202411192@urp.edu.pe', now(), null), ($2, '202411190@urp.edu.pe', null, null)`, [teacher, student]);
+  const seed = await readFile(new URL('../supabase/fixtures/padron-sebastian-madrid.sql', import.meta.url), 'utf8');
+  await db.exec(seed);
+
+  const rosterCount = async () => (await db.query(`
+    select course, count(*)::int as students
+    from public.adam_teacher_records where teacher_id = $1 group by course order by course`, [teacher])).rows;
+  const expectedRoster = [
+    { course: 'Arquitectura y Evolución de Software', students: 3 },
+    { course: 'Matemática Discreta', students: 3 },
+    { course: 'Taller de Proyectos 2', students: 3 },
+  ];
+  assert.deepEqual(await rosterCount(), expectedRoster);
+  assert.equal((await db.query('select name from public.adam_preferences where user_id = $1', [student])).rows[0].name, 'Sebastian Madrid');
+  assert.equal((await db.query('select id from public.adam_courses where user_id = $1', [student])).rows.length, 0);
+  await db.query('update auth.users set email_confirmed_at = now() where id = $1', [student]);
+
+  const grades = async () => (await db.query(`
+    select c.name, g.score::int from public.adam_courses c join public.adam_grades g on g.course_id = c.id
+    where c.user_id = $1 and c.assignment_active order by c.name`, [student])).rows;
+  const initial = [
+    { name: 'Arquitectura y Evolución de Software', score: 18 },
+    { name: 'Matemática Discreta', score: 16 },
+    { name: 'Taller de Proyectos 2', score: 17 },
+  ];
+  assert.deepEqual(await grades(), initial);
+  await db.query(`update public.adam_teacher_records set grade = 19
+    where teacher_id = $1 and email = '202411190@urp.edu.pe' and course = 'Arquitectura y Evolución de Software'`, [teacher]);
+  await db.exec(seed);
+  assert.deepEqual(await rosterCount(), expectedRoster);
+  assert.deepEqual(await grades(), [{ ...initial[0], score: 19 }, ...initial.slice(1)]);
 });

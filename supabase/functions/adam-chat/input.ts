@@ -73,11 +73,9 @@ export function validateAttachments(input: unknown, legacy: unknown, capabilitie
   });
 }
 
-export type Proposal =
-  | { kind: 'task.create'; courseId: string | null; courseName?: string; title: string; due: string; priority: string }
-  | { kind: 'grade.update'; gradeId: string; courseName?: string; title: string; expectedScore: number; score: number };
+export type Proposal = { kind: 'task.create'; courseId: string | null; courseName?: string; title: string; due: string; priority: string };
 
-export function modelResult(output: string, courses: { id: string; name?: string }[], grades: { id: string; course_id?: string; title: string; score: number }[], proposalsAllowed: boolean) {
+export function modelResult(output: string, courses: { id: string; name?: string }[], proposalsAllowed: boolean) {
   const clean = output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
   try {
     const decoded = JSON.parse(clean);
@@ -94,15 +92,8 @@ export function modelResult(output: string, courses: { id: string; name?: string
         proposal = { kind: draft.kind, courseId, courseName: course?.name, title, due: draft.due, priority: draft.priority };
       }
     }
-    if (proposalsAllowed && draft?.kind === 'grade.update') {
-      const grade = grades.find(item => item.id === draft.gradeId);
-      if (grade && typeof draft.score === 'number' && Number.isFinite(draft.score) && draft.score >= 0 && draft.score <= 20
-        && Math.abs(draft.score * 100 - Math.round(draft.score * 100)) < 1e-8 && draft.score !== grade.score) {
-        proposal = { kind: draft.kind, gradeId: grade.id, courseName: courses.find(item => item.id === grade.course_id)?.name,
-          title: grade.title, expectedScore: grade.score, score: draft.score };
-      }
-    }
     const answer = decoded.answer.trim().slice(0, 12000);
+    if (draft?.kind === 'grade.update') return { answer: 'Tu docente registra y actualiza las calificaciones.', proposal: null };
     return { answer: draft && !proposal ? `${answer.slice(0, 11800)}\n\nNo se generó una propuesta válida. Puedes realizar el cambio desde su módulo.` : answer, proposal };
   } catch {
     const plain = clean.replace(/(?:^|\n)\s*["']?proposal["']?\s*:\s*[\s\S]*$/i, '').replace(/^answer\s*:\s*/i, '').trim();

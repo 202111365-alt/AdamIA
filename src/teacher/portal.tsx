@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Activity, Bell, BookOpen, CheckCircle2, ClipboardList, GraduationCap, LayoutDashboard, LogOut, Moon, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Sun, Users } from 'lucide-react';
 import { useAuth } from '../auth/session';
-import { analyzeRisk, defaultRules, reconcileAlerts, statusLabels, validateRecord, validateRules, type CaseStatus, type Risk, type RiskRules, type StudentRecord, type TeacherAlert, type TeacherData } from './domain';
-import { demoEmail, demoPassword, demoSignedIn, readDemo, signInDemo, signOutDemo, writeDemo } from './demo';
-import { loadTeacher, saveTeacherFollowup, saveTeacherRecord, saveTeacherRules } from './repository';
+import { analyzeRisk, defaultRules, statusLabels, validateRecord, validateRules, type CaseStatus, type Risk, type RiskRules, type StudentRecord, type TeacherAlert, type TeacherData } from './domain';
+import { teacherRepository } from './repository';
+import { demoTeacherId, demoTeacherRepository } from './demo';
+import { demoTeacherEmail, demoTeacherRoot, signOutDemoTeacher } from './demo-access';
 import { courseHref, courseKey, dataForCourse, studentHref, summarizeCourses } from './domain';
 import { useTeacherTheme } from './theme';
 import TeacherAssistant, { type TeacherAssistantMessage } from './assistant';
@@ -17,32 +18,6 @@ const initials = (name: string) => name.split(' ').slice(0, 2).map(word => word[
 function RiskBadge({ level }: { level: Risk }) { return <span className={`teacher-risk ${level}`}><span/>{riskLabels[level]}</span>; }
 function StatusBadge({ status }: { status: CaseStatus }) { return <span className={`teacher-status ${status}`}>{statusLabels[status]}</span>; }
 function Empty({ children }: { children: ReactNode }) { return <div className="teacher-empty"><CheckCircle2 size={27}/><p>{children}</p></div>; }
-
-export function TeacherDemoLogin() {
-  const { theme } = useTeacherTheme();
-  const [error, setError] = useState('');
-  const navigate = useNavigate();
-  if (demoSignedIn()) return <Navigate to="/docente/demo" replace/>;
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    if (signInDemo(String(fields.get('email')), String(fields.get('password')))) navigate('/docente/demo');
-    else setError('Usa el correo y la contraseña de demostración indicados abajo.');
-  }
-  return <main className="auth-shell teacher-auth" data-theme={theme}><section className="card auth-card teacher-login">
-    <div className="auth-brand"><span className="brand-mark"><GraduationCap/></span><strong>ADAM IA · Docentes</strong></div>
-    <span className="teacher-eyebrow">ENTORNO DE DEMOSTRACIÓN</span><h1>Un espacio para acompañar.</h1>
-    <p>Explora el análisis de riesgo y el seguimiento docente con estudiantes ficticios.</p>
-    <form className="functional-form" onSubmit={submit}>
-      <label htmlFor="demo-email">Correo de prueba</label><input id="demo-email" name="email" type="email" required autoComplete="username" defaultValue={demoEmail}/>
-      <label htmlFor="demo-password">Contraseña de prueba</label><input id="demo-password" name="password" type="password" required autoComplete="current-password"/>
-      <button className="button" type="submit">Entrar a la demostración</button>
-    </form>
-    {error && <p className="notice" role="alert">{error}</p>}
-    <div className="teacher-demo-credentials"><strong>Credenciales de prueba</strong><code>{demoEmail}</code><code>{demoPassword}</code><p>Solo sirven para esta demostración. Los cambios se guardan en este navegador.</p></div>
-    <Link className="text-link" to="/docente/acceso">Volver al acceso docente real</Link>
-  </section></main>;
-}
 
 export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
   const { theme, setTheme } = useTeacherTheme();
@@ -58,24 +33,26 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
   const [course, setCourse] = useState('');
   const [assistantMessages, setAssistantMessages] = useState<TeacherAssistantMessage[]>([]);
   const navigate = useNavigate();
-  const root = demo ? '/docente/demo' : '/docente';
+  const root = demo ? demoTeacherRoot : '/docente';
   const showCourseFilter = location.pathname === root || location.pathname === root + '/' || location.pathname === root + '/alertas' || location.pathname === root + '/seguimiento';
-  const teacherId = demo ? 'demo-teacher' : user?.id;
+  const teacherId = demo ? demoTeacherId : user?.id;
+  const email = demo ? demoTeacherEmail : user?.email;
+  const repository = demo ? demoTeacherRepository : teacherRepository;
   const refresh = useCallback(async () => {
-    if (demo) { setData(readDemo()); return; }
-    if (!user) return;
-    const result = await loadTeacher(user.id);
+    if (!teacherId) return;
+    const result = await repository.load(teacherId);
     if (!mounted.current) return;
     setDenied(result === null);
     setData(result);
-  }, [demo, user?.id]);
+  }, [repository, teacherId]);
 
   useEffect(() => {
     mounted.current = true;
-    if (demo && !demoSignedIn()) return () => { mounted.current = false; };
     const reload = () => {
       if (!busy.current) void refresh().catch(() => {
-        if (mounted.current) setError('No se pudo cargar el portal docente. Revisa la conexión y que la migración del módulo esté aplicada en Supabase.');
+        if (mounted.current) setError(demo
+          ? 'No se pudieron cargar los datos de prueba. Revisa el almacenamiento del navegador.'
+          : 'No se pudo cargar el portal docente. Revisa la conexión y que la migración del módulo esté aplicada en Supabase.');
       });
     };
     reload();
@@ -84,13 +61,14 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     return () => { mounted.current = false; window.removeEventListener('focus', reload); clearInterval(timer); };
   }, [demo, refresh]);
 
-  async function mutate(operation: () => Promise<void>, demoChange: (current: TeacherData) => TeacherData) {
+  async function mutate(operation: () => Promise<void>) {
     if (busy.current || !data) return false;
     busy.current = true; setPending(true); setError(''); setNotice('');
     let saved = false;
     try {
-      if (demo) { const next = demoChange(data); writeDemo(next); setData(next); }
-      else { await operation(); saved = true; await refresh(); }
+      await operation();
+      saved = true;
+      await refresh();
       setNotice('Cambios guardados. El análisis y las alertas están actualizados.');
       return true;
     } catch (reason) {
@@ -105,34 +83,27 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     try { validateRecord(input); } catch (reason) { setError((reason as Error).message); return false; }
     if (!teacherId) return false;
     const record = { ...input, name: input.name.trim(), course: input.course.trim(), email: input.email.trim().toLowerCase(), teacher_id: teacherId, updated_at: new Date().toISOString() };
-    return mutate(() => saveTeacherRecord(record), current => {
-      if (current.records.some(row => row.id !== record.id && row.email.toLowerCase() === record.email && row.course.trim().toLowerCase() === record.course.toLowerCase())) throw new Error('Este correo ya está registrado en ese curso.');
-      return reconcileAlerts({ ...current, records: [...current.records.filter(row => row.id !== record.id), record] });
-    });
+    return mutate(() => repository.saveRecord(record));
   }
   async function saveRules(rules: RiskRules) {
     try { validateRules(rules); } catch (reason) { setError((reason as Error).message); return false; }
     if (!teacherId) return false;
-    return mutate(() => saveTeacherRules(teacherId, rules), current => reconcileAlerts({ ...current, rules }));
+    return mutate(() => repository.saveRules(teacherId, rules));
   }
   async function saveFollowup(alert: TeacherAlert, comment: string, action: string, due: string | null, status: CaseStatus) {
     if (!comment.trim() || !action.trim()) { setError('Completa el comentario y la acción de apoyo.'); return false; }
-    return mutate(() => saveTeacherFollowup(alert.id, comment, action, due, status), current => {
-      if (alert.level === 'bajo' && status !== 'resuelto') throw new Error('Este caso ya no tiene indicadores de riesgo.');
-      const now = new Date().toISOString();
-      return { ...current, alerts: current.alerts.map(row => row.id === alert.id ? { ...row, status, updated_at: now } : row),
-        followups: [{ id: crypto.randomUUID(), teacher_id: 'demo-teacher', alert_id: alert.id, comment: comment.trim(), action: action.trim(), due_on: due, status, created_at: now }, ...current.followups] };
-    });
+    return mutate(() => repository.saveFollowup(alert.id, comment, action, due, status));
   }
 
-  if (demo && !demoSignedIn()) return <Navigate to="/docente/demo/acceso" replace/>;
   if (!demo && loading) return <main className="auth-shell"><p role="status">Verificando acceso docente…</p></main>;
-  if (!demo && !user) return <Navigate to="/docente/acceso" replace/>;
+  if (!teacherId) return <Navigate to="/docente/acceso" replace/>;
   if (denied || !data) return <main className="auth-shell"><section className="card auth-card">
     <ShieldCheck size={30}/><h1>{denied ? 'Acceso docente pendiente' : error ? 'Portal no disponible' : 'Cargando portal docente…'}</h1>
     <p role={error ? 'alert' : 'status'}>{denied ? 'Tu cuenta está verificada, pero el administrador debe autorizar tu rol docente para acceder al padrón y a las alertas.' : error}</p>
-    <Link to="/docente/demo/acceso" className="button">Probar con datos ficticios</Link><Link to="/acceso" className="text-link">Volver al espacio de estudiante</Link>
-    {error && <button className="button secondary" onClick={() => { setError(''); void refresh().catch(() => setError('No se pudo cargar el portal. Revisa la conexión y la migración docente.')); }}>Reintentar</button>}
+    <Link to="/acceso" className="text-link">Volver al espacio de estudiante</Link>
+    {demo ? <Link to="/docente/acceso" className="text-link" onClick={() => signOutDemoTeacher()}>Volver al acceso docente</Link>
+      : <Link to="/cuenta?desde=docente" className="text-link">Gestionar cuenta</Link>}
+    {error && <button className="button secondary" onClick={() => { setError(''); void refresh().catch(() => setError('No se pudo cargar el portal docente.')); }}>Reintentar</button>}
   </section></main>;
 
   const records = data.records.filter(row => !course || row.course === course);
@@ -148,8 +119,10 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     { path: '/parametros', label: 'Parámetros', icon: Settings2 },
   ];
   async function logout() {
-    if (demo) { signOutDemo(); navigate('/docente/demo/acceso'); }
-    else if (await signOut()) navigate('/docente/acceso');
+    if (demo) {
+      signOutDemoTeacher();
+      navigate('/docente/acceso', { replace: true });
+    } else if (await signOut()) navigate('/docente/acceso');
     else setError('No se pudo cerrar la sesión. Inténtalo de nuevo.');
   }
   return <div className="teacher-app" data-theme={theme}>
@@ -158,17 +131,19 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
       <Link className="brand" to={root}><span className="brand-mark"><GraduationCap/></span><span><strong>ADAM <span>IA</span></strong><small>Espacio docente</small></span></Link>
       <span className="teacher-eyebrow">ACOMPAÑAMIENTO ACADÉMICO</span>
       <nav aria-label="Navegación docente">{navItems.map(({ path, label, icon: Icon }) => <NavLink key={path} to={root + path} end={!path}><Icon size={19}/><span>{label}</span>{path === '/alertas' && active.length > 0 && <b className="teacher-count">{active.length}</b>}</NavLink>)}</nav>
-      {!demo && <div className="teacher-sidebar-note"><ShieldCheck size={20}/><p>Solo ves los registros del padrón que administras.</p></div>}
+      <div className="teacher-sidebar-note"><ShieldCheck size={20}/><p>{demo ? 'Datos de ejemplo guardados en este navegador.' : 'Solo ves los registros del padrón que administras.'}</p></div>
       <button className="teacher-logout" onClick={logout}><LogOut size={17}/> Cerrar sesión</button>
     </aside>
     <div className="teacher-workspace">
-      <header className="teacher-topbar"><span><BookOpen size={17}/> Portal docente <span className="muted">/ 2026-II</span></span><div>
+      <header className="teacher-topbar"><span><BookOpen size={17}/> {demo ? 'Portal docente · Prueba' : 'Portal docente'} <span className="muted">/ 2026-II</span></span><div>
         <div className="teacher-theme-switch" role="group" aria-label="Apariencia del portal docente">
           <button type="button" aria-label="Modo claro" aria-pressed={theme === 'light'} onClick={() => setTheme('light')} title="Modo claro"><Sun size={16}/><span>Claro</span></button>
           <button type="button" aria-label="Modo oscuro" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')} title="Modo oscuro"><Moon size={16}/><span>Oscuro</span></button>
         </div>
         <Link to={root + '/alertas'} className="teacher-notifications" aria-label={`Ver alertas: ${active.length} activas`}><Bell size={20}/>{active.length > 0 && <b>{active.length}</b>}</Link>
-        <span className="avatar" aria-label="Perfil docente">{demo ? 'DP' : initials(user?.email || 'Docente')}</span><span className="teacher-profile"><strong>{demo ? 'Docente de prueba' : user?.email}</strong><small>{demo ? 'Demostración local' : 'Docente autorizado'}</small></span>
+        {demo ? <span className="avatar" aria-hidden="true">{initials('Docente Prueba')}</span>
+          : <Link className="avatar" to="/cuenta?desde=docente" aria-label="Gestionar cuenta docente">{initials(email || 'Docente')}</Link>}
+        <span className="teacher-profile"><strong>{email}</strong><small>{demo ? 'Cuenta de prueba' : 'Docente autorizado'}</small></span>
       </div></header>
       <main id="teacher-content" className="teacher-main">
         <div className="teacher-toolbar">{showCourseFilter ? <label>Curso<select aria-label="Filtrar por curso" value={course} onChange={event => setCourse(event.target.value)}><option value="">Todos mis cursos</option>{courses.map(name => <option key={name}>{name}</option>)}</select></label> : <span className="teacher-course-context"><BookOpen size={17}/> Acompañamiento por curso</span>}<button className="button secondary" disabled={pending} onClick={() => { setError(''); void refresh().then(() => setNotice('Información actualizada.')).catch(() => setError('No se pudo actualizar. Revisa tu conexión.')); }}><RefreshCw size={15}/> Actualizar</button></div>
@@ -232,10 +207,10 @@ function RecordForm({ record, fixedCourse, pending, onSave, onCancel }: { record
       absences: Number(form.get('absences')), late: Number(form.get('late')) });
     if (ok) onCancel();
   }
-  return <section className="card teacher-editor"><h2>{record ? 'Actualizar datos académicos' : 'Registrar estudiante'}</h2><p className="teacher-subtitle">Datos de tu curso. No se crea una cuenta ni se envían invitaciones.</p>
+  return <section className="card teacher-editor"><h2>{record ? 'Actualizar datos académicos' : 'Registrar estudiante'}</h2><p className="teacher-subtitle">El correo institucional identifica al estudiante en el padrón del curso.</p>
     <form className="functional-form teacher-form" onSubmit={submit}>
       <label>Nombre completo<input name="name" required maxLength={120} defaultValue={record?.name}/></label>
-      <label>Correo institucional<input name="email" type="email" required maxLength={254} placeholder="estudiante@urp.edu.pe" defaultValue={record?.email}/></label>
+      <label>Correo institucional<input name="email" type="email" required maxLength={254} placeholder="estudiante@urp.edu.pe" defaultValue={record?.email} readOnly={Boolean(record)}/></label>
       <label className="teacher-form-wide">Curso y sección<input name="course" required maxLength={120} placeholder="Ej. Estadística · Grupo 03" defaultValue={fixedCourse || record?.course} readOnly={Boolean(fixedCourse)}/></label>
       <label>Nota actual (0–20)<input name="grade" type="number" min="0" max="20" step="0.01" placeholder="Sin evaluar" defaultValue={record?.grade ?? ''}/></label>
       <label>Clases dictadas<input name="sessions" type="number" required min="0" max="1000" defaultValue={record?.sessions ?? 0}/></label>

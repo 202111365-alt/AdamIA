@@ -66,7 +66,15 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(ownMemory.study_context, 'Estudio 30 minutos cada tarde.');
   await db.query('insert into public.adam_study_memory values ($1, $2) on conflict (user_id) do update set study_context = excluded.study_context', [identities.first, 'Prefiero ejemplos con ejercicios.']);
   assert.equal((await db.query('delete from public.adam_study_memory returning study_context')).rows[0].study_context, 'Prefiero ejemplos con ejercicios.');
-  const course = (await db.query("insert into public.adam_courses(name) values ('Curso de prueba') returning id")).rows[0].id;
+  await assert.rejects(db.query("insert into public.adam_courses(name) values ('Curso propio')"), { code: '42501' });
+  await db.exec('reset role');
+  const personal = (await db.query("insert into public.adam_courses(user_id, name) values ($1, 'Curso anterior') returning id", [identities.first])).rows[0].id;
+  await db.query('insert into public.adam_teachers(user_id) values ($1)', [identities.second]);
+  await db.query(`insert into public.adam_teacher_records(teacher_id, name, email, course, grade)
+    values ($1, 'Primera', 'primera@urp.edu.pe', 'Curso de prueba', 16)`, [identities.second]);
+  await as('authenticated', identities.first);
+  const course = (await db.query("select id from public.adam_courses where name = 'Curso de prueba'")).rows[0].id;
+  assert.equal((await db.query('select id from public.adam_courses where id = $1', [personal])).rows.length, 0);
   const task = (await db.query("insert into public.adam_tasks(course_id,title,due,priority,status) values ($1,'Entrega','2026-12-18','Alta','Pendiente') returning id", [course])).rows[0].id;
   assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega');
   await db.query("update public.adam_tasks set title = 'Entrega corregida' where id = $1", [task]);
@@ -75,9 +83,8 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await db.query("insert into public.adam_preferences(name,accent,sidebar_pinned) values ('Anto Pérez','#175d97',true)");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
   await db.query("insert into public.adam_study_sessions(date, minutes) values ('2026-12-01', 25)");
-  const grade = (await db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Parcial',16,60,'2026-12-01') returning id", [course])).rows[0].id;
-  await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), /ADAM_PESO_MAXIMO/);
-  await db.query("update public.adam_grades set weight = 65 where id = $1", [grade]);
+  const grade = (await db.query('select id from public.adam_grades where course_id = $1', [course])).rows[0].id;
+  await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), { code: '42501' });
   await db.query("insert into public.adam_reminders(task_id,remind_at) values ($1, '2026-12-17T23:00:00Z')", [task]);
   const saved = (await db.query("select public.adam_add_message(null, 'Pregunta de prueba') as entry")).rows[0].entry;
   const thread = saved.threadId;
@@ -122,8 +129,8 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(Number((await courseOutcome())[0].goal), 11);
   await db.query('update public.adam_courses set passing_grade = 12.5 where id = $1', [course]);
   assert.equal(Number((await courseOutcome())[0].goal), 12.5);
-  assert.equal(Number((await courseOutcome())[0].weight), 65);
-  assert.equal(Number((await courseOutcome())[0].contribution), 10.4);
+  assert.equal(Number((await courseOutcome())[0].weight), 100);
+  assert.equal(Number((await courseOutcome())[0].contribution), 16);
   await assert.rejects(db.query("update public.adam_chat_proposals set status = 'applied' where id = $1", [proposal]));
   await as('authenticated', identities.second);
   assert.deepEqual(await courseOutcome(), []);
@@ -141,9 +148,9 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await finishChat(replace.messageId, { kind: 'grade.update', gradeId: grade, score: 18, expectedScore: 16 }), true);
   await as('authenticated', identities.first);
   const gradeDraft = (await db.query("select id from public.adam_chat_proposals where kind = 'grade.update'")).rows[0].id;
-  await db.query('update public.adam_grades set score = 17 where id = $1', [grade]);
+  await assert.rejects(db.query('update public.adam_grades set score = 17 where id = $1', [grade]), { code: '42501' });
   assert.equal(await decide(gradeDraft, true), 'stale');
-  assert.equal(Number((await db.query('select score from public.adam_grades where id = $1', [grade])).rows[0].score), 17);
+  assert.equal(Number((await db.query('select score from public.adam_grades where id = $1', [grade])).rows[0].score), 16);
 
   const coreBatch = async actions => {
     await as('authenticated', identities.first);
@@ -154,14 +161,18 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
     await as('authenticated', identities.first);
     return (await db.query("select id from public.adam_chat_proposals where kind = 'core.batch' and status = 'pending'")).rows[0].id;
   };
-  const coreCourse = crypto.randomUUID();
+  const forbiddenBatch = await coreBatch([
+    { entity: 'memory', operation: 'create', id: crypto.randomUUID(), data: { title: 'Cambio bloqueado', content: 'Debe revertirse' } },
+    { entity: 'course', operation: 'create', id: crypto.randomUUID(), data: { name: 'Curso bloqueado' } },
+  ]);
+  assert.equal(await decide(forbiddenBatch, true), 'stale');
+  assert.equal((await db.query('select id from public.adam_memories')).rows.length, 0);
+  const coreCourse = course;
   const coreTask = crypto.randomUUID();
   const createCore = (entity, data, id = crypto.randomUUID()) => ({ entity, operation: 'create', id, data });
   const batch = await coreBatch([
-    createCore('course', { name: 'Álgebra Core' }, coreCourse),
     createCore('task', { course_id: coreCourse, title: 'Práctica Core', due: '2026-12-21', priority: 'Alta', status: 'En progreso', progress: 50 }, coreTask),
     createCore('event', { course_id: coreCourse, title: 'Clase Core', type: 'Clase', date: '2026-12-21', time: '12:30' }),
-    createCore('grade', { course_id: coreCourse, title: 'Parcial Core', score: 17, weight: 70, assessed_on: '2026-12-01' }),
     createCore('reminder', { task_id: coreTask, remind_at: '2026-12-20T10:00:00-05:00' }),
     createCore('resource', { course_id: coreCourse, title: 'Material Core', type: 'Nota', content: 'Capítulo seis' }),
     createCore('study', { date: '2026-12-21', minutes: 45 }),
@@ -170,11 +181,14 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await as('authenticated', identities.second);
   assert.equal(await decide(batch, true), 'missing');
   await as('authenticated', identities.first);
-  assert.equal((await db.query('select id from public.adam_courses where id = $1', [coreCourse])).rows.length, 0);
+  assert.equal((await db.query('select id from public.adam_tasks where id = $1', [coreTask])).rows.length, 0);
   assert.equal(await decide(batch, true), 'applied');
   assert.equal(await decide(batch, true), 'applied');
-  assert.equal((await db.query('select * from public.adam_events where course_id = $1', [coreCourse])).rows.length, 2);
+  assert.equal((await db.query('select * from public.adam_events where course_id = $1', [coreCourse])).rows.length, 4);
   assert.equal((await db.query('select * from public.adam_memories')).rows.length, 1);
+  await db.exec('reset role');
+  await db.query("update adam_private.ai_attempts set started_at = now() - interval '2 minutes'");
+  await as('authenticated', identities.first);
   const taskBefore = (await db.query('select to_jsonb(t) as row from public.adam_tasks t where id = $1', [coreTask])).rows[0].row;
   const staleBatch = await coreBatch([createCore('memory', { title: 'Revertir Core', content: 'No debe persistir' }),
     { entity: 'task', operation: 'update', id: coreTask, before: taskBefore, data: { status: 'Completada', progress: 100 } }]);
@@ -186,7 +200,7 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages', 'memories']) {
     assert.equal((await db.query(`select user_id from public.adam_${table}`)).rows.length, 0);
   }
-  assert.equal((await db.query('delete from public.adam_courses where id = $1 returning id', [course])).rows.length, 0);
+  await assert.rejects(db.query('delete from public.adam_courses where id = $1 returning id', [course]), { code: '42501' });
   assert.equal((await db.query("update public.adam_resources set title = 'Cambio ajeno' returning id")).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);

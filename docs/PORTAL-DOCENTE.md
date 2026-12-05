@@ -1,13 +1,14 @@
 # Portal docente y riesgo académico
 
-## Probar la interfaz
+## Acceder a los portales
 
-Con `npm run dev`, abre `/acceso`, selecciona **Soy profesor · Iniciar sesión aquí** y después **Probar portal docente**. También puedes abrir directamente `/docente/demo/acceso`.
+El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para configurar una contraseña, entra con un código y abre **Configuración → Gestionar sesión** en el portal del alumno, o abre la cuenta desde el avatar docente.
 
-- Correo: `profesor.demo@adamia.test`
-- Contraseña: `AdamIA-Demo2026!`
+El mismo formulario docente admite la cuenta de prueba `docente@urp.edu.pe`. Esa cuenta usa una sesión del navegador y abre un padrón ficticio con cambios guardados localmente. El asistente de prueba usa el análisis de datos del portal.
 
-Estas credenciales son públicas y solo abren una demostración local con nueve estudiantes ficticios y tres cursos: Estadística y Probabilidades, Matemática 1 y Arquitectura y Evolución de Software. No crean sesiones de Supabase ni conceden acceso docente real. La sesión de demostración se guarda en `sessionStorage`; el padrón y los seguimientos de prueba, en `localStorage`, separados de los datos reales. Los catálogos anteriores se actualizan sin borrar sus seguimientos. Se retiraron los avisos de demostración de la franja superior y del pie de la barra lateral; la cuenta sigue identificada como demostración local en su perfil.
+En **Mis cursos → Registrar estudiante**, el docente registra el correo institucional, el curso y la sección. El curso aparece en la cuenta que verifica ese correo, incluso si se registra después. Los cambios de nombre de curso y de nota se guardan en la misma transacción que el padrón. La vista del alumno se actualiza mediante Supabase Realtime y vuelve a consultar los datos cada 30 segundos o al volver a la ventana. La nota del padrón se muestra como nota actual sobre 20. Si el docente la deja vacía, la interfaz la muestra como pendiente de registro.
+
+El alumno consulta sus cursos y notas y puede marcar favoritos o ajustar su meta del simulador. La base de datos bloquea las escrituras del alumno y del asistente sobre las asignaciones y notas. Después de la migración, la vista muestra las asignaciones del padrón. Las filas anteriores de cursos y notas personales se conservan en la base de datos junto con sus relaciones con tareas y recursos.
 
 Recorrido sugerido:
 
@@ -21,7 +22,7 @@ El selector **Claro / Oscuro** de la barra superior cambia la apariencia del por
 
 ## Asistente IA docente
 
-La sección **Asistente IA** en `/docente/asistente` (o `/docente/demo/asistente` en la demostración) permite:
+La sección **Asistente IA** en `/docente/asistente` permite:
 
 - Priorizar estudiantes usando las notas, faltas y tardanzas registradas y explicar las señales.
 - Comparar cursos por proporción de estudiantes con indicadores y promedio registrado, sin juzgar la calidad del docente.
@@ -31,12 +32,12 @@ La sección **Asistente IA** en `/docente/asistente` (o `/docente/demo/asistente
 
 El asistente tiene dos modos, identificados explícitamente en cada respuesta:
 
-1. **Análisis de datos**: funciona en el navegador con reglas y plantillas, sin un modelo generativo ni llamadas a proveedores. Está disponible en la demo y en el portal real. Admite las consultas de apoyo descritas y pide aclaraciones cuando no identifica una persona. No se presenta como una respuesta generada por IA.
+1. **Análisis de datos**: funciona en el navegador con reglas y plantillas, sin un modelo generativo ni llamadas a proveedores. Admite las consultas de apoyo descritas y pide aclaraciones cuando no identifica una persona. No se presenta como una respuesta generada por IA.
 2. **IA generativa**: usa la función independiente `adam-teacher-chat`, que verifica la sesión institucional y el rol docente, relee el padrón autorizado mediante RLS y reutiliza los adaptadores del proveedor existente. No modifica AdamIA Core ni el asistente del estudiante. Requiere activación del servidor y un permiso explícito en la interfaz antes de compartir el contexto con el proveedor.
 
 El selector de curso y estudiante delimita el contexto. Una consulta que identifica de forma inequívoca un curso completo también puede enfocar el análisis de sus estudiantes. La prioridad no equivale a un diagnóstico, y el sistema no afirma una mejora o empeoramiento de notas porque el padrón actual no contiene una serie histórica. Las respuestas y los mensajes son propuestas: no se envían comunicaciones ni se cambian calificaciones o seguimientos automáticamente.
 
-La conversación permanece en la memoria de la página mientras se navega por el portal; se borra al recargar o cerrar sesión. No se almacena en las conversaciones personales del estudiante. Las respuestas anteriores conservan la etiqueta del contexto utilizado. La demo solo usa el modo de análisis de datos con estudiantes ficticios.
+La conversación permanece en la memoria de la página mientras se navega por el portal; se borra al recargar o cerrar sesión. No se almacena en las conversaciones personales del estudiante. Las respuestas anteriores conservan la etiqueta del contexto utilizado.
 
 ### Activar la IA generativa docente
 
@@ -75,30 +76,35 @@ Cambiar los motivos o el nivel de riesgo reabre el caso como pendiente. Si la no
 
 ## Activar los datos reales en Supabase
 
-El código y la migración están preparados; la demostración no aplica cambios al proyecto alojado.
-
-1. El responsable de la base de datos debe aplicar las migraciones pendientes en orden, incluida `supabase/migrations/20261204000100_adam_portal_docente.sql`, usando el flujo habitual del proyecto.
-2. El profesor debe iniciar sesión con su correo institucional verificado mediante el OTP existente. La configuración de envío de correo queda a cargo del trabajo independiente de autenticación.
-3. Un administrador debe autorizar ese usuario desde el SQL Editor. Sustituir el correo del ejemplo por el del profesor autorizado:
+1. Aplica las migraciones pendientes en orden en el proyecto compartido. La integración requiere `20261204000100_adam_portal_docente.sql`, `20261204000200_adam_docente_ia_limites.sql` y `20261205000100_adam_asignaciones.sql`. Usa el SQL Editor con acceso al proyecto o el flujo de migraciones del equipo con acceso a Postgres.
+2. Configura la URL y la clave publicable del proyecto en las variables de Vite. Si se comparte una clave secreta, rótala desde **Project Settings → API Keys**.
+3. El profesor verifica su correo institucional. Para habilitar el rol de la cuenta solicitada, el administrador ejecuta el siguiente SQL:
 
 ```sql
 insert into public.adam_teachers (user_id)
 select id
 from auth.users
-where lower(email) = 'docente.autorizado@urp.edu.pe'
+where lower(email) = '202411192@urp.edu.pe'
   and email_confirmed_at is not null
 on conflict (user_id) do nothing;
 ```
 
-4. El profesor entra por `/docente/acceso` y registra el padrón de sus cursos. Si el rol no está autorizado, se muestra **Acceso docente pendiente**.
+4. El profesor entra por `/docente/acceso` y registra el padrón. Para verificar la integración, entra en otra sesión de navegador con la cuenta del alumno, comprueba el curso asignado y vuelve a guardar una nota desde el portal docente.
 
 No incluir claves secretas en el frontend. La tabla de autorización no admite escrituras de `anon` ni `authenticated`. Para revocar el acceso sin borrar los registros, se debe gestionar una suspensión de la cuenta desde Supabase Auth; eliminar una fila de `adam_teachers` elimina en cascada sus registros docentes, por lo que esa operación no debe usarse como suspensión temporal.
+
+## Cargar el padrón inicial de Sebastian Madrid
+
+1. Aplica las migraciones pendientes, incluida `20261205000100_adam_asignaciones.sql`.
+2. En **Authentication → Users**, asegúrate de que exista la cuenta docente `202411192@urp.edu.pe` con el correo verificado. Si todavía no existe `202411190@urp.edu.pe`, crea la cuenta con la contraseña inicial acordada. Si la cuenta de Sebastian ya existe, su titular puede configurar la contraseña desde **Gestionar sesión** después de entrar con un código de correo.
+3. Ejecuta [padron-sebastian-madrid.sql](../supabase/fixtures/padron-sebastian-madrid.sql) en el SQL Editor del proyecto. El script habilita al profesor y carga los tres cursos a su cargo. Cada curso incluye a Sebastian y dos compañeros de ejemplo. Los compañeros son registros del padrón, sin cuentas de acceso.
+4. Tras verificar el correo del alumno, abre **Mis cursos** y **Calificaciones** con la cuenta de Sebastian. Las notas iniciales son **16/20** en Matemática Discreta, **17/20** en Taller de Proyectos 2 y **18/20** en Arquitectura y Evolución de Software. Puedes ejecutar la carga otra vez sin duplicar registros ni reemplazar notas existentes.
 
 ## Permisos y límites de esta entrega
 
 Las tablas nuevas son `adam_teachers`, `adam_teacher_rules`, `adam_teacher_records`, `adam_teacher_alerts` y `adam_teacher_followups`. Todas tienen RLS. Cada profesor administra únicamente su propio padrón. Una cuenta institucional verificada no recibe automáticamente el rol docente.
 
-Los estudiantes no pueden asignarse el rol, editar registros docentes ni escribir alertas o seguimientos. Las alertas se calculan mediante disparadores de PostgreSQL y el seguimiento pasa por una función que verifica al profesor y el caso. No se cambia ninguna política de las tablas personales existentes. Los profesores no obtienen acceso a conversaciones, recuerdos, notas privadas o archivos personales del estudiante.
+Los estudiantes no pueden asignarse el rol, editar registros docentes ni escribir alertas o seguimientos. Las alertas se calculan mediante disparadores de PostgreSQL y el seguimiento pasa por una función que verifica al profesor y el caso. Los cursos y calificaciones usan políticas de lectura para el alumno asignado. Las tareas y recursos personales conservan sus permisos. Los profesores no obtienen acceso a conversaciones, recuerdos, notas privadas o archivos personales del estudiante.
 
 Esta entrega usa **datos académicos registrados por el profesor**. No importa automáticamente las notas personales que un estudiante añade a su asistente, no integra el sistema oficial de la universidad y no publica recomendaciones en la vista del estudiante. Las notificaciones son internas al portal, sin envío de correo al docente. La conexión con AdamIA Core y las demás funciones existentes se conserva sin cambios.
 
@@ -106,4 +112,4 @@ Esta entrega usa **datos académicos registrados por el profesor**. No importa a
 
 `npm run build` comprueba TypeScript y genera la aplicación. `npm test` incluye pruebas de límites de riesgo, ciclo del caso, migraciones PostgreSQL, autorización docente, bloqueo de cuentas sin verificar, aislamiento entre profesores y estudiantes, seguimiento atómico y protección de los datos personales existentes.
 
-La comprobación local en Chrome verificó acceso con las credenciales de demostración, navegación a alertas, guardado del plan de apoyo y resolución automática al corregir nota y asistencia, conservando el historial. No se han probado sesiones docentes ni datos reales contra el Supabase alojado.
+Las pruebas PostgreSQL comprueban la asignación antes de verificar el correo, el aislamiento entre alumnos, la actualización de notas y el rechazo de escrituras directas y de propuestas antiguas del asistente.

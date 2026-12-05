@@ -90,9 +90,11 @@ export async function handleAdamChat(request: Request, local = false) {
     const academic = privateInput && prefs?.chat_academic === true;
     const memory = privateInput && prefs?.chat_history === true;
     const shareStudyMemory = privateInput && prefs?.chat_study_memory === true;
-    const core = coreEnabled && !files.length && wantsCore(source.content);
+    const accountRequest = !files.length && wantsCore(question);
+    const core = coreEnabled && accountRequest;
     const canUseCoreEntity = (entity: string) => entity === 'memory' ? shareStudyMemory : academic;
-    const allowProposals = !coreEnabled && academic && !files.length;
+    const allowProposals = !coreEnabled && academic && accountRequest
+      && /\b(?:crea|crear|agrega|agregar|añade|añadir|registra|registrar)\b[\s\S]*\b(?:una |la |mi )?tarea\b/i.test(question);
     const privateContext = academic || memory || shareStudyMemory || files.length > 0;
     const route = modelCandidates(defaultProvider, hosted, { text: question, actions: core, files: files.length,
       privateInput: privateContext, images: !vision && files.some(file => file.mimeType.startsWith('image/')) });
@@ -136,10 +138,12 @@ export async function handleAdamChat(request: Request, local = false) {
       }], undefined, 65_000, coreSchema, { signal: request.signal });
       const interpreted = parseCorePlan(output);
       const actions = groundCorePlan(interpreted.actions, source.content);
-      if (!actions.length) return await finish(interpreted.question || 'Indica la acción y el registro que quieres consultar o cambiar.', null);
-      if (actions.some(action => !canUseCoreEntity(action.entity))) return await finish('Habilita el permiso de contexto académico o de memoria de estudio correspondiente en Configuración → Privacidad.', null);
-      const prepared = await prepareCore(db, user.id, actions, academic ? selectedCourse : undefined);
-      return await finish(prepared.answer || 'Indica qué necesitas hacer con el registro.', prepared.proposal);
+      if (actions.length) {
+        if (actions.some(action => !canUseCoreEntity(action.entity))) return await finish('Habilita el permiso de contexto académico o de memoria de estudio correspondiente en Configuración → Privacidad.', null);
+        const prepared = await prepareCore(db, user.id, actions, academic ? selectedCourse : undefined);
+        return await finish(prepared.answer || 'Indica qué necesitas hacer con el registro.', prepared.proposal);
+      }
+      if (interpreted.question) return await finish(interpreted.question, null);
     }
     const streamReply = payload.stream === true && !allowProposals && route.some(candidate => candidate.kind !== 'gemini');
     const respond = async (delivery: GenerationOptions) => {
@@ -159,14 +163,15 @@ export async function handleAdamChat(request: Request, local = false) {
       const evidence = { fechaLocal: limaDate(), academico: context?.facts || null, memoriaAutorizada: history.memory,
         preferenciasDeEstudio: studyContext, ...(files.length && { adjuntos: extracted }),
         ...(observations && { observacionesVisuales: observations.slice(0, 3600) }), cambiosAutorizados: allowProposals };
-      const focusedMemory = local && !academic && !memory && Boolean(studyContext) && !files.length;
+      const focusedMemory = local && !academic && !memory && Boolean(studyContext) && !files.length
+        && /\b(?:plan de estudio|horario de estudio|cuando estudiar)\b/i.test(question.normalize('NFD').replace(/\p{Diacritic}/gu, ''));
       const rawMedia = observations ? [] : visual;
       const usable = rawMedia.length ? route.filter(candidate => rawMedia.every(file =>
         file.mimeType === 'application/pdf' ? candidate.kind === 'gemini' : candidate.images)) : route;
       const output = await generateRouted(usable, chatInstruction(academic, allowProposals, focusedMemory, streamReply), [...history.turns, {
         role: 'user', content: studentTurn(evidence, question, focusedMemory),
-      }], rawMedia, files.length ? 55_000 : 40_000, !streamReply && academic && !rawMedia.length, delivery);
-      const { answer, proposal } = modelResult(output, context?.courses || [], context?.grades || [], allowProposals);
+      }], rawMedia, files.length ? 55_000 : 40_000, allowProposals && !rawMedia.length, delivery);
+      const { answer, proposal } = modelResult(output, context?.courses || [], allowProposals);
       if (!answer) return json({ error: 'El modelo no entregó una respuesta utilizable. Tu consulta sigue guardada.' }, 502, cors);
       return await finish(answer, proposal);
     };

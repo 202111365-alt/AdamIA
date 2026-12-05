@@ -4,7 +4,11 @@
 
 El selector funciona en el servidor sin gastar una consulta en clasificar. GPT-OSS 20B atiende solicitudes breves. GPT-OSS 120B es el candidato para matemáticas, programación, varias acciones y análisis de documentos. Los modelos tienen presupuestos separados de 1400 y 3200 tokens de salida. Ante una cuota agotada o un fallo recuperable, AdamIA puede pasar al proveedor base configurado si todavía no mostró texto. El modelo base sigue siendo el local en desarrollo.
 
-Las respuestas conversacionales compatibles llegan por SSE. AdamIA guarda la respuesta completa una vez y conserva las propuestas de Core como lotes que deben confirmarse. Los recuerdos siguen siendo privados y se recuperan por relevancia para la pregunta. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
+Las preguntas de tutoría van al modelo conversacional. Core interpreta las órdenes de consulta o cambio de registros. Las respuestas conversacionales compatibles llegan por SSE. AdamIA guarda la respuesta completa una vez y conserva las propuestas de Core como lotes que deben confirmarse. Los recuerdos se recuperan por relevancia para la pregunta. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
+
+El análisis de datos del alumno puede calcular notas y metas y listar próximos exámenes y tareas pendientes usando los registros visibles en su portal. Funciona aunque la IA generativa esté desconectada y muestra sus respuestas durante la sesión. El asistente docente también puede volver al análisis del padrón cuando una consulta compatible falla en el proveedor.
+
+Para probar las funciones alojadas desde Vite, usa `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. El administrador debe agregar el origen exacto, como `http://localhost:5173`, a `ADAM_APP_ORIGIN` y desplegar `adam-chat` y `adam-teacher-chat` con un proveedor configurado. Si usas desarrollo local con `VITE_ADAM_AI_LOCAL=true`, inicia el backend de desarrollo y el modelo configurado.
 
 | Proveedor | Uso previsto sin contratar un plan | Privacidad documentada |
 | --- | --- | --- |

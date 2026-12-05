@@ -16,12 +16,15 @@ const events = (...lines) => new Response(lines.map(line => `data: ${line}\r\n\r
 test('selecciona el modelo por dificultad y conserva el límite de privacidad', () => {
   assert.equal(modelTier({ text: '¿Qué es un examen parcial?' }), 'fast');
   assert.equal(modelTier({ text: 'Demuestra la convergencia del algoritmo.' }), 'deep');
+  assert.equal(modelTier({ text: 'Resuelve mi ejercicio sobre relaciones de equivalencia.' }), 'deep');
   assert.equal(modelTier({ text: 'Crea un curso y agrega una tarea.', actions: true }), 'deep');
   assert.equal(modelTier({ text: 'Compara el contenido.', files: 2 }), 'deep');
   assert.equal(modelCandidates(qwen, groq, { text: 'Hola' })[0].model, 'openai/gpt-oss-20b');
   assert.equal(modelCandidates(qwen, groq, { text: 'Calcula esta integral' })[0].model, 'openai/gpt-oss-120b');
   assert.deepEqual(modelCandidates(qwen, groq, { text: 'Mis notas', privateInput: true }), [qwen]);
   assert.deepEqual(modelCandidates(null, groq, { text: 'Mi PDF', privateInput: true, files: 1 }), []);
+  assert.deepEqual(modelCandidates(null, groq, { text: 'Resuelve este ejercicio' }).map(item => item.model),
+    ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
   assert.deepEqual(modelCandidates(qwen, groq, { text: 'Mira', images: true }), []);
   const cloudflare = hostedModels(env({
     ADAM_AI_ROUTE_PROVIDER: 'cloudflare', ADAM_AI_CLOUDFLARE_API_TOKEN: 'prueba',

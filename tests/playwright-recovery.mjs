@@ -113,6 +113,23 @@ export default async function checkRecovery(browser, app) {
         await serverSearch;
         assert.equal(searchedServer, true);
         await page.getByRole('link', { name: /Alumno 1001/ }).waitFor();
+        const nav = page.getByRole('navigation', { name: 'Navegación docente', exact: true });
+        await nav.getByRole('link', { name: 'Asistente IA', exact: true }).click();
+        await page.getByLabel('Tu consulta al asistente docente').fill('que cursos estoy llevando');
+        await page.getByRole('button', { name: 'Enviar consulta', exact: true }).click();
+        await page.locator('.teacher-ai-message.assistant').getByText(/Tienes 1 curso asignado[\s\S]*Curso QA/).waitFor();
+        await nav.getByRole('link', { name: 'Configuración', exact: true }).click();
+        await page.getByLabel('Tema', { exact: true }).selectOption('dark');
+        await page.getByLabel('Color de acento').fill('#295aa1');
+        await page.getByRole('button', { name: 'Aplicar color' }).click();
+        await page.reload();
+        await page.locator('.teacher-app[data-theme="dark"][data-custom-accent="true"]').waitFor();
+        assert.equal(await page.getByLabel('Color de acento').inputValue(), '#295aa1');
+        assert.equal(await page.locator('.teacher-app').evaluate(node => getComputedStyle(node).getPropertyValue('--canvas').trim()), '#1b1d21');
+        await page.getByRole('button', { name: 'Restablecer color' }).click();
+        await page.getByRole('button', { name: 'Modo claro' }).click();
+        await page.locator('.teacher-app[data-theme="light"]:not([data-custom-accent])').waitFor();
+        assert.equal(await page.getByLabel('Tema', { exact: true }).inputValue(), 'light');
       }
       await page.getByRole('link', { name: teacher ? 'Perfil y contraseña docente' : 'Mi perfil', exact: true }).click();
       if (!teacher) await page.getByRole('link', { name: 'Cuenta y contraseña', exact: true }).click();

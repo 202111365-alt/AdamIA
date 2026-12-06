@@ -155,6 +155,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await b('Aplicar cambio').click();
     await tab.getByText('Cambio aplicado.', { exact: true }).waitFor();
     check(decisions.length === 1 && decisions[0].proposal_id === drafts[0].id && decisions[0].approve === true, 'La confirmación no correspondió a la propuesta');
+    await tab.getByLabel('Tu pregunta').fill('dime que cursos llevo');
+    await b('Enviar consulta').click();
+    await tab.getByText(/Llevas 1 curso en AdamIA:[\s\S]*Cálculo/).waitFor();
+    check(submissions.length === 2, 'La lista de cursos usó una llamada al modelo');
     check(errors.length === 0, 'Errores del navegador');
     return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true, persistedPrivacy: true, widths: [1440, 768, 390] };
   } catch (error) {

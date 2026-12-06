@@ -1,33 +1,32 @@
 :is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) {
-  --border: #ffffff25;
-  background: var(--campus-nav);
-  color: var(--campus-nav-text);
+  background: var(--rail);
+  color: var(--text);
 }
 
 :is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(.brand-mark, .institution-mark) {
-  background: var(--campus-paper);
-  color: var(--campus-nav);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
-:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) .brand strong span { color: var(--campus-gold); }
-:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(small, .nav-group p, .teacher-eyebrow) { color: var(--campus-nav-muted); }
-:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(nav a, .rail-pin, .teacher-logout) { color: var(--campus-nav-text); }
+:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) .brand strong span { color: var(--accent-text); }
+:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(small, .nav-group p, .teacher-eyebrow) { color: var(--muted); }
+:is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(nav a, .rail-pin, .teacher-logout) { color: var(--text); }
 :is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(nav a:hover, .rail-pin:hover, .rail-pin[aria-pressed='true'], .teacher-logout:hover) {
-  background: #ffffff12;
-  color: var(--campus-paper);
+  background: var(--hover);
+  color: var(--text);
 }
 
 :is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) nav a[aria-current] {
-  background: #ffffff18;
-  border-color: #ffffff22;
-  box-shadow: inset 3px 0 var(--campus-gold);
-  color: var(--campus-paper);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: inset 3px 0 var(--accent-text);
+  color: var(--text);
   font-weight: 650;
 }
 
 :is(.rail-slot .sidebar, .teacher-app .teacher-sidebar) :is(:focus-visible, .rail-pin[aria-pressed='true'] svg) {
-  outline-color: var(--campus-gold);
-  color: var(--campus-paper);
+  outline-color: var(--accent-text);
+  color: var(--text);
 }
 
 .teacher-app .teacher-sidebar .teacher-logout { margin-top: 0; }
@@ -36,7 +35,7 @@
 :is(.workspace .topbar, .teacher-app .teacher-topbar) {
   min-height: 68px;
   background: var(--surface);
-  border-top: 3px solid var(--campus-green);
+  border-top: 3px solid var(--accent-border);
 }
 
 .topbar .breadcrumb > span, .teacher-topbar > span { font-weight: 600; }
@@ -56,10 +55,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(154px, .82fr);
   align-items: center;
   gap: 24px;
-  border: 1px solid #ffffff18;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--campus-green);
-  color: var(--campus-paper);
+  background: var(--surface-raised);
+  color: var(--text);
   padding: clamp(20px, 2.1vw, 32px);
 }
 
@@ -69,14 +68,14 @@
   width: 43px;
   height: 43px;
   margin-bottom: 15px;
-  border: 1px solid #edc98845;
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
-  background: #ffffff0c;
-  color: var(--campus-gold);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .campus-panel h2 { font-size: clamp(23px, 2.5vw, 34px); text-wrap: balance; }
-.campus-panel p { color: var(--campus-nav-text); margin-top: 9px; max-width: 34ch; }
+.campus-panel p { color: var(--text); margin-top: 9px; max-width: 34ch; }
 .campus-panel-links { display: grid; gap: 7px; }
 .campus-panel-links a {
   display: grid;
@@ -85,16 +84,16 @@
   align-items: center;
   min-height: 43px;
   padding: 8px 10px;
-  border: 1px solid #ffffff32;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #ffffff0b;
+  background: var(--surface);
   font-size: 12px;
   font-weight: 600;
 }
-.campus-panel-links a:first-child { background: var(--campus-paper); color: var(--campus-nav); border-color: var(--campus-paper); }
-.campus-panel-links a:hover { background: #ffffff1f; }
-.campus-panel-links a:first-child:hover { background: var(--campus-gold); }
-.campus-panel-links a:focus-visible { outline-color: var(--campus-gold); }
+.campus-panel-links a:first-child { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-border); }
+.campus-panel-links a:hover { background: var(--hover); }
+.campus-panel-links a:first-child:hover { background: var(--hover); }
+.campus-panel-links a:focus-visible { outline-color: var(--accent-text); }
 
 .campus-agenda h2, .teacher-app .section-head > h2 { font-size: 18px; }
 .campus-course-list { display: grid; }
@@ -127,8 +126,8 @@
 .dashboard-metrics .metric-arrow { top: 10px; right: 10px; }
 :is(.dashboard-metrics .metric, .teacher-app .teacher-metric):hover { border-color: var(--accent-border); background: var(--surface-raised); }
 
-.auth-shell { border-top: 5px solid var(--campus-green); background: var(--canvas); }
-.auth-shell .auth-card { padding: clamp(20px, 5vw, 36px); border-top: 3px solid var(--campus-green); }
+.auth-shell { border-top: 5px solid var(--accent-border); background: var(--canvas); }
+.auth-shell .auth-card { padding: clamp(20px, 5vw, 36px); border-top: 3px solid var(--accent-border); }
 .auth-brand small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
 .assistant-content .assistant-welcome h2 { font-size: clamp(24px, 3vw, 33px); }
 :is(.assistant-welcome .hero-symbol, .teacher-app .teacher-ai-orbit) {

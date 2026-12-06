@@ -1,14 +1,14 @@
-:root[data-custom-accent] {
-  --accent: var(--student-accent);
-  --accent-ink: var(--student-ink);
-  --accent-text: var(--student-accent-dark);
+[data-custom-accent] {
+  --accent: var(--custom-accent);
+  --accent-ink: var(--custom-ink);
+  --accent-text: var(--custom-accent-light);
   --accent-soft: color-mix(in srgb, var(--accent-text) 10%, var(--surface));
   --accent-border: color-mix(in srgb, var(--accent-text) 34%, var(--border));
   --chart-bar: color-mix(in srgb, var(--accent-text) 27%, var(--surface-raised));
 }
 
-:root[data-custom-accent][data-theme='light'] {
-  --accent-text: var(--student-accent-light);
+[data-custom-accent][data-theme='dark'] {
+  --accent-text: var(--custom-accent-dark);
   --accent-soft: color-mix(in srgb, var(--accent-text) 8%, var(--surface));
   --chart-bar: color-mix(in srgb, var(--accent-text) 42%, var(--surface-raised));
 }

@@ -187,7 +187,7 @@ export default function Assistant() {
       chooseThread(saved.threadId);
       setMessage('');
       setFiles([]);
-      const answer = !files.length
+      const answer = !files.length && !(academicIntent(prompt) === 'plan' && canUsePlanner(prompt))
         ? studentDataAnswer(data, prompt, course?.id, undefined, previousQuestionFor()) : null;
       if (answer) {
         setDataAnswers(current => ({ ...current, [saved.messageId]: answer }));
@@ -216,7 +216,7 @@ export default function Assistant() {
 
   async function requestAnswer(conversationId: string, messageId: string, attachments: File[], question: string) {
     if (generating) return;
-    const localAnswer = !attachments.length
+    const localAnswer = !attachments.length && !(academicIntent(question) === 'plan' && canUsePlanner(question))
       ? studentDataAnswer(data, question, course?.id, undefined, previousQuestionFor(messageId)) : null;
     if (localAnswer) {
       setDataAnswers(current => ({ ...current, [messageId]: localAnswer }));
@@ -301,7 +301,7 @@ export default function Assistant() {
           {thread && <button className="icon-button danger" disabled={busy} aria-label="Eliminar conversación" onClick={() => setRemoving(true)}><Trash2 size={16}/></button>}</div>}
       </div>
       {historyError && <p role="alert" className="notice">{historyError}</p>}
-      {(threadId || historyError) && <button type="button" className="button secondary chat-reload" disabled={busy} onClick={() => void reloadHistory()}>Recargar historial</button>}
+      {(historyError || /recarga(?:r)? (?:el )?historial/i.test(status)) && <button type="button" className="button secondary chat-reload" disabled={busy} onClick={() => void reloadHistory()}>Recargar historial</button>}
       {threadId && !thread && !loadingThreads && !historyError && <p role="status">La conversación solicitada no está disponible.</p>}
       {thread && !historyReady && !status && <p role="status">Cargando mensajes…</p>}
       {thread ? <div ref={historyPanel} className="assistant-history" role="region" tabIndex={0} aria-label="Mensajes de la conversación"

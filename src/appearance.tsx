@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useData } from './store';
 
 const DEFAULT_ACCENT = '#23624f';
@@ -50,13 +50,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!accent) return;
     const root = document.documentElement;
-    const color = accent;
-    const tokens = {
-      '--student-accent': color,
-      '--student-ink': contrast(color, '#000000') >= contrast(color, '#ffffff') ? '#000000' : '#ffffff',
-      '--student-accent-dark': readableAccent(color, '#244437'),
-      '--student-accent-light': readableAccent(color, '#e6f0e9'),
-    };
+    const tokens = accentTokens(accent);
     Object.entries(tokens).forEach(([key, value]) => root.style.setProperty(key, value));
     root.dataset.customAccent = 'true';
     return () => {
@@ -72,6 +66,16 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   }}>{children}</AppearanceContext.Provider>;
 }
 
+export function accentTokens(color: string | null) {
+  if (!color || !colorPattern.test(color)) return {};
+  return {
+    '--custom-accent': color,
+    '--custom-ink': contrast(color, '#000000') >= contrast(color, '#ffffff') ? '#000000' : '#ffffff',
+    '--custom-accent-dark': readableAccent(color, '#3a3e45'),
+    '--custom-accent-light': readableAccent(color, '#e8ebef'),
+  };
+}
+
 export function useAppearance() {
   const appearance = useContext(AppearanceContext);
   if (!appearance) throw new Error('AppearanceProvider is required');
@@ -83,14 +87,15 @@ export function AccentSetting() {
   return <AccentInput key={accent || DEFAULT_ACCENT} accent={accent} setAccent={setAccent}/>;
 }
 
-function AccentInput({ accent, setAccent }: { accent: string | null; setAccent: (color: string | null) => void }) {
+export function AccentInput({ accent, setAccent }: { accent: string | null; setAccent: (color: string | null) => void }) {
+  const id = useId();
   const [draft, setDraft] = useState(accent || DEFAULT_ACCENT);
   const current = accent || DEFAULT_ACCENT;
   return <div className="accent-setting">
-    <label htmlFor="student-accent">Color de acento</label>
+    <label htmlFor={id}>Color de acento</label>
     <div className="accent-setting-controls">
-      <input id="student-accent" type="color" value={draft} onChange={event => setDraft(event.target.value)}/>
-      <output htmlFor="student-accent">{draft.toUpperCase()}</output>
+      <input id={id} type="color" value={draft} onChange={event => setDraft(event.target.value)}/>
+      <output htmlFor={id}>{draft.toUpperCase()}</output>
       <button type="button" className="button secondary" disabled={draft === current} onClick={() => setAccent(draft)}>Aplicar color</button>
       <button type="button" className="button secondary" disabled={!accent} onClick={() => setAccent(null)}>Restablecer color</button>
     </div>

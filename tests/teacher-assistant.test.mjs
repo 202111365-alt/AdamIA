@@ -42,6 +42,20 @@ test('contexto por curso y estudiante no mezcla fichas ni comentarios, incluido 
   assert.equal(evidence.students.find(row => row.id === ids[1]).grade, null);
 });
 
+test('docente obtiene su catálogo y prioriza el curso de Arquitectura sin inferir una tendencia', () => {
+  const data = sample();
+  const name = 'Arquitectura y Evolución de Software';
+  const revised = { ...data, records: data.records.map(row => row.course === 'Cálculo II' ? { ...row, course: name } : row) };
+  const catalog = teacherDataAnswer(revised, 'que cursos estoy llevando');
+  assert.equal(catalog.intent, 'course-list');
+  assert.match(catalog.text, /• Arquitectura y Evolución de Software[\s\S]*• Estadística/);
+  const current = teacherDataAnswer(revised, `dime que estudiantes estan peor en mi curso de ${name}`);
+  assert.equal(current.intent, 'priority');
+  assert.deepEqual(current.recordIds, [ids[0]]);
+  assert.equal(teacherDataAnswer(revised, `¿Qué estudiantes han empeorado en el curso de ${name}?`).intent, 'trend');
+  assert.equal(teacherDataAnswer(revised, '¿Qué es una arquitectura hexagonal?').intent, 'help');
+});
+
 test('redacta borradores sin enviarlos, pide aclaraciones y no inventa tendencias', () => {
   const data = sample();
   const before = JSON.stringify(data);

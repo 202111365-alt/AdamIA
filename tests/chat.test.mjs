@@ -33,6 +33,9 @@ test('el alumno obtiene una recomendación y puede preguntar por la nota más ba
     ],
   };
   const question = 'Mira mis notas que tengoy dime en que curso deberia estudiar mas';
+  assert.match(studentDataAnswer(data, 'dime que cursos llevo'), /Llevas 4 cursos[\s\S]*• Arquitectura y Evolución de Software[\s\S]*• Sin evaluación/);
+  assert.match(studentDataAnswer(data, 'dime como mejoro mis notas'), /Empieza por Arquitectura[\s\S]*1\. Dedica[\s\S]*2\. Practica/);
+  assert.match(studentDataAnswer(data, 'dime cual es mi nota mas baja y que puedo hacer para mejorarla'), /nota más baja[\s\S]*2\. Practica/);
   assert.match(studentDataAnswer(data, question), /Prioriza Arquitectura y Evolución de Software/);
   assert.match(studentDataAnswer(data, 'que me recomiendas que haga para mejorar?', undefined, undefined, question),
     /Empieza por Arquitectura y Evolución de Software.*9\/20/);

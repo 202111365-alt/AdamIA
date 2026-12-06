@@ -12,6 +12,7 @@ const limaDay = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima
 const gradeTopic = /\b(?:mi (?:nota|promedio)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|que nota (?:minima )?necesito|curso (?:estoy|voy) (?:peor|mejor))\b/;
 const lowestCourse = /\b(?:(?:en )?(?:que curso|cual)(?: curso)? (?:estoy|voy|me va) peor|(?:peor|menor|mas baja) nota|nota mas baja|(?:que curso|cual) (?:deberia|debo|necesito) (?:estudiar|reforzar|priorizar|enfocarme)|(?:prioriz\w*|reforz\w*) (?:mis )?cursos)\b/;
 const highestCourse = /\b(?:(?:en )?(?:que curso|cual)(?: curso)? (?:estoy|voy|me va) mejor|(?:mejor|mayor|mas alta) nota|nota mas alta)\b/;
+const courseList = /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista(?:me)?|muestra(?:me)?|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas)|^(?:mis cursos|mis materias)$)\b/;
 
 export function studentDataAnswer(data: AppData, question: string, selectedCourseId?: string, today = limaDay(), previousQuestion = '') {
   const text = normalize(question.trim()).replace(/^[¿¡]+/, '');
@@ -21,14 +22,19 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
   const exams = /\b(?:proximos? examen(?:es)?|que examenes tengo|cuando (?:es|son) (?:mi|mis) examen\w*)\b/.test(text);
   const previous = normalize(previousQuestion);
   const previousGradeTopic = gradeTopic.test(previous) || lowestCourse.test(previous) || highestCourse.test(previous);
-  const advice = /\b(?:que (?:me )?recomiendas|que (?:hago|puedo hacer)|como (?:puedo )?mejorar|dame (?:consejos|un plan))\b/.test(text)
+  const advice = /\b(?:que (?:me )?recomiendas|que (?:hago|puedo hacer)|como (?:puedo )?(?:mejorar|mejoro|subir|subo)|dame (?:consejos|un plan))\b/.test(text)
     && (previousGradeTopic || gradeTopic.test(text));
   const compareLow = lowestCourse.test(text) || (previousGradeTopic && /\b(?:estoy|voy|me va) peor\b/.test(text));
   const compareHigh = highestCourse.test(text) || (previousGradeTopic && /\b(?:estoy|voy|me va) mejor\b/.test(text));
   const goal = /\b(?:que nota (?:minima )?necesito|nota minima para (?:llegar|aprobar|alcanzar))\b/.test(text)
     || (previousGradeTopic && /\bcuanto necesito\b/.test(text));
   const grades = gradeTopic.test(text) || compareLow || compareHigh;
-  if (!tasks && !exams && !goal && !grades && !advice) return null;
+  const catalog = courseList.test(phrase(text));
+  if (!tasks && !exams && !goal && !grades && !advice && !catalog) return null;
+  if (catalog && !tasks && !exams && !goal && !grades && !advice) {
+    return data.courses.length ? `Llevas ${data.courses.length} ${data.courses.length === 1 ? 'curso' : 'cursos'} en AdamIA:\n${data.courses.map(course => `• ${course.name}`).join('\n')}`
+      : 'Todavía no tienes cursos asignados en AdamIA.';
+  }
 
   const selected = data.courses.find(course => course.id === selectedCourseId);
   const query = ` ${phrase(text)} `;
@@ -57,21 +63,24 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
   const courseLabel = (id?: string) => data.courses.find(course => course.id === id)?.name;
   const items: string[] = [];
 
-  if (advice && !compareLow && !compareHigh) {
-    const lowest = ranked[0];
-    if (!lowest) return 'Empieza por revisar qué evaluación viene primero y pide a tu docente los criterios de la próxima entrega.';
-    const course = lowest.course;
+  function studyAdvice(entry?: (typeof ranked)[number]) {
+    if (!entry) return 'Empieza por revisar qué evaluación viene primero y pide a tu docente los criterios de la próxima entrega.';
+    const { course, score } = entry;
     const unit = course.units?.[0];
-    const task = data.tasks.filter(item => item.courseId === course.id && item.status !== 'Completada')
+    const task = data.tasks.filter(item => item.courseId === course.id && item.status !== 'Completada' && item.due >= today)
       .sort((a, b) => a.due.localeCompare(b.due))[0];
+    const exam = data.events.filter(item => item.courseId === course.id && item.type === 'Examen' && item.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
     return [
-      `Empieza por ${course.name}. Tu nota registrada ahí es ${decimal.format(lowest.score)}/20.`,
+      `Empieza por ${course.name}. Tu nota registrada ahí es ${decimal.format(score)}/20.`,
       '1. Dedica 20 minutos a revisar la última evaluación. Anota dos errores y por qué ocurrieron.',
       `2. Practica durante 30 minutos ${unit ? `la unidad «${unit}»` : 'los temas donde encontraste esos errores'}. Resuelve un ejercicio sin mirar la solución y corrígelo al final.`,
-      task ? `3. Aplica lo que practicaste a «${task.title}» y revisa la fecha de entrega.`
-        : '3. Al día siguiente, intenta un ejercicio parecido sin apuntes. Si repites un error, lleva esa duda a clase o tutoría.',
+      exam && (!task || exam.date <= task.due) ? `3. Antes de «${exam.title}» del ${dateLabel(exam.date)}, haz un simulacro corto y revisa tus errores.`
+        : task ? `3. Aplica lo que practicaste a «${task.title}», que se entrega el ${dateLabel(task.due)}.`
+          : '3. Al día siguiente, intenta un ejercicio parecido sin apuntes. Si repites un error, lleva esa duda a clase o tutoría.',
     ].join('\n');
   }
+  if (advice && !compareLow && !compareHigh && !goal) return studyAdvice(ranked[0]);
 
   if (compareLow || compareHigh) {
     const edge = compareLow ? ranked[0] : ranked[ranked.length - 1];
@@ -88,9 +97,10 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
     items.push([
       lead,
       remainder.length ? `Para comparar: ${remainder.map(row => `${row.course.name} ${decimal.format(row.score)}/20`).join(' · ')}.` : '',
-      compareLow && tied.length < ranked.length ? `Prioriza ${names}. Revisa los temas donde tuviste errores y practica un ejercicio de cada uno.` : '',
+      compareLow && !advice && tied.length < ranked.length ? `Prioriza ${names}. Revisa los temas donde tuviste errores y practica un ejercicio de cada uno.` : '',
       ranked.length < courses.length ? 'La comparación incluye los cursos con nota registrada.' : '',
     ].filter(Boolean).join('\n'));
+    if (advice) items.push(studyAdvice(edge));
     if (!tasks && !exams && !goal) return items.join('\n\n');
   }
 

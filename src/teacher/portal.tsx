@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Activity, ArrowUpRight, Bell, BookOpen, CheckCircle2, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Sun, Users } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, BookOpen, CheckCircle2, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, Plus, RefreshCw, Search, Settings, Settings2, ShieldCheck, Sparkles, Sun, Users } from 'lucide-react';
 import { useAuth } from '../auth/session';
 import { BrandMark, Modal, SectionHead } from '../components';
 import { CampusPanel } from '../campus';
@@ -9,7 +9,8 @@ import { findTeacherStudents, teacherRepository } from './repository';
 import { demoTeacherId, demoTeacherRepository } from './demo';
 import { demoTeacherEmail, demoTeacherRoot, signOutDemoTeacher } from './demo-access';
 import { courseHref, courseKey, dataForCourse, studentHref, summarizeCourses } from './domain';
-import { useTeacherTheme } from './theme';
+import { useTeacherTheme, type TeacherTheme } from './theme';
+import { AccentInput, accentTokens } from '../appearance';
 import TeacherAssistant, { type TeacherAssistantMessage } from './assistant';
 import './teacher.css';
 
@@ -22,9 +23,9 @@ function StatusBadge({ status }: { status: CaseStatus }) { return <span classNam
 function Empty({ children }: { children: ReactNode }) { return <div className="teacher-empty"><CheckCircle2 size={27}/><p>{children}</p></div>; }
 
 export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
-  const { theme, setTheme } = useTeacherTheme();
   const location = useLocation();
   const { user, loading, signOut } = useAuth();
+  const { theme, setTheme, accent, setAccent } = useTeacherTheme(demo ? 'demo' : user?.id || 'guest');
   const [data, setData] = useState<TeacherData | null>(null);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState('');
@@ -120,6 +121,7 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     { path: '/alertas', label: 'Alertas de riesgo', icon: Bell }, { path: '/seguimiento', label: 'Seguimiento', icon: ClipboardList },
     { path: '/asistente', label: 'Asistente IA', icon: Sparkles },
     { path: '/parametros', label: 'Parámetros', icon: Settings2 },
+    { path: '/configuracion', label: 'Configuración', icon: Settings },
   ];
   async function logout() {
     setMenu(false);
@@ -135,7 +137,7 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
       {path === '/alertas' && active.length > 0 && <b className="teacher-count">{active.length}</b>}
     </NavLink>
   ));
-  return <div className="teacher-app" data-theme={theme}>
+  return <div className="teacher-app" data-theme={theme} data-custom-accent={accent ? 'true' : undefined} style={accentTokens(accent) as CSSProperties}>
     <a className="skip-link" href="#teacher-content">Saltar al contenido</a>
     <aside className="teacher-sidebar">
       <Link className="brand" to={root}><span className="brand-mark"><BrandMark/></span><span><strong>ADAM <span>IA</span></strong><small>Portal docente</small></span></Link>
@@ -177,6 +179,15 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
           <Route path="seguimiento" element={<Followups data={selectedData} root={root}/>}/>
           <Route path="asistente" element={<TeacherAssistant data={data} root={root} demo={demo} messages={assistantMessages} setMessages={setAssistantMessages}/>}/>
           <Route path="parametros" element={<Rules rules={data.rules} pending={pending} onSave={saveRules}/>}/>
+          <Route path="configuracion" element={<div className="teacher-flow">
+            <Heading title="Configuración" description="Personaliza la apariencia de tu portal docente."><Link className="button secondary" to={demo ? '/cuenta?desde=demo' : '/cuenta?desde=docente'}>Cuenta y contraseña</Link></Heading>
+            <div className="settings-form"><section className="card">
+              <SectionHead icon={Settings2} title="Apariencia"/>
+              <label>Tema<select aria-label="Tema" value={theme} onChange={event => setTheme(event.target.value as TeacherTheme)}><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
+              <AccentInput key={accent ?? 'default'} accent={accent} setAccent={setAccent}/>
+              <p className="muted">Los cambios se aplican al instante y se guardan en este navegador.</p>
+            </section></div>
+          </div>}/>
           <Route path="*" element={<Navigate to={root} replace/>}/>
         </Routes>
       </main>

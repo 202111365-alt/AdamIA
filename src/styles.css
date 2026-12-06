@@ -1,23 +1,21 @@
 @font-face{font-family:Inter;src:url('/fonts/inter.woff2') format('woff2');font-weight:400 700;font-display:swap}
 @font-face{font-family:'Space Grotesk';src:url('/fonts/space-grotesk.woff2') format('woff2');font-weight:400 700;font-display:swap}
 :root {
-  --campus-green:#184338; --campus-nav:#12372f; --campus-paper:#fbf6e9;
-  --campus-nav-text:#e9f1eb; --campus-nav-muted:#bed3c8; --campus-gold:#edc988;
   --radius:11px; --display:Inter, sans-serif; --rail-width:225px;
 }
 :root, [data-theme='light'] {
   color-scheme:light;
-  --canvas:#f4f5f0; --rail:#f8f9f5; --surface:#fff; --surface-raised:#f7f9f6; --hover:#edf3ee; --input:#fff;
-  --border:#dce4dc; --border-strong:#b9c8be; --text:#1d302a; --muted:#495d55; --subtle:#566b61;
+  --canvas:#f4f5f7; --rail:#fafbfc; --surface:#fff; --surface-raised:#f7f8fa; --hover:#eceff3; --input:#fff;
+  --border:#dfe3e9; --border-strong:#b6bfca; --text:#232831; --muted:#4e5866; --subtle:#536071;
   --accent:#23624f; --accent-ink:#fff; --accent-text:#225d49; --accent-soft:#e6f0e9; --accent-border:#abc9b9;
   --danger:#963c3d; --danger-bg:#faeae7; --amber:#75501f; --amber-bg:#f7efde;
   --violet:#505487; --violet-bg:#eeedf6; --cyan:#23636a; --cyan-bg:#e5f1f1; --chart-bar:#92b9a7;
 }
 [data-theme='dark'] {
   color-scheme:dark;
-  --canvas:#10221e; --rail:#142b25; --surface:#172e28; --surface-raised:#1c372f; --hover:#234339; --input:#142a24;
-  --border:#2d4b41; --border-strong:#48665b; --text:#ebf2ed; --muted:#bed0c6; --subtle:#a4bcaf;
-  --accent:#aed8be; --accent-ink:#15352b; --accent-text:#bbdfc7; --accent-soft:#244437; --accent-border:#486e5b;
+  --canvas:#1b1d21; --rail:#202227; --surface:#25282e; --surface-raised:#2e3138; --hover:#363a43; --input:#202227;
+  --border:#41464f; --border-strong:#666e7b; --text:#f0f2f5; --muted:#c6cbd4; --subtle:#b1bac8;
+  --accent:#aed8be; --accent-ink:#15352b; --accent-text:#bbdfc7; --accent-soft:#303d39; --accent-border:#52675d;
   --danger:#f2aaa4; --danger-bg:#462b29; --amber:#eed095; --amber-bg:#403622;
   --violet:#d1caef; --violet-bg:#34364c; --cyan:#a4d9db; --cyan-bg:#223c3e; --chart-bar:#588872;
 }

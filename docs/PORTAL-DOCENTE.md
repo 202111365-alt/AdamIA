@@ -4,9 +4,11 @@
 
 La [guía de integración](INTEGRACION-ACADEMICA.md) describe la consulta de cursos, calificaciones y publicaciones en los dos portales.
 
-El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para crear o cambiar una contraseña, abre **Configuración → Cuenta y contraseña** en el portal del alumno o el avatar del portal docente. Desde ambos accesos, **¿Olvidaste tu contraseña?** envía un código al correo de una cuenta existente. Usa la plantilla institucional de código de Supabase Auth.
+Desde la página inicial, **Soy estudiante** abre `/acceso` y **Soy docente** abre `/docente/acceso`. Ambos usan correo institucional y contraseña de Supabase Auth, con el ingreso por código como opción secundaria. La sesión confirmada consulta su propia fila de `adam_teachers` para verificar el acceso docente. Para gestionar una contraseña, abre **Configuración → Cuenta y contraseña** o el avatar del portal docente.
 
-El mismo formulario docente admite la cuenta de prueba `docente@urp.edu.pe`. Esa cuenta usa una sesión del navegador y abre un padrón ficticio con cambios guardados localmente. El asistente de prueba usa el análisis de datos del portal.
+**¿Olvidaste tu contraseña?** solicita la recuperación nativa de Supabase Auth. En **Authentication → Email Templates → Reset password**, incluye `{{ .Token }}` e indica que se introduzca en la pantalla de recuperación de AdamIA. La plantilla de inicio de sesión por código es independiente. Comprueba desde ambos portales que llega el correo, que un código inválido se rechaza y que la contraseña nueva permite volver a entrar. [Recuperación con Supabase Auth](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail) · [Plantillas de correo](https://supabase.com/docs/guides/auth/auth-email-templates)
+
+Para la demostración, usa un docente institucional confirmado y autorizado en `adam_teachers`. Los registros sintéticos del padrón se guardan en Supabase y siguen el mismo flujo que los demás alumnos. Si se necesita entrar como un alumno sintético, asigna el curso a una identidad de prueba confirmada en Supabase Auth. La ruta histórica `/docente/demo` redirige al portal protegido.
 
 En **Mis cursos → Registrar estudiante**, el docente registra el correo institucional, el curso y la sección. El curso aparece en la cuenta que verifica ese correo, incluso si se registra después. Los cambios de nombre de curso y de nota se guardan en la misma transacción que el padrón. La vista del alumno se actualiza mediante Supabase Realtime y vuelve a consultar los datos cada 30 segundos o al volver a la ventana. La nota del padrón se muestra como nota actual sobre 20. Si el docente la deja vacía, la interfaz la muestra como pendiente de registro.
 
@@ -43,7 +45,7 @@ La conversación permanece en la memoria de la página mientras se navega por el
 
 ### Activar la IA generativa docente
 
-En el proyecto alojado de AdamIA, `adam-teacher-chat` admite `localhost` y `127.0.0.1` en los puertos 5173 y 5174 mediante `ADAM_TEACHER_APP_ORIGIN`. Gemini está habilitado para preguntas generales. El padrón permanece en el portal en esta modalidad.
+El proyecto alojado tiene activa la función `adam-teacher-chat`. Su comprobación de capacidades exige una sesión docente; un GET anónimo devuelve HTTP 401. Para comprobar Gemini, entra con un docente autorizado, concede el permiso de envío y realiza una pregunta general sintética. En modo presentación el padrón permanece en el portal.
 
 1. Aplicar las migraciones pendientes, incluyendo `20261204000200_adam_docente_ia_limites.sql`. Solo añade metadatos de consumo y una función de cuota; no almacena las consultas.
 2. Configurar en el servidor el proveedor de IA ya autorizado mediante las variables `ADAM_AI_*` existentes. También pueden usarse sus equivalentes `ADAM_TEACHER_AI_*` para una configuración independiente. No se agrega ni se contrata un proveedor por defecto.
@@ -104,7 +106,7 @@ No incluir claves secretas en el frontend. La tabla de autorización no admite e
 3. Ejecuta [padron-sebastian-madrid.sql](../supabase/fixtures/padron-sebastian-madrid.sql) tras aplicar las migraciones. Cada curso incluye a Sebastian, al alumno de correo `202111365@urp.edu.pe` y a 13 estudiantes ficticios con distintas calificaciones y asistencia. Los correos visibles de esos 13 registros son decorativos. Las asignaciones al alumno usan el correo institucional verificado.
 4. Tras verificar el correo del alumno, abre **Mis cursos** y **Calificaciones** con la cuenta de Sebastian. Las notas iniciales son **16/20** en Matemática Discreta, **17/20** en Taller de Proyectos 2 y **18/20** en Arquitectura y Evolución de Software. Puedes ejecutar la carga otra vez sin duplicar registros ni reemplazar notas existentes.
 
-El padrón ya está cargado en AdamIA. La cuenta real `202411192@urp.edu.pe` debe verificar su correo desde **Ingresar con un código por correo**. La contraseña de la cuenta ficticia pertenece al modo de prueba del navegador.
+El padrón sintético se ha comprobado en el Supabase alojado. Los titulares de cuentas institucionales pueden usar **Ingresar con un código por correo** para verificar su correo y después configurar su contraseña.
 
 ## Permisos y límites de esta entrega
 

@@ -6,8 +6,6 @@ import { formatDate } from './dates';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
 import { attachmentProblem } from './academic/attachments';
 import { ChatComposer } from './academic/chat-composer';
-import { studentDataAnswer } from './academic/student-answers';
-import { academicIntent, availabilityQuestion, isAvailabilityReply } from './academic/agent-request';
 import { AgentExecutionDetails } from './academic/agent-execution-details';
 import { addMessage, deleteThread, listMessages, listThreads } from './academic/conversations';
 import { localAssistant } from './supabase';
@@ -34,7 +32,6 @@ export default function Assistant() {
   const [partialAnswer, setPartialAnswer] = useState('');
   const [removing, setRemoving] = useState(false);
   const [capabilities, setCapabilities] = useState<ChatCapabilities | null>();
-  const [dataAnswers, setDataAnswers] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<File[]>([]);
   const [retry, setRetry] = useState<{ messageId: string; files: File[] } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -48,10 +45,10 @@ export default function Assistant() {
   const [confirming, setConfirming] = useState<ChatProposal | null>(null);
   const [deciding, setDeciding] = useState(false);
   const configured = import.meta.env.VITE_ADAM_AI_ENABLED === 'true';
-  const provider = capabilities?.available === true;
+  const provider = configured && capabilities?.available === true;
+  const academicAnalysis = capabilities?.academicQueries === true || capabilities?.academicAgents === true;
   const academicContextActive = capabilities?.academicContext === true && data.profile.chatAcademic;
-  const planner = capabilities?.academicAgents === true && data.profile.chatAcademic;
-  const checkingConnection = configured && capabilities === undefined;
+  const checkingConnection = capabilities === undefined;
   const busy = loadingThreads || saving || generating || deciding;
   const localHint = capabilities?.localStatus === 'credentials'
     ? 'Configura la clave de servidor de Supabase en .env.adam-chat.local y reinicia el backend.'
@@ -62,20 +59,9 @@ export default function Assistant() {
       : capabilities ? 'El servidor del asistente requiere un proveedor de IA habilitado.'
         : 'No se pudo conectar con el asistente. Vuelve a intentarlo cuando se restablezca la conexión.';
   const lastMessage = history.at(-1);
-  const previousQuestionFor = (messageId?: string) => {
-    const index = messageId ? history.findIndex(item => item.id === messageId) : -1;
-    return (index < 0 ? history : history.slice(0, index)).filter(item => item.role === 'user').at(-1)?.content;
-  };
-  const lastAssistant = history.filter(item => item.role === 'assistant').at(-1);
-  const canUsePlanner = (text: string) => planner && (academicIntent(text) !== null
-    || (lastAssistant?.agentExecution?.status === 'needs_input'
-      && lastAssistant.content.includes(availabilityQuestion) && isAvailabilityReply(text)));
   const attachmentMarker = '\n\nArchivos adjuntos:\n';
   const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
-  const recoveredAnswer = lastMessage?.role === 'user' && !lastMessage.content.includes(attachmentMarker)
-    && !dataAnswers[lastMessage.id] && !canUsePlanner(lastMessage.content)
-    ? studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) : null;
-  const canRetryLast = lastMessage?.role === 'user' && !dataAnswers[lastMessage.id] && !recoveredAnswer;
+  const canRetryLast = lastMessage?.role === 'user' && (provider || academicAnalysis);
   const orderedThreads = [...threads].sort((a, b) =>
     (histories[b.id]?.at(-1)?.createdAt ?? b.lastActivityAt ?? b.createdAt)
       .localeCompare(histories[a.id]?.at(-1)?.createdAt ?? a.lastActivityAt ?? a.createdAt));
@@ -127,10 +113,9 @@ export default function Assistant() {
     const changedThread = activeThread.current !== thread?.id;
     activeThread.current = thread?.id;
     if (changedThread || nearEnd.current) scrollToEnd();
-  }, [thread?.id, lastMessage?.id, proposals, partialAnswer, dataAnswers]);
+  }, [thread?.id, lastMessage?.id, proposals, partialAnswer]);
 
   useEffect(() => {
-    if (!configured) return;
     let active = true;
     let latest = 0;
     const check = () => {
@@ -147,16 +132,16 @@ export default function Assistant() {
       active = false;
       window.removeEventListener('focus', check);
     };
-  }, [configured]);
+  }, []);
 
   useEffect(() => {
-    if (!configured || !thread?.id) return;
+    if (!thread?.id) return;
     let active = true;
     void listChatProposals(thread.id).then(result => { if (active) setProposals(result); }).catch(error => {
       if (active && error?.code !== 'PGRST205') setStatus('No se pudieron consultar las propuestas de esta conversación.');
     });
     return () => { active = false; };
-  }, [configured, thread?.id, lastMessage?.id]);
+  }, [thread?.id, lastMessage?.id]);
 
   function chooseThread(id: string) {
     const next = new URLSearchParams(params);
@@ -195,16 +180,9 @@ export default function Assistant() {
       chooseThread(saved.threadId);
       setMessage('');
       setFiles([]);
-      const answer = !files.length && !canUsePlanner(prompt)
-        ? studentDataAnswer(data, prompt, course?.id, undefined, previousQuestionFor()) : null;
-      if (answer) {
-        setDataAnswers(current => ({ ...current, [saved.messageId]: answer }));
-        setRetry(null);
-        return;
-      }
       setRetry({ messageId: saved.messageId, files });
-      if (!provider && !canUsePlanner(prompt)) { setStatus(`Pregunta guardada. ${connectionHint}`); return; }
-      await requestAnswer(saved.threadId, saved.messageId, files, prompt);
+      if (!provider && !academicAnalysis) { setStatus(`Pregunta guardada. ${connectionHint}`); return; }
+      await requestAnswer(saved.threadId, saved.messageId, files);
     } catch { setStatus('No se pudo guardar la pregunta. Inténtalo de nuevo.'); }
     finally { sending.current = false; setSaving(false); }
   }
@@ -222,22 +200,13 @@ export default function Assistant() {
     setStatus('');
   }
 
-  async function requestAnswer(conversationId: string, messageId: string, attachments: File[], question: string) {
-    if (generating) return;
-    const localAnswer = !attachments.length && !canUsePlanner(question)
-      ? studentDataAnswer(data, question, course?.id, undefined, previousQuestionFor(messageId)) : null;
-    if (localAnswer) {
-      setDataAnswers(current => ({ ...current, [messageId]: localAnswer }));
-      setRetry(null);
-      setStatus('');
-      return;
-    }
-    if (!provider && !canUsePlanner(question)) return;
+  async function requestAnswer(conversationId: string, messageId: string, attachments: File[]) {
+    if (generating || (!provider && !academicAnalysis)) return;
     setGenerating(true);
     setPartialAnswer('');
     setStatus('Preparando respuesta…');
     try {
-      const problem = await requestChat(messageId, course?.id, attachments, delta => setPartialAnswer(current => current + delta));
+      const problem = await requestChat(messageId, course?.id, attachments, delta => setPartialAnswer(current => current + delta), !provider);
       if (problem) {
         if ([409, 429].includes(problem.status)) await refreshHistory(conversationId);
         setStatus(problem.message);
@@ -296,7 +265,7 @@ export default function Assistant() {
       }}>
     <Card className="assistant">
       <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span>
-        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Análisis de datos'}</span>
+        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : academicAnalysis ? 'Análisis de datos' : 'Historial'}</span>
           <Link className="icon-button" aria-label="Privacidad del asistente" title="Privacidad del asistente" to="/configuracion#privacidad"><Shield size={17}/></Link></div></div>
       <div className="assistant-history-toolbar">
         <label className="inline-select" htmlFor="chat-history">Conversaciones
@@ -330,9 +299,7 @@ export default function Assistant() {
             </div> : <p>{proposal.status === 'applied' ? 'Cambio aplicado.' : proposal.status === 'declined' ? 'Propuesta descartada.' : 'La propuesta caducó o el registro cambió.'}</p>}
           </div>)}
           </article>
-          {(dataAnswers[item.id] || (item.id === lastMessage?.id && recoveredAnswer)) && <article className="conversation-message assistant">
-            <strong>ADAM IA · Análisis de datos</strong><p>{dataAnswers[item.id] || recoveredAnswer}</p>
-          </article>}
+
         </Fragment>)}
         {partialAnswer && history.at(-1)?.role === 'user' && <article className="conversation-message assistant" aria-busy="true">
           <strong>ADAM IA</strong><p>{partialAnswer}</p>
@@ -345,22 +312,24 @@ export default function Assistant() {
         </div>
       </div>}
       <div className="assistant-composer">
-        {provider && academicContextActive && <p className="assistant-status">Contexto académico activado: AdamIA puede usar tus cursos, notas, tareas, exámenes y asistencia para responder preguntas abiertas.</p>}
-        {provider && !academicContextActive && <p className="assistant-status">{data.profile.chatAcademic
-          ? 'Tu permiso está guardado, pero el servicio todavía no habilita el uso de datos académicos privados.'
-          : <>Para personalizar respuestas con tu situación, activa <Link to="/configuracion#privacidad">Usar mi contexto académico</Link>.</>}</p>}
+        {provider && academicContextActive && <p className="assistant-status">Contexto académico activo para consultas abiertas.</p>}
+        {provider && data.profile.chatAcademic && !academicContextActive
+          && <p className="assistant-status">Las preguntas abiertas con datos académicos requieren un proveedor autorizado.</p>}
+        {(academicAnalysis || provider) && !data.profile.chatAcademic
+          && <p className="assistant-status">Para usar tus datos, activa <Link to="/configuracion#privacidad">Usar mi contexto académico</Link>.</p>}
         {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
         {status && !partialAnswer && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
-        {canRetryLast && (provider || canUsePlanner(lastMessage.content)) && !generating && (needsFiles
+        {canRetryLast && !generating && (needsFiles
           ? <p className="assistant-status">Vuelve a adjuntar los archivos en un nuevo mensaje para retomar el análisis.</p>
-          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(threadId, lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [], lastMessage.content)}>Solicitar respuesta</button>)}
+          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(threadId, lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [])}>Solicitar respuesta</button>)}
         {checkingConnection && <p role="status" className="assistant-status">Comprobando la conexión con el asistente…</p>}
-        {!checkingConnection && !provider && !status && <p className="assistant-status">{localAssistant
-          ? `Puedes consultar tus datos académicos. Para preguntas abiertas: ${localHint}`
-          : 'Puedes consultar tus tareas, notas y exámenes. Las preguntas abiertas requieren IA generativa.'}</p>}
+        {!checkingConnection && !provider && !status && <p className="assistant-status">{academicAnalysis
+          ? localAssistant ? localHint : 'Las preguntas abiertas requieren IA generativa.'
+          : connectionHint}</p>}
         <ChatComposer files={files} value={message} onChange={setMessage} onAdd={addFiles} onSubmit={submit}
           onRemove={index => { setFiles(current => current.filter((_, position) => position !== index)); setStatus(''); }}
-          capabilities={capabilities ?? null} online={provider} busy={busy || checkingConnection || Boolean(threadId && (!thread || !historyReady))}/>
+          capabilities={capabilities ?? null} online={provider} canRespond={provider || academicAnalysis}
+          busy={busy || checkingConnection || Boolean(threadId && (!thread || !historyReady))}/>
       </div>
     </Card>
     {dragging && <div className="assistant-drop-indicator" aria-hidden="true">Suelta los archivos para adjuntarlos</div>}

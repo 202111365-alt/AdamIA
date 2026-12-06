@@ -118,7 +118,7 @@ test('Core enruta la solicitud personal, coordina cinco agentes y mide ejecució
   const result = await coordinateAcademicAgents(input, deps);
   assert.deepEqual(result.trace.steps.map(step => step.agent), ['core', 'data', 'detector', 'explainer', 'advisor', 'followup']);
   assert.equal(result.trace.model, null);
-  assert.equal(result.trace.tokens, 0);
+  assert.equal(result.trace.tokens, null);
   assert.ok(result.trace.durationMs >= result.trace.steps[1].durationMs);
   assert.ok(!JSON.stringify(result.trace).includes('Cálculo'));
   assert.match(result.answer, /19:00–19:45/);
@@ -255,16 +255,18 @@ test('Core coordina ambas inferencias con límite de intentos y conserva la prop
   const steps = result.trace.steps.filter(step => step.modelAttempts);
   assert.deepEqual(steps.map(step => step.agent), ['explainer', 'advisor']);
   assert.deepEqual(steps.map(step => step.modelAttempts.map(attempt => [attempt.status, attempt.tokens])),
-    [[['failed', null], ['completed', 15]], [['failed', null], ['rejected', 8]]]);
+    [[['failed', null], ['completed', 15]], [['failed', null], ['failed', 8]]]);
   assert.match(steps[0].recovery, /proveedor alternativo/);
   assert.match(steps[1].recovery, /reglas deterministas/);
   assert.ok(result.proposal?.study_schedule.length);
   assert.doesNotMatch(result.answer, /Texto inválido/);
 });
 
-test('el adaptador Gemini mide el consumo informado y aplica el mismo límite de salida', async () => {
+test('el adaptador Gemini registra el consumo y conserva el límite de salida sin parámetros retirados', async () => {
   const model = createAgentModel([{ ...provider, kind: 'gemini' }], { send: async (_url, init) => {
-    assert.equal(JSON.parse(init.body).generationConfig.maxOutputTokens, 512);
+    const { generationConfig } = JSON.parse(init.body);
+    assert.equal(generationConfig.maxOutputTokens, 512);
+    assert.equal('temperature' in generationConfig, false);
     return Response.json({ modelVersion: 'gemini-fixture', usageMetadata: { totalTokenCount: 38 },
       candidates: [{ content: { parts: [{ thought: true, text:'privado' }, { text: '{"ok":true}' }] } }] });
   } });

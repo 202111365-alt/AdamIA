@@ -18,6 +18,7 @@ export default async function checkRecovery(browser, app) {
       let password = teacher ? null : 'Clave-inicial-482';
       let updates = 0;
       let revoked = false;
+      let roleUnavailable = !teacher;
       const records = teacher ? Array.from({ length: 1001 }, (_, index) => ({
         id: crypto.randomUUID(), teacher_id: id, name: `Alumno ${index + 1}`, course: 'Curso QA', grade: index === 1000 ? 19 : 15,
         email: index === 1000 ? 'adamia.fixture.ultimo@urp.edu.pe' : `estudiante${index + 1}@urp.edu.pe`,
@@ -35,16 +36,16 @@ export default async function checkRecovery(browser, app) {
           'access-control-allow-methods': 'GET,POST,PUT,OPTIONS' };
         const reply = (json, status = 200) => route.fulfill({ status, headers, ...(json === undefined ? {} : { json }) });
         if (request.method() === 'OPTIONS') return reply(undefined, 204);
-        if (path.endsWith('/otp')) {
+        if (path.endsWith('/recover')) {
           const fields = request.postDataJSON();
-          assert.equal(fields.create_user, false);
           assert.equal(fields.email, email);
           sends++;
           return reply({});
         }
+        if (path.endsWith('/otp')) assert.fail('La recuperación debe usar el endpoint nativo de Supabase.');
         if (path.endsWith('/verify')) {
           const fields = request.postDataJSON();
-          verified = fields.token === recoveryCode && fields.email === email && fields.type === 'email';
+          verified = fields.token === recoveryCode && fields.email === email && fields.type === 'recovery';
           return verified ? reply(session) : reply({ code: 'otp_expired' }, 403);
         }
         if (path.endsWith('/user')) {
@@ -62,7 +63,10 @@ export default async function checkRecovery(browser, app) {
             ? reply(session) : reply({ code: 'invalid_credentials', message: 'Invalid login credentials' }, 400);
         }
         if (path.endsWith('/adam_preferences')) return reply([{ user_id: id, name: 'Cuenta QA', theme: 'light' }]);
-        if (path.endsWith('/adam_teachers')) return reply({ user_id: id });
+        if (path.endsWith('/adam_teachers')) {
+          assert.equal(url.searchParams.get('user_id'), `eq.${id}`);
+          return roleUnavailable ? reply({ code: '42501' }, 403) : reply(teacher ? [{ user_id: id }] : []);
+        }
         if (path.endsWith('/adam_teacher_rules')) return reply(null);
         if (path.endsWith('/adam-teacher-chat')) {
           if (request.method() === 'GET') return reply({ available: true, presentation: true, privateInput: false, provider: 'gemini' });
@@ -83,7 +87,19 @@ export default async function checkRecovery(browser, app) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(7000);
-      await page.goto(app + (teacher ? '/docente/acceso' : '/acceso'));
+      await page.goto(app + '/');
+      await page.getByRole('link', { name: 'Soy estudiante', exact: true }).waitFor();
+      await page.getByRole('link', { name: 'Soy docente', exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Correo institucional').count(), 0);
+      await page.getByRole('link', { name: teacher ? 'Soy docente' : 'Soy estudiante', exact: true }).click();
+      if (teacher) {
+        await page.evaluate(() => sessionStorage.setItem('adamia.teacher.sample.session', 'docente@urp.edu.pe'));
+        await page.goto(app + '/docente/demo');
+        await page.waitForURL(app + '/docente/acceso');
+      }
+      assert.equal(await page.getByLabel('Correo institucional').inputValue(), '');
+      await page.getByLabel('Contraseña', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Ingresar con un código por correo', exact: true }).waitFor();
       await page.getByRole('link',{ name: '¿Olvidaste tu contraseña?' }).click();
       await page.getByRole('heading', { name: 'Recuperar contraseña', exact: true }).waitFor();
       await page.getByLabel('Correo institucional').fill(email);
@@ -112,6 +128,16 @@ export default async function checkRecovery(browser, app) {
       await page.getByLabel('Correo institucional').fill(email);
       await page.getByLabel('Contraseña', { exact: true }).fill('Clave-recuperada-915');
       await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
+      if (!teacher) {
+        await page.getByRole('alert').getByText('No se pudo verificar tu rol con Supabase.').waitFor();
+        assert.equal(await page.getByRole('heading', { name: 'Hola, Cuenta QA.', exact: true }).count(), 0);
+        roleUnavailable = false;
+        await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+      }
+      await page.getByRole('heading', { name: teacher ? 'Inicio docente' : 'Hola, Cuenta QA.', exact: true }).waitFor();
+      await page.goto(app + (teacher ? '/dashboard' : '/docente/alertas'));
+      await page.getByRole('heading', { name: teacher ? 'Acceso estudiantil restringido' : 'Acceso docente pendiente', exact: true }).waitFor();
+      await page.getByRole('link', { name: teacher ? 'Ir al portal docente' : 'Ir al portal estudiantil', exact: true }).click();
       await page.getByRole('heading', { name: teacher ? 'Inicio docente' : 'Hola, Cuenta QA.', exact: true }).waitFor();
       if (teacher) {
         await page.locator('.teacher-metrics').getByText('1001', { exact: true }).waitFor();
@@ -133,7 +159,7 @@ export default async function checkRecovery(browser, app) {
         const send = page.getByRole('button', { name: 'Enviar consulta', exact: true });
         await question.fill('dime cual es mi mejor alumno');
         await send.click();
-        await page.locator('.teacher-ai-message.assistant').getByText(/La nota más alta registrada es 19\/20[\s\S]*Alumno 1001/).waitFor();
+        await page.locator('.teacher-ai-message.assistant').getByText(/La nota actual más alta en Curso QA es 19\/20[\s\S]*Alumno 1001/).waitFor();
         await page.getByRole('checkbox', { name: 'Permito enviar preguntas generales a Gemini.' }).waitFor();
         await question.fill('Prepara un ejercicio con dos monedas.');
         await send.click();

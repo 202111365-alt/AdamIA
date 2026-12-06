@@ -56,6 +56,40 @@ test('contexto por curso y estudiante no mezcla fichas ni comentarios, incluido 
   assert.equal(evidence.students.find(row => row.id === ids[1]).grade, null);
 });
 
+test('el mejor rendimiento usa notas del padrón y explica el cálculo, el alcance y los empates', () => {
+  const data = sample();
+  const byCourse = teacherDataAnswer(data, '¿Quién es el mejor estudiante de Cálculo II? ¿De dónde sale la nota?');
+  assert.equal(byCourse.intent, 'highest-grade');
+  assert.deepEqual(byCourse.recordIds, [ids[0]]);
+  assert.match(byCourse.text, /Cálculo II es 8\/20/);
+  assert.match(byCourse.text, /padrón docente.*promedio ponderado/);
+  assert.doesNotMatch(byCourse.text, /Estadística|Mateo/);
+
+  const extra = [
+    { ...data.records[3], id: 'diego-calculo', course: 'Cálculo II', grade: 16 },
+    { ...data.records[0], id: 'lucia-estadistica', course: 'Estadística', grade: 20 },
+  ];
+  const allCourses = { ...data, records: [...data.records, ...extra] };
+  const best = teacherDataAnswer(allCourses, '¿Quién tiene el promedio más alto?');
+  assert.deepEqual(best.recordIds, [ids[3], 'diego-calculo']);
+  assert.match(best.text, /cursos evaluados es 17\/20/);
+  assert.match(best.text, /Estadística 18\/20 · Cálculo II 16\/20/);
+  assert.match(best.text, /mismo peso por curso/);
+  assert.doesNotMatch(best.text, /Lucía|@urp/);
+
+  const tied = { ...data, records: data.records.map(row => row.id === ids[2]
+    ? { ...row, grade: 18, email: 'adamia.fixture.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@urp.edu.pe' } : row) };
+  const tie = teacherDataAnswer(tied, '¿Quién tiene las mejores notas?', { course: 'Estadística' });
+  assert.deepEqual(tie.recordIds, [ids[2], ids[3]]);
+  assert.match(tie.text, /2 estudiantes empatados/);
+  assert.match(tie.text, /Camila Rojas \(registro sintético\)/);
+  assert.match(teacherDataAnswer({ ...data, records: [data.records[1]] }, '¿Quién es el mejor estudiante?').text, /aún no tiene calificaciones/);
+  assert.match(teacherDataAnswer(data, '¿Quién es el mejor estudiante?', { recordId: ids[1] }).text, /Todo el grupo/);
+  const ranking = teacherDataAnswer(allCourses, 'Dame el top 2 de estudiantes');
+  assert.equal(ranking.intent, 'top-students');
+  assert.match(ranking.text, /1\. Diego Salazar — promedio simple 17\/20[\s\S]*2\. Lucía Torres — promedio simple 14\/20/);
+});
+
 test('docente obtiene su catálogo y prioriza el curso de Arquitectura sin inferir una tendencia', () => {
   const data = sample();
   const name = 'Arquitectura y Evolución de Software';

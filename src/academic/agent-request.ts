@@ -4,7 +4,7 @@ const normalize = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}
 const dayReply = new RegExp(`^(?:(?:el|los)\\s+)?(?:${days}|hoy|manana)\\b`);
 const mutation = /\b(?:crea|agrega|elimina|borra|actualiza|modifica|cambia|completa|mueve|registra)\w*\s+(?:(?:el|la|las|los|un|una|mis?)\s+)?(?:cursos?|tareas?|eventos?|recordatorios?|recursos?|notas?)\b/;
 export const availabilityQuestion = '¿Qué días y horas tienes disponibles para estudiar durante los próximos siete días?';
-export type AcademicAgentMode = 'diagnosis' | 'plan';
+export type AcademicAgentMode = 'diagnosis' | 'guidance' | 'plan';
 
 export function academicIntent(question: string): AcademicAgentMode | null {
   const text = normalize(question);
@@ -13,6 +13,8 @@ export function academicIntent(question: string): AcademicAgentMode | null {
   const personal = /\b(?:mis?|para mi|rendimiento|disponibilidad|horario|calificaciones|cursos?|tareas?|examenes?)\b/;
   if ((requested.test(text) && schedule.test(text) && (personal.test(text) || text.trim().replace(/[.!?]+$/, '') === 'crea un plan de estudio'))
       || /\b(?:mi )?disponibilidad para (?:el )?plan\b/.test(text)) return 'plan';
+  if (!mutation.test(text) && /\b(?:como (?:puedo |podria )?(?:mejor\w*|sub\w*)|que (?:puedo |deberia )?hacer para (?:mejorar|subir)|consejos para mejorar)\b/.test(text)
+      && /\b(?:mi|mis)\b.*\b(?:rendimiento|notas|promedio|calificaciones|cursos)\b/.test(text)) return 'guidance';
   if (!mutation.test(text) && /\b(?:analiza|identifica|detecta|revisa)\w*\b/.test(text)
       && (/\b(?:mis notas|mis calificaciones|mis cursos|mi rendimiento)\b/.test(text)
         || (/\b(?:riesgo|dificultades)\b/.test(text) && /\b(?:cursos?|notas?|calificaciones?|rendimiento|academico)\b/.test(text)))) return 'diagnosis';

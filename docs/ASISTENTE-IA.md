@@ -4,7 +4,7 @@
 
 El selector funciona en el servidor sin gastar una consulta en clasificar. GPT-OSS 20B atiende solicitudes breves. GPT-OSS 120B es el candidato para matemáticas, programación, varias acciones y análisis de documentos. Los modelos tienen presupuestos separados de 1400 y 3200 tokens de salida. Ante una cuota agotada o un fallo recuperable, AdamIA puede pasar al proveedor base configurado si todavía no mostró texto. El modelo base sigue siendo el local en desarrollo.
 
-Las preguntas de tutoría van al modelo conversacional. Core interpreta las órdenes de consulta o cambio de registros. Las respuestas conversacionales compatibles llegan por SSE. AdamIA guarda la respuesta completa una vez y conserva las propuestas de Core como lotes que deben confirmarse. Los recuerdos se recuperan por relevancia para la pregunta. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
+Core consulta datos autorizados para responder sobre notas, metas, riesgo, agenda y recomendaciones docentes. Puede hacerlo sin un proveedor generativo. Las preguntas abiertas de tutoría van al modelo y las propuestas de cambio se confirman por separado. La entrega por SSE conserva solo la salida completa y validada. Cada respuesta se guarda una sola vez en el hilo. Los recuerdos autorizados se recuperan por relevancia. Se examinan hasta 20 páginas de texto por PDF, se seleccionan pasajes relevantes y se conservan sus números de página. Cada consulta conserva el límite de 12 000 caracteres de extractos en total.
 
 El análisis de datos del alumno puede calcular notas y metas y listar próximos exámenes y tareas pendientes usando los registros visibles en su portal. Funciona aunque la IA generativa esté desconectada y muestra sus respuestas durante la sesión. El asistente docente también puede volver al análisis del padrón cuando una consulta compatible falla en el proveedor.
 
@@ -22,12 +22,123 @@ El sitio publicado `https://adamia.vercel.app` tiene acceso a ambas funciones. E
 1. `vercel.json` configura la redirección para las rutas de la SPA y la caché del manifiesto y del service worker. El proyecto usa `npm run build` y `dist`. Las variables públicas son `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true`. La compilación de producción excluye el transporte que redirige a localhost. [Vite en Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 2. El backend seguirá en la función `adam-chat` de Supabase. Para usar solo inferencia alojada deja sin proveedor base local y configura `ADAM_AI_ROUTE_PROVIDER=groq` con `ADAM_AI_GROQ_API_KEY`. Para Cloudflare usa `ADAM_AI_ROUTE_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` y `ADAM_AI_CLOUDFLARE_API_TOKEN`. Guarda estas credenciales como secretos de la función y verifica que la cuenta permanezca gratuita. [Claves GroqCloud](https://console.groq.com/keys) · [Tokens Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Secretos de funciones Supabase](https://supabase.com/docs/guides/functions/secrets)
 3. Conserva `https://adamia.vercel.app` en `ADAM_APP_ORIGIN` y las rutas autorizadas en Supabase Auth. `ADAM_AI_CORE_ACTIONS=true` habilita el planificador alojado. El backend exige un JWT institucional y respeta el acceso por cuenta. [Autenticación de funciones](https://supabase.com/docs/guides/functions/auth-headers) · [Redirecciones de Auth](https://supabase.com/docs/guides/auth/redirect-urls)
-4. Para respuestas abiertas con información real del alumno, comprueba primero los controles del proveedor y configura `ADAM_AI_PRIVATE_INPUT=true`. Si enrutas por Groq o Cloudflare, habilita también `ADAM_AI_CLOUD_PRIVATE_INPUT=true` solo después de aprobar ese proveedor para datos académicos. AdamIA consulta cursos, notas, tareas, exámenes y asistencia de la cuenta autenticada; el contexto puede acompañar cualquier pregunta generativa cuando la preferencia **Configuración → Privacidad del asistente → Usar mi contexto académico** está activada. Las opciones comienzan activadas para cuentas sin preferencias guardadas y cada estudiante puede desactivarlas. Memoria y conversaciones anteriores mantienen permisos separados.
+4. Para respuestas abiertas con información real del alumno, comprueba primero los controles del proveedor y configura `ADAM_AI_PRIVATE_INPUT=true`. Groq y Cloudflare requieren también `ADAM_AI_CLOUD_PRIVATE_INPUT=true`. En **Configuración → Privacidad del asistente**, cada estudiante marca y guarda los permisos que desea conceder. El consentimiento de contexto académico, memoria y conversaciones anteriores se aplica por separado. La migración de consentimiento explícito requiere guardar las opciones para dar efecto a preferencias previas creadas automáticamente.
 5. GPT-OSS recibe texto. Para imágenes en el despliegue configura un proveedor visual aprobado mediante `ADAM_AI_VISION_PROVIDER`, `ADAM_AI_VISION_MODEL` y `ADAM_AI_VISION_API_KEY`; un endpoint compatible también requiere `ADAM_AI_VISION_BASE_URL` HTTPS. AdamIA combina la evidencia visual con el modelo de texto. Las claves de proveedor quedan en Supabase y el sitio futuro no requiere la computadora del estudiante.
 
-### Estado actual de activación
+### Verificación del entorno alojado antes de publicar
 
-Publiqué el cambio en `main`, commit `132aa11`. **Aún falta activarlo en producción:** la configuración de Supabase revisada tenía `presentation=true` y `privateInput=false`, y este entorno no tiene acceso para desplegar la función. Para habilitarlo, hay que desplegar `adam-chat` y configurar `ADAM_AI_PRIVATE_INPUT=true`; con Groq o Cloudflare también se requiere `ADAM_AI_CLOUD_PRIVATE_INPUT=true`, después de aprobar el proveedor para esos datos.
+La consulta de solo lectura del 6 de diciembre de 2026 encontró `adam-chat` v19 y `adam-teacher-chat` v17 activos. El GET público del asistente estudiantil informó `available=true`, `presentation=true` y `privateInput=false`. La base alojada todavía carece de `adam_preferences.chat_consent` y de `adam_begin_chat`. Las capacidades anunciadas no confirman que un modelo haya completado una inferencia.
+
+La verificación de solo lectura encontró 109 fichas sintéticas. Hay 70 enlazadas a cinco cursos compartidos y 39 sin enlace a curso compartido, incluidas 19 cuyo nombre coincide con dos cursos actuales. Se comprobaron las 26 calificaciones y las 65 alertas frente a las reglas vigentes, sin notas incoherentes, alertas huérfanas ni discrepancias de riesgo. Los registros sin enlace quedan fuera del padrón activo cuando existen cursos compartidos. Cualquier reasignación de esos registros requiere revisar su matrícula.
+
+### Orden de publicación para autorizar
+
+#### 1. Preparar Git y el correo
+
+En la raíz del repositorio, confirma que la rama es `main`, que la comparación con GitHub da `0 0` y que el índice no tiene conflictos. Si llegaron commits nuevos, intégralos y vuelve a verificar antes de empaquetar. Revisa también si un push a `main` dispara producción en Vercel. El push va al final del procedimiento. [Integración de GitHub y Vercel](https://vercel.com/docs/git/vercel-for-github)
+
+```powershell
+git fetch --no-tags origin main
+git status --short --branch
+git rev-list --left-right --count main...origin/main
+git ls-files -u
+git diff --check HEAD
+git add -u -- docs src supabase tests
+git add -- supabase/functions/adam-chat/academic-query.ts supabase/migrations/20261206213906_adam_explicit_chat_consent.sql tests/student-chat-edge.ts tests/student-conversation.test.mjs tests/release-migration.test.mjs
+git diff --cached --check
+git diff --cached --stat
+git commit -m "Integra el acceso institucional y el asistente academico de AdamIA"
+```
+
+En Supabase Auth, conserva habilitado **Email** y verifica **Authentication → SMTP Settings** con el remitente y servidor autorizados. El SMTP predeterminado de Supabase restringe los destinatarios a miembros del equipo del proyecto. En **Authentication → Email Templates → Reset password**, usa el asunto **Recupera tu contraseña de AdamIA** y este contenido. Introduce el código en `/recuperar` o `/docente/recuperar`. La plantilla del OTP de inicio de sesión es independiente. [SMTP de Supabase](https://supabase.com/docs/guides/auth/auth-smtp) · [Plantillas de correo](https://supabase.com/docs/guides/auth/auth-email-templates)
+
+```html
+<p>Tu código para recuperar la contraseña de AdamIA es <strong>{{ .Token }}</strong>.</p>
+<p>Introduce el código en la pantalla de recuperación que abriste en AdamIA.</p>
+```
+
+#### 2. Aplicar solo la migración de consentimiento
+
+Confirma el respaldo institucional y el destino de cada comando. El historial del proyecto aloja varias versiones antiguas con identificadores distintos. Ejecuta solo la [migración pendiente](../supabase/migrations/20261206213906_adam_explicit_chat_consent.sql) y registra su versión después de verificarla. La migración histórica `20261206210000` activaba permisos por defecto y queda sustituida para esta publicación. Evita un `db push` general mientras existan diferencias históricas. [Consulta SQL](https://supabase.com/docs/reference/cli/supabase-db-query) · [Historial de migraciones](https://supabase.com/docs/reference/cli/supabase-migration-repair)
+
+```powershell
+$proyecto = 'ifsckqkuejbgtrjscugh'
+$migracion = 'supabase/migrations/20261206213906_adam_explicit_chat_consent.sql'
+supabase migration list --remote=$proyecto
+$integridad = @'
+with registros as (
+  select 'fichas' tipo, t.id, to_jsonb(t) fila from public.adam_teacher_records t
+  union all select 'cursos', t.id, to_jsonb(t) from public.adam_classes t
+  union all select 'notas', t.id, to_jsonb(t) from public.adam_grades t
+  union all select 'alertas', t.id, to_jsonb(t) from public.adam_teacher_alerts t
+)
+select tipo, count(*) filas, md5(string_agg(md5(fila::text),'|' order by id)) huella
+from registros group by tipo order by tipo;
+'@
+$antes = supabase db query --remote=$proyecto --read-only --output json $integridad
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar la verificación previa.' }
+supabase db query --remote=$proyecto --file $migracion
+if ($LASTEXITCODE -ne 0) { throw 'Revisa el estado de la base antes de continuar.' }
+$despues = supabase db query --remote=$proyecto --read-only --output json $integridad
+if ($LASTEXITCODE -ne 0 -or ($antes -join "`n") -cne ($despues -join "`n")) {
+  throw 'Comprueba las huellas y cualquier cambio concurrente antes de continuar.'
+}
+supabase db query --remote=$proyecto --read-only "select to_regprocedure('public.adam_begin_chat(uuid,uuid,boolean)') is not null as reserva, to_regprocedure('public.adam_save_chat(uuid,uuid,uuid,text,boolean,jsonb,jsonb)') is not null as historial, to_regprocedure('public.adam_release_chat(uuid,uuid,uuid)') is not null as reintento, exists(select 1 from information_schema.columns where table_schema='public' and table_name='adam_preferences' and column_name='chat_consent') as consentimiento;"
+```
+
+Confirma que las cuatro columnas devuelven `true` y recién entonces registra la migración. Si el SQL ya quedó aplicado y falla el registro, verifica los objetos y reintenta solo el registro.
+
+```powershell
+supabase migration repair 20261206213906 --status applied --remote=$proyecto
+supabase migration list --remote=$proyecto
+```
+
+#### 3. Desplegar funciones y validar Gemini
+
+Conserva los orígenes autorizados existentes e incluye `https://adamia.vercel.app` en `ADAM_APP_ORIGIN`. Los orígenes adicionales del docente van en `ADAM_TEACHER_APP_ORIGIN`. Para la primera prueba usa modo presentación y datos sintéticos. La configuración siguiente conserva el valor de verificación en el gateway de cada función. El chat estudiantil valida el JWT de cada POST en el controlador. [Despliegue de Edge Functions](https://supabase.com/docs/guides/functions/deploy)
+
+```powershell
+supabase secrets set --remote=$proyecto ADAM_AI_PRESENTATION=true ADAM_AI_PRIVATE_INPUT=false ADAM_TEACHER_AI_PRESENTATION=true ADAM_TEACHER_AI_PRIVATE_INPUT=false
+supabase functions deploy adam-chat --remote=$proyecto --use-api --import-map supabase/functions/adam-chat/deno.json --no-verify-jwt
+supabase functions deploy adam-teacher-chat --remote=$proyecto --use-api
+supabase functions list --remote=$proyecto
+```
+
+En **Edge Functions → Secrets**, guarda `ADAM_AI_API_KEY` con la clave aprobada. El docente hereda esta clave salvo que exista `ADAM_TEACHER_AI_API_KEY`. Para comprobar Gemini como único candidato, deja sin configurar `ADAM_AI_ROUTE_PROVIDER` y `ADAM_TEACHER_AI_ROUTE_PROVIDER` durante la prueba. Conserva las credenciales de otros proveedores. `gemini-3.5-flash-lite` es un identificador documentado. Comprueba que tu proyecto tiene acceso y cuota. [Secretos de Edge Functions](https://supabase.com/docs/guides/functions/secrets) · [Modelo Gemini](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)
+
+```powershell
+supabase secrets set --remote=$proyecto ADAM_AI_PROVIDER=gemini ADAM_AI_MODEL=gemini-3.5-flash-lite ADAM_AI_CORE_ACTIONS=true ADAM_TEACHER_AI_ENABLED=true ADAM_TEACHER_AI_PROVIDER=gemini ADAM_TEACHER_AI_MODEL=gemini-3.5-flash-lite
+```
+
+Envía una pregunta general con un estudiante y otra con un docente autorizado. Comprueba que haya una respuesta completa y que el chat estudiantil muestre el modelo y conserve el mensaje al recargar. Para probar el contexto, usa una cuenta y una evaluación sintéticas, guarda **Usar mi contexto académico** y pide «Explícame cómo practicar el tema de mi última evaluación en el curso de prueba». Comprueba que cita la evaluación registrada y que la traza identifica a Gemini. Las consultas de notas siguen siendo deterministas.
+
+Habilita el contexto privado solo después de aprobar el tratamiento institucional y la facturación de la cuenta que procesa los datos. Google reserva la cuota gratuita para datos que puedan tratarse según sus condiciones de servicios no pagados. Una prueba general sintética puede hacerse con esa cuota. [Condiciones de uso de datos de Gemini](https://aistudio.google.com/docs/terms#unpaid-services)
+
+```powershell
+supabase secrets set --remote=$proyecto ADAM_AI_PRESENTATION=false ADAM_AI_PRIVATE_INPUT=true
+```
+
+Si falla la inferencia o la persistencia, deja activa la consulta académica local al servidor y vuelve a `ADAM_AI_PRESENTATION=true` y `ADAM_AI_PRIVATE_INPUT=false`. Conserva las tablas académicas y la migración.
+
+#### 4. Publicar en Vercel
+
+En el proyecto Vercel existente, configura `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true` en **Production**. El comando de compilación es `npm run build` y el directorio de salida es `dist`. Conserva `vercel.json` y las rutas de la aplicación.
+
+```powershell
+git fetch --no-tags origin main
+git rev-list --left-right --count main...origin/main
+git push origin main
+```
+
+Antes del push, confirma que el recuento de commits solo contiene el commit local aprobado por delante y cero por detrás. Si la integración de Git despliega automáticamente `main`, utiliza ese despliegue. Para publicación manual, usa el proyecto Vercel ya enlazado y ejecuta estos comandos después del push. [Configuración de Vite en Vercel](https://vercel.com/docs/frameworks/frontend/vite) · [Despliegue precompilado](https://vercel.com/docs/cli/deploy)
+
+```powershell
+vercel pull --yes --environment=production
+vercel build --prod
+vercel deploy --prebuilt --prod
+```
+
+En la URL publicada, prueba la portada, ambos roles, la recuperación y un hilo sintético. Revisa una calificación del alumno y confirma que una pregunta académica conserva el mensaje y su respuesta al recargar.
 
 ### Comparación inicial con problemas universitarios
 
@@ -47,7 +158,7 @@ El modelo local interpreta la intención y los campos. El backend consulta los p
 
 La [migración de Core](../supabase/migrations/20261203223500_adam_core_acciones.sql) está aplicada en el proyecto AdamIA con la versión remota `20261203224231`. Ejecuta `node --env-file=.env.local --env-file=.env.adam-chat.local tests/live-core.mjs` para probar el modelo local y Supabase real con cuentas temporales. `npm test` comprueba los ocho tipos de registro y la reversión de lotes en PostgreSQL local.
 
-La [migración de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) está aplicada en Supabase con la versión remota `20261203231534`. La migración de valores iniciales activa los tres permisos para cuentas sin preferencias guardadas, sin modificar valores ya guardados. Cada cuenta puede cambiarlos en Configuración. El backend aplica el valor vigente incluso cuando el navegador envía campos de versiones anteriores.
+La [migración inicial de privacidad](../supabase/migrations/20261203230755_adam_chat_privacidad.sql) tiene la versión remota documentada `20261203231534`. La [migración de consentimiento explícito](../supabase/migrations/20261206213906_adam_explicit_chat_consent.sql) establece permisos desactivados para cuentas nuevas, exige una decisión explícita para las cuentas existentes y vuelve a verificarla al confirmar propuestas. La migración y la función actualizada deben estar en el mismo entorno para probar este flujo.
 
 La prueba contra el backend local envió un DOCX y un XLSX en la misma consulta y el modelo identificó un dato de cada archivo. También se verificaron el permiso persistente, el aislamiento de memoria, el cálculo académico, un PDF y una imagen PNG. Playwright verificó la interfaz a 1440, 768 y 390 px con datos interceptados, incluidos arrastre, retiro de archivos y confirmación.
 
@@ -106,7 +217,7 @@ La Edge Function `adam-chat` publicada en el proyecto `ifsckqkuejbgtrjscugh` cor
 2. En **Edge Function Secrets**, guarda `ADAM_AI_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` con el identificador y `ADAM_AI_API_KEY` con el token. Gemma 4 26B es el modelo predeterminado. Establece `ADAM_APP_ORIGIN=http://127.0.0.1:5173` para la prueba local. Si ya hay orígenes configurados, consérvalos y agrega el que falte, separado por una coma. Cuando la cuenta del proveedor esté aprobada para procesar datos académicos, habilita `ADAM_AI_PRIVATE_INPUT=true`. Los permisos del estudiante se administran en Configuración. [Secretos del proyecto AdamIA](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/functions/secrets)
 3. Usa `VITE_ADAM_AI_ENABLED=true` y `npm run dev -- --host 127.0.0.1 --port 5173` para abrir [Asistente](http://127.0.0.1:5173/asistente). Entra por OTP. Comprueba una consulta simple, guarda una nota de estudio, recarga y autoriza su uso. Repite con un curso de prueba y adjunta un PDF con texto y un PNG. Para la web publicada, habilita también la variable en su configuración de compilación y añade su origen HTTPS a Supabase.
 
-Para infraestructura propia, usa `ADAM_AI_PROVIDER=compatible`, `ADAM_AI_BASE_URL=https://<servidor>/v1`, `ADAM_AI_MODEL=<modelo>` y la credencial del endpoint. Configura `ADAM_AI_IMAGES=true` cuando el endpoint soporte visión. Para Gemini, usa `ADAM_AI_PROVIDER=gemini` y `ADAM_AI_MODEL=gemini-3.1-flash-lite` con una modalidad cuyas condiciones permitan el uso. Reserva Gemini gratuito para datos sintéticos.
+Para infraestructura propia, usa `ADAM_AI_PROVIDER=compatible`, `ADAM_AI_BASE_URL=https://<servidor>/v1`, `ADAM_AI_MODEL=<modelo>` y la credencial del endpoint. Configura `ADAM_AI_IMAGES=true` cuando el endpoint soporte visión. Para Gemini, sigue la [validación del proveedor alojado](#3-desplegar-funciones-y-validar-gemini).
 
 ### Historial de migraciones alojadas
 

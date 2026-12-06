@@ -7,6 +7,7 @@ export interface ChatCapabilities {
   studyMemory?: boolean;
   coreActions?: boolean;
   academicAgents?: boolean;
+  academicQueries?: boolean;
   academicContext?: boolean;
   presentation?: boolean;
   localStatus?: 'credentials' | 'ready' | 'model';
@@ -64,9 +65,11 @@ function encode(file: File) {
   });
 }
 
-export async function requestChat(messageId: string, courseId: string | undefined, files: File[], onDelta?: (text: string) => void) {
+export async function requestChat(messageId: string, courseId: string | undefined, files: File[], onDelta?: (text: string) => void, academicOnly = false) {
   const attachments = files.length ? await Promise.all(files.map(encode)) : undefined;
-  const result = await supabase?.functions.invoke<{ saved: boolean } | Response>('adam-chat', { body: { messageId, courseId, attachments, stream: Boolean(onDelta) } });
+  const result = await supabase?.functions.invoke<{ saved: boolean } | Response>('adam-chat', {
+    body: { messageId, courseId, attachments, stream: Boolean(onDelta), academicOnly },
+  });
   const fallback = 'Tu pregunta quedó guardada. El asistente no pudo responder en este momento.';
   if (result?.data instanceof Response) {
     if (result.data.body) for await (const event of chatEvents(result.data.body)) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const limaDay = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
 
 export default async function checkCoursework(browser, app) {
-  const base = process.env.ADAM_TEST_SUPABASE_URL;
+  const base = process.env.ADAM_TEST_SUPABASE_URL || 'https://adamia-qa.supabase.co';
   const teacherId = crypto.randomUUID();
   const studentId = crypto.randomUUID();
   const classId = crypto.randomUUID();
@@ -30,7 +30,10 @@ export default async function checkCoursework(browser, app) {
   { id: crypto.randomUUID(), teacher_id: teacherId, academic_class_id: null, course: 'Taller de Proyectos 2',
     name: 'Alumno QA', email: student.email, grade: 15, sessions: 8, absences: 1, late: 0 }];
   const contexts = [];
+  const recommendations = [];
   const errors = [];
+  const teacherCapabilities = { available: true, privateInput: true };
+  let notifyGrade;
 
   async function signIn(person, path) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 880 } });
@@ -39,7 +42,27 @@ export default async function checkCoursework(browser, app) {
     const expires = Math.floor(Date.now() / 1000) + 3600;
     const token = `${Buffer.from('{"alg":"HS256"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: user.id, exp: expires })).toString('base64url')}.fixture`;
     const session = { access_token: token, refresh_token: 'fixture', expires_at: expires, expires_in: 3600, token_type: 'bearer', user };
-    await context.routeWebSocket(base.replace(/^https:/, 'wss:') + '/**', () => {});
+    await context.routeWebSocket(base.replace(/^https:/, 'wss:') + '/**', socket => {
+      socket.onMessage(message => {
+        const [join, ref, topic, event, body] = JSON.parse(String(message));
+        if (event === 'heartbeat') socket.send(JSON.stringify([join, ref, topic, 'phx_reply', { status: 'ok', response: {} }]));
+        if (event !== 'phx_join' || !topic.includes('academic-assignments:')) return;
+        const filters = body.config.postgres_changes.map((filter, index) => ({ ...filter, id: index + 1 }));
+        socket.send(JSON.stringify([join, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: filters } }]));
+        if (person.id === studentId) {
+          const binding = filters.find(filter => filter.table === 'adam_grades' && filter.event === 'INSERT');
+          assert.equal(binding.filter, `user_id=eq.${studentId}`);
+          notifyGrade = newGrade => socket.send(JSON.stringify([join, null, topic, 'postgres_changes', {
+            ids: [binding.id], data: { schema: 'public', table: 'adam_grades', type: 'INSERT',
+              commit_timestamp: new Date().toISOString(), columns: [], record: newGrade, errors: null },
+          }]));
+        }
+      });
+    });
+    await context.route(app + '/__adam_teacher_chat', route => {
+      assert.equal(route.request().method(), 'GET');
+      return route.fulfill({ json: teacherCapabilities });
+    });
     await context.route(base + '/**', route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -52,17 +75,30 @@ export default async function checkCoursework(browser, app) {
       if (method === 'OPTIONS') return read(undefined, 204);
       if (table === 'token') return read(session);
       if (table === 'user') return read(user);
+      if (table === 'adam-teacher-chat') {
+        assert.equal(method, 'GET');
+        return read(teacherCapabilities);
+      }
       const belongsToTeacher = person.id === teacherId;
       if (table === 'adam_teachers') return read(belongsToTeacher ? [{ user_id: teacherId }] : []);
       if (table === 'adam_teacher_records') return read(belongsToTeacher ? records : []);
       if (table === 'adam_classes') return read([{ id: classId, name: className }]);
       if (table === 'adam_preferences') return read([{ name: 'Alumno QA', theme: 'light', notifications: true,
-        passing_grade: 11, chat_academic: true }]);
+        passing_grade: 11, chat_academic: true, chat_consent: true }]);
       if (table === 'adam_courses') return read(belongsToTeacher ? [] : [{ id: courseId, user_id: studentId, academic_class_id: classId,
         name: className, teacher: teacher.email, units: [], favorite: false, description: '' },
       { id: mathCourseId, user_id: studentId, academic_class_id: mathClassId, name: 'Matemática Discreta',
         teacher: teacher.email, units: [], favorite: false, description: '' }]);
       if (table === 'adam_attendance_for_student') return read([{ course_id: courseId, sessions: 8, absences: 2, late: 1 }]);
+      if (table === 'adam_student_recommendations') {
+        assert.equal(belongsToTeacher, true);
+        assert.equal(method, 'POST');
+        const fields = req.postDataJSON();
+        assert.equal(fields.record_id, enrollmentId);
+        recommendations.push({ id: crypto.randomUUID(), course_id: courseId, advice: fields.advice, created_at: new Date().toISOString() });
+        return read(undefined, 201);
+      }
+      if (table === 'adam_recommendations_for_student') return read(belongsToTeacher ? [] : recommendations);
       if (table === 'adam_class_posts') return read([post]);
       if (table === 'adam_assessments') return read([assessment, pendingAssessment]);
       if (table === 'adam_scores_for_teacher') return read(grades.filter(item => item.course_id === courseId)
@@ -100,6 +136,17 @@ export default async function checkCoursework(browser, app) {
     await doc.getByRole('link', { name: 'Ver ficha', exact: true }).click();
     await doc.getByRole('heading', { name: 'Historial de evaluaciones' }).waitFor();
     await doc.getByRole('row', { name: /Práctica de patrones/ }).getByText('8/20', { exact: true }).waitFor();
+    await doc.getByRole('navigation', { name: 'Navegación docente', exact: true }).getByRole('link', { name: 'Asistente IA' }).click();
+    await doc.getByLabel('Curso del asistente').selectOption({ label: className });
+    await doc.getByRole('checkbox', { name: /Permito compartir los nombres/ }).check();
+    await doc.getByLabel('Tu consulta al asistente docente').fill('¿Quién es el mejor estudiante y de dónde sale esa nota?');
+    await doc.getByRole('button', { name: 'Enviar consulta' }).click();
+    const ranking = doc.locator('.teacher-ai-message.assistant');
+    await ranking.getByText('ADAM IA · Análisis de datos', { exact: true }).waitFor();
+    await ranking.getByText(/nota actual más alta.*8\/20/).waitFor();
+    await ranking.getByText(/padrón docente.*promedio ponderado/).waitFor();
+    await ranking.getByRole('link', { name: /Alumno QA/ }).waitFor();
+    assert.doesNotMatch(await ranking.innerText(), /Taller de Proyectos 2/);
     await doc.setViewportSize({ width: 390, height: 880 });
     await doc.getByRole('button', { name: 'Abrir navegación' }).click();
     const nav = doc.getByRole('dialog', { name: 'Navegación docente' });
@@ -118,6 +165,7 @@ export default async function checkCoursework(browser, app) {
     const row = alum.getByRole('row', { name: /Práctica de patrones/ });
     await row.getByText('8/20', { exact: true }).waitFor();
     await row.getByText('40 %', { exact: true }).waitFor();
+    await alum.locator('.grade-overview').getByText('En riesgo', { exact: true }).waitFor();
     await alum.getByRole('row', { name: /Proyecto de arquitectura/ }).getByText('Pendiente', { exact: true }).waitFor();
     for (const width of [1440, 768, 390]) {
       await alum.setViewportSize({ width, height: 880 });
@@ -137,7 +185,8 @@ export default async function checkCoursework(browser, app) {
     await doc.getByLabel('Nota sobre 20').fill('16');
     await doc.getByRole('button', { name: 'Guardar calificación' }).click();
     await doc.getByText('Calificación guardada.', { exact: true }).waitFor();
-    await alum.evaluate(() => window.dispatchEvent(new Event('focus')));
+    assert.equal(typeof notifyGrade, 'function');
+    notifyGrade(grades.at(-1));
     await plotted.nth(1).waitFor();
     assert.equal(await plotted.count(), 2);
     await mathFilter.check();
@@ -146,6 +195,17 @@ export default async function checkCoursework(browser, app) {
     await alum.goto(app + `/notas?curso=${courseId}`);
     await alum.getByRole('row', { name: /Proyecto de arquitectura/ }).getByText('16/20', { exact: true }).waitFor();
     await alum.locator('.grade-overview').getByText('12.8/20', { exact: true }).waitFor();
+    await alum.locator('.grade-overview').getByText('Meta alcanzada', { exact: true }).waitFor();
+    const recommendationForm = doc.locator('.card').filter({
+      has: doc.getByRole('heading', { name: 'Recomendación privada', exact: true }),
+    }).locator('form');
+    await recommendationForm.getByLabel('Destinatario').selectOption(enrollmentId);
+    await recommendationForm.getByLabel('Recomendación', { exact: true }).fill('Repasa los criterios de los patrones antes del proyecto.');
+    await recommendationForm.getByRole('button', { name: 'Compartir recomendación' }).click();
+    await doc.getByText('Recomendación compartida.', { exact: true }).waitFor();
+    await alum.goto(app + '/cursos/' + courseId);
+    await alum.getByRole('heading', { name: 'Recomendaciones para ti', exact: true }).waitFor();
+    await alum.getByText(recommendations[0].advice, { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 }

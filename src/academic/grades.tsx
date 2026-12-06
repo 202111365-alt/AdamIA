@@ -5,7 +5,7 @@ import { Card, Empty, Modal, SectionHead, Title } from '../components';
 import { dateKey, formatDate } from '../dates';
 import { useData } from '../store';
 import type { StudySession } from '../types';
-import { gradeSummary, gradeTrend } from './calculations';
+import { gradeSummary, gradeTrend, minimumGrade } from './calculations';
 
 const decimal = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
 
@@ -19,7 +19,7 @@ export default function Grades() {
   const goal = course?.passingGrade ?? data.profile.passingGrade;
   const result = gradeSummary(grades, goal);
   const trend = gradeTrend(grades);
-  const required = result.needed === null ? null : Math.ceil(Math.max(0, result.needed - 1e-9) * 100) / 100;
+  const required = minimumGrade(result.needed);
   const status = result.average === null ? 'Sin notas registradas' : result.final !== null
     ? result.final >= goal ? 'Meta alcanzada' : 'Meta sin alcanzar'
     : required === 0 ? 'Meta asegurada' : result.average < goal ? 'En riesgo' : 'En curso';

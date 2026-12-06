@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { academicData, academicRepository, loadAcademicRows, type AcademicField } from './academic/repository';
-import { supabase } from './supabase';
 import type { AppData, EventItem, Profile, Reminder, Resource, StudySession, Task } from './types';
 
 type Mutation = Promise<boolean>;
@@ -72,18 +71,13 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       window.clearTimeout(scheduled);
       scheduled = window.setTimeout(syncGrades, 100);
     };
-    const ownerFilter = `user_id=eq.${user.id}`;
-    const channel = supabase?.channel(`academic-assignments:${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter: ownerFilter }, onAcademicChange)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'adam_grades', filter: ownerFilter }, onAcademicChange)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'adam_grades', filter: ownerFilter }, onAcademicChange)
-      .subscribe(status => { if (status === 'SUBSCRIBED') syncGrades(); });
+    const unsubscribeGrades = academicRepository.observeGrades(user.id, onAcademicChange, syncGrades);
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
       window.clearInterval(syncClasswork);
       window.clearTimeout(scheduled);
-      if (channel) void supabase?.removeChannel(channel);
+      unsubscribeGrades();
       mounted.current = false;
     };
   }, [refresh, user.id]);

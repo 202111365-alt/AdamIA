@@ -8,16 +8,16 @@ import { askTeacherAI, teacherAICapabilities } from './assistant-api';
 export type TeacherAssistantMessage = {
   id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; scopeKey: string; scope?: TeacherScope; createdAt: string;
 };
-type Props = { data: TeacherData; root: string; demo: boolean; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
+type Props = { data: TeacherData; root: string; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
 const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade', 'top-students']);
 
-export default function TeacherAssistant({ data, root, demo, messages, setMessages }: Props) {
+export default function TeacherAssistant({ data, root, messages, setMessages }: Props) {
   const [draft, setDraft] = useState('');
   const [course, setCourse] = useState('');
   const [recordId, setRecordId] = useState('');
   const [mode, setMode] = useState<'auto' | 'analysis'>('auto');
   const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof teacherAICapabilities>> | null>(null);
-  const [checking, setChecking] = useState(!demo);
+  const [checking, setChecking] = useState(true);
   const [connectionError, setConnectionError] = useState(false);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [share, setShare] = useState(false);
@@ -30,7 +30,7 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
   const input = useRef<HTMLTextAreaElement>(null);
 
   const presentation = capabilities?.presentation === true;
-  const available = !demo && capabilities?.available === true && (capabilities.privateInput === true || presentation);
+  const available = capabilities?.available === true && (capabilities.privateInput === true || presentation);
   const provider = capabilities?.provider === 'gemini' ? 'Gemini' : 'la IA';
   const courses = summarizeCourses(data);
   const students = data.records.filter(row => !course || courseKey(row.course) === course);
@@ -38,7 +38,6 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
   const context = [courses.find(row => row.key === course)?.name || 'Todos mis cursos', students.find(row => row.id === recordId)?.name].filter(Boolean).join(' · ');
 
   useEffect(() => {
-    if (demo) return;
     const controller = new AbortController();
     setChecking(true);
     setConnectionError(false);
@@ -48,7 +47,7 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
       if (!controller.signal.aborted) { setCapabilities(null); setConnectionError(true); }
     }).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [demo, connectionAttempt]);
+  }, [connectionAttempt]);
   useEffect(() => () => { request.current?.abort(); }, []);
   useEffect(() => {
     const panel = conversation.current;
@@ -80,7 +79,6 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
       setError(mode === 'analysis' ? 'Selecciona Automático para hacer preguntas abiertas.'
         : checking ? 'Estamos comprobando la conexión. Vuelve a enviar la pregunta en unos segundos.'
         : available ? `Autoriza el envío a ${provider} para responder esta pregunta.`
-        : demo ? 'Las preguntas abiertas están disponibles en el portal docente institucional.'
         : connectionError ? 'No se pudo conectar con el servicio docente. Comprueba la conexión y vuelve a intentarlo.'
         : 'Las preguntas abiertas requieren que el proveedor esté habilitado en el servidor docente.');
       return;

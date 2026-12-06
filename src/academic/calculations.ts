@@ -1,18 +1,25 @@
 export interface WeightedGrade { score: number; weight: number }
 
+export function weightedProgress(contribution: number, weight: number, target: number) {
+  const remaining = Math.max(0, 10000 - Math.round(weight * 100)) / 100;
+  return {
+    average: weight ? contribution * 100 / weight : null,
+    remaining,
+    needed: remaining ? (target - contribution) * 100 / remaining : null,
+    final: remaining ? null : contribution,
+  };
+}
+
+export function minimumGrade(needed: number | null) {
+  return needed === null ? null : Math.ceil(Math.max(0, needed - 1e-9) * 100) / 100;
+}
+
 export function gradeSummary(grades: WeightedGrade[], target: number) {
   // Weight is stored to two decimal places. Convert to basis points to avoid rounding debt.
   const weighted = grades.reduce((sum, grade) => sum + grade.score * Math.round(grade.weight * 100), 0);
   const weightPoints = grades.reduce((sum, grade) => sum + Math.round(grade.weight * 100), 0);
-  const remainingPoints = Math.max(0, 10000 - weightPoints);
-  const needed = remainingPoints ? (target * 10000 - weighted) / remainingPoints : null;
-  return {
-    average: weightPoints ? weighted / weightPoints : null,
-    weight: weightPoints / 100,
-    remaining: remainingPoints / 100,
-    needed,
-    final: remainingPoints ? null : weighted / weightPoints,
-  };
+  const weight = weightPoints / 100;
+  return { ...weightedProgress(weighted / 10000, weight, target), weight };
 }
 
 export function projectedGrade(grades: WeightedGrade[], estimate: number) {

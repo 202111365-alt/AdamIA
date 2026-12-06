@@ -6,19 +6,21 @@ AdamIA conserva los portales estudiantil y docente. El flujo de diagnóstico y p
 
 ## Del mensaje al calendario
 
-1. El estudiante habilita **Usar mi contexto académico y preparar acciones**. El navegador guarda la consulta mediante `adam_add_message` y llama a `adam-chat` con su JWT.
-2. La función valida la sesión institucional, consulta los permisos persistidos y reserva un intento para ese mensaje. Las lecturas usan la sesión del estudiante y RLS. La función conserva la clave de servicio para cerrar el intento y guardar la respuesta con `adam_finish_agent_chat`.
-3. Core coordina las etapas que necesita la consulta. Una respuesta de diagnóstico puede terminar tras el Explicador. Un plan completo añade Orientador y Seguimiento. Si falta disponibilidad, el Orientador pide rangos y Core retoma el plan al recibirlos en el mismo hilo.
+1. El estudiante habilita y guarda los permisos correspondientes en **Configuración → Privacidad del asistente**. El navegador guarda la consulta mediante `adam_add_message` y llama a `adam-chat` con su JWT.
+2. La función valida la sesión institucional y consulta los permisos guardados. Las lecturas utilizan la sesión del estudiante y RLS. La clave de servicio reserva el intento con `adam_begin_chat` y guarda la respuesta mediante `adam_save_chat`. Tras un fallo controlado, `adam_release_chat` permite recuperar la misma pregunta. Un intento anterior no puede cerrar el intento que lo reemplazó.
+3. Core coordina las etapas que necesita la consulta. La lista de cursos solo necesita Datos. Para priorizar cursos se añade Detector. Un diagnóstico puede terminar tras el Explicador. Un plan completo añade Orientador y Seguimiento. Si falta disponibilidad, el Orientador pide rangos y Core retoma el plan al recibirlos en el mismo hilo.
 4. El navegador vuelve a consultar `adam_messages` y muestra `agent_execution` bajo **Ver ejecución de agentes**. El historial anterior y los mensajes sin traza siguen disponibles. La traza registra tiempos medidos, resultado de cada etapa, modelo, intentos y tokens informados por el proveedor. Las etapas que todavía no han ocurrido quedan fuera de la traza.
 5. **Revisar y confirmar** muestra la propuesta pendiente. `adam_confirm_chat_change` valida propietario, estado, vigencia y calendario dentro de la transacción. Las confirmaciones repetidas devuelven el mismo estado. Si se ocupa un bloque antes de confirmar, el lote se marca obsoleto sin aplicar cambios parciales.
 
 | Etapa | Entrada | Resultado |
 | --- | --- | --- |
-| Datos | JWT, alcance y permiso académico | Cursos, calificaciones, entregas y exámenes propios |
+| Datos | JWT, alcance y permiso académico | Cursos, calificaciones, asistencia, entregas, exámenes, calendario y recomendaciones autorizadas |
 | Detector | Datos académicos autorizados | Prioridades, evidencia y cálculos ponderados, incluido el caso sin notas |
 | Explicador | Alias de cursos, opciones y señales de riesgo | Orden y enfoque validados. Core redacta con cifras verificadas |
 | Orientador | Rangos declarados y calendario, con bloques calculados por reglas | Curso y actividad por bloque válido. Una hora de ocupación por evento registrado |
 | Seguimiento | Bloques aprobables | Propuesta de tareas y eventos pendiente de confirmación |
+
+La interfaz de React delega las consultas y el guardado al controlador de chat. El puerto `AcademicDataPort` permite ejecutar las mismas etapas contra Supabase o datos sintéticos. El repositorio académico centraliza la suscripción a cambios en cursos y notas. El proveedor de estado recarga sus datos al recibir un evento, y Calificaciones y Progreso calculan sus vistas a partir de esa recarga. Core consulta las calificaciones vigentes en cada turno y guarda el curso al que se refiere la respuesta para resolver preguntas como «¿y si saco 15?». [Controlador](../supabase/functions/adam-chat/handler.ts) · [Puerto](../supabase/functions/adam-chat/agent-data.ts) · [Repositorio](../src/academic/repository.ts)
 
 El Explicador y el Orientador usan contratos y llamadas independientes. El modelo elige entre opciones acotadas. Las reglas conservan la disponibilidad, el peso de cada nota y la duración de los bloques. El backend puede probar un segundo candidato configurado ante errores recuperables. Ante una decisión inválida o una ruta no disponible, puede completar el diagnóstico o plan con reglas y dejar constancia en la traza. [Orquestación](../supabase/functions/adam-chat/agent-orchestrator.ts) · [Adaptador de inferencia](../supabase/functions/adam-chat/agent-inference.ts) · [Visor](../src/academic/agent-execution-details.tsx)
 

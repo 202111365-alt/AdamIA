@@ -1,4 +1,4 @@
-import { analyzeRisk, courseKey, dataForCourse, statusLabels, summarizeCourses, type StudentRecord, type TeacherData } from './domain.ts';
+import { analyzeRisk, courseKey, dataForCourse, isSyntheticRoster, statusLabels, summarizeCourses, type StudentRecord, type TeacherData } from './domain.ts';
 
 export type TeacherScope = { course?: string; recordId?: string };
 export type TeacherAnswer = { text: string; recordIds: string[]; intent: string };
@@ -6,7 +6,7 @@ export const normalizeQuestion = (value: string) => value.normalize('NFD').repla
 export const limaDay = (date = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(date);
 const courseList = /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|dicto|imparto|estoy dictando|me asignaron)|(?:cuales son|muestra(?:me)?|lista(?:me)?|dime) mis (?:cursos|materias|asignaturas)|^(?:mis cursos|mis materias)$)\b/;
 const courseAnalysis = /\b(?:compar\w*|promedio|prioriz\w*|riesgo|peor|resumen|panorama)\b/;
-const highestGrade = /\b(?:mejor(?:es)? (?:alumn[oa]s?|estudiantes?|notas?|calificaciones?)|(?:notas?|calificaciones?) (?:mas altas?|mayor(?:es)?)|(?:mayor|mas alta) (?:nota|calificacion))\b/;
+const highestGrade = new RegExp([/\b(?:mejor(?:es)? (?:alumn[oa]s?|estudiantes?|notas?|calificaciones?)|(?:notas?|calificaciones?) (?:mas altas?|mayor(?:es)?)|(?:mayor|mas alta) (?:nota|calificacion))\b/.source, /\b(?:mejor(?:es)? (?:estudiantes?|alumn[oa]s?|rendimiento)|(?:mejor(?:es)?|mayor(?:es)?) (?:notas?|calificacion(?:es)?|promedios?)|(?:notas?|calificacion(?:es)?|promedios?) mas alt[oa]s?)\b/.source].join('|'));
 const topStudentRanking = /\b(?:top(?:\s+\d+)?|ranking(?:\s+(?:de\s+)?\d+)?|\d+\s+mejores?|mejores?\s+(?:alumn[oa]s?|estudiantes?))\b/;
 const teachingMaterials = /\b(?:prepara|crea|genera|disena|propone?|sugiere|elabora)\b.{0,60}\b(?:clases?|ejercicios?|rubricas?|examen(?:es)?|actividades|cuestionarios?|ejemplos?)\b/;
 
@@ -62,6 +62,50 @@ function findNamedRecords(data: TeacherData, question: string) {
   return data.records.filter(record => record.name.split(/\s+/).some(part => part.length >= 3 && normalized.includes(` ${normalizeQuestion(part)} `)));
 }
 
+function highestGradeAnswer(records: StudentRecord[], scope: TeacherScope): TeacherAnswer {
+  const result = (text: string, recordIds: string[] = []): TeacherAnswer => ({ text, recordIds, intent: 'highest-grade' });
+  if (scope.recordId) return result(`${records.some(record => record.grade !== null) ? '' : 'En esta ficha no hay notas registradas. '}Selecciona «Todo el grupo» en el campo Estudiante para comparar las calificaciones del curso.`);
+
+  const gradedStudents = new Map<string, (StudentRecord & { grade: number })[]>();
+  for (const row of records) {
+    if (row.grade === null) continue;
+    const key = row.email.trim().toLowerCase();
+    const grades = gradedStudents.get(key) ?? [];
+    grades.push({ ...row, grade: row.grade });
+    gradedStudents.set(key, grades);
+  }
+  if (!gradedStudents.size) return result('El padrón aún no tiene calificaciones registradas para este grupo.');
+
+  const ranked = [...gradedStudents.values()].map(grades => ({
+    grades,
+    hundredths: Math.round(grades.reduce((sum, row) => sum + Math.round(row.grade * 100), 0) / grades.length),
+  }));
+  const best = ranked.reduce((highest, row) => Math.max(highest, row.hundredths), 0);
+  const winners = ranked.filter(row => row.hundredths === best);
+  const visible = winners.slice(0, 6);
+  const format = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
+  const isSingleCourse = new Set(records.map(row => courseKey(row.course))).size === 1;
+  const summary = isSingleCourse
+    ? `La nota actual más alta en ${records[0].course} es ${format.format(best / 100)}/20.`
+    : `El mayor promedio entre los cursos evaluados es ${format.format(best / 100)}/20.`;
+  const evidence = visible.map(({ grades }) => {
+    const student = grades[0];
+    const name = isSyntheticRoster(student.email) ? `${student.name} (registro sintético)` : student.name;
+    const notes = grades.map(row => `${row.course} ${format.format(row.grade)}/20`).join(' · ');
+    return `• ${name} · ${notes}`;
+  });
+  const method = isSingleCourse
+    ? 'Comparé las notas actuales del curso.'
+    : 'Calculé el promedio de la nota actual de cada estudiante en sus cursos calificados, con el mismo peso por curso.';
+  return result([
+    summary,
+    ...(winners.length > 1 ? [`Hay ${winners.length} estudiantes empatados.`] : []),
+    ...evidence,
+    ...(winners.length > visible.length ? [`Se muestran ${visible.length} de ${winners.length} fichas empatadas.`] : []),
+    `Usé las notas del padrón docente. ${method} En cursos compartidos, la nota actual es el promedio ponderado de las evaluaciones calificadas.`,
+  ].join('\n'), visible.flatMap(row => row.grades.map(grade => grade.id)));
+}
+
 export function teacherDataAnswer(data: TeacherData, question: string, scope: TeacherScope = {}, today = limaDay()): TeacherAnswer {
   const selected = teacherScope(data, scope, question);
   const text = normalizeQuestion(question);
@@ -70,6 +114,9 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     const courses = summarizeCourses(data);
     return answer(courses.length ? `Tienes ${courses.length} ${courses.length === 1 ? 'curso asignado' : 'cursos asignados'} en AdamIA:\n${courses.map(course => `• ${course.name}`).join('\n')}`
       : 'Todavía no tienes cursos asignados en AdamIA.', [], 'course-list');
+  }
+  if (/^(?:hola(?: como estas)?|buenas(?: tardes| noches)?|buenos dias|que tal|como estas)$/.test(text)) {
+    return answer('¡Hola! Puedo ayudarte a revisar estudiantes, notas, alertas y seguimientos del padrón.', [], 'greeting');
   }
   if (/^(?:explica(?:me)?|ensena(?:me)?|que es|como se define|resuelve)\b/.test(text) || teachingMaterials.test(text)) return answer('', [], 'help');
   const noRecords = () => answer('Todavía no hay estudiantes en el contexto seleccionado. Puedes registrarlos en Mis cursos.', [], 'empty');
@@ -84,13 +131,14 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(`El padrón tiene ${selected.records.length} registros en este contexto:\n${records.map(record => `• ${record.name} · ${record.course}`).join('\n')}`, records.map(record => record.id), 'roster');
   }
   const wantsGrades = /\b(?:(?:notas?|calificaciones?) (?:mas baj\w*|menor\w*)|(?:peor\w*|menor\w*|baj\w*) (?:notas?|calificaciones?))\b/.test(text);
-  function extremeGrades(highest: boolean) {
+  function extremeGrades(highest = false) {
     const intent = highest ? 'highest-grade' : 'lowest-grade';
     const scores = selected.records.flatMap(row => row.grade === null ? [] : [row.grade]);
     if (!scores.length) return answer('Todavía no hay notas registradas en este contexto.', [], intent);
     const score = highest ? Math.max(...scores) : Math.min(...scores);
     const rows = selected.records.filter(row => row.grade === score);
-    const heading = highest ? `La nota más alta registrada es ${score}/20${rows.length > 1 ? `, con ${rows.length} registros empatados` : ''}.` : `Nota más baja registrada: ${score}/20.`;
+    const heading = highest ? `La nota más alta registrada es ${score}/20${rows.length > 1 ? `, con ${rows.length} registros empatados` : ''}.`
+      : `Nota más baja registrada: ${score}/20.`;
     const shown = rows.slice(0, 12);
     return answer(`${heading}\n${shown.map(row => `• ${row.name} · ${row.course}`).join('\n')}${rows.length > shown.length ? `\nSe muestran ${shown.length} de ${rows.length} registros. Puedes elegir un curso para acotar la búsqueda.` : ''}`, shown.map(row => row.id), intent);
   }
@@ -121,8 +169,10 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(`Los ${shown.length} mejores estudiantes por promedio simple de sus notas registradas en ${courseLabel} (sin ponderación por créditos). Se compararon ${ranked.length} estudiantes con nota; se omitieron ${ungraded} registros sin nota.\n\n${lines.join('\n')}`,
       shown.map(student => student.records.slice().sort((a, b) => Number(b.grade) - Number(a.grade))[0].id), 'top-students');
   }
-  if (highestGrade.test(text) && !wantsTrend && !wantsDraft && !wantsPlan && !/\b(?:top|ranking|asistencia|faltas|puntualidad)\b|\b\d+\s+mejor/.test(text)) return extremeGrades(true);
-  if (wantsGrades && groupQuestion && !wantsTrend) return extremeGrades(false);
+  if (highestGrade.test(text) && !wantsTrend && !wantsDraft && !wantsPlan && !/\b(?:top|ranking|asistencia|faltas|puntualidad)\b|\b\d+\s+mejor/.test(text)) {
+    return /\b(?:mayor (?:nota|calificacion)|(?:nota|calificacion) mas alta)\b/.test(text) ? extremeGrades(true) : highestGradeAnswer(selected.records, scope);
+  }
+  if (wantsGrades && groupQuestion && !wantsTrend) return extremeGrades();
   if ((wantsDraft || wantsPlan) && named.length > 1) return answer(`Hay más de un registro que coincide. Selecciona un estudiante y su curso para preparar un apoyo específico:\n\n${named.slice(0, 10).map(row => `• ${row.name} · ${row.course}`).join('\n')}`, named.slice(0, 10).map(row => row.id), 'clarify');
   if (wantsDraft && !named.length && /\b(?:decirle|escribirle|escribele|para (?:mi |el |la )?(?:alumn[oa]|estudiante)|mensaje (?:de apoyo )?para)\b/.test(text)) return answer('Selecciona un estudiante en el contexto o escribe su nombre tal como aparece en el padrón. Así puedo preparar un mensaje con datos concretos y sin confundir personas.', [], 'clarify');
   if (named.length === 1 && (wantsDraft || wantsPlan || /como (?:va|esta)|situacion|datos|riesgo|nota|asisten/.test(text))) {
@@ -156,7 +206,7 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
   if (/peor|prioriz|riesgo|atencion|resumen|situacion|panorama/.test(text) || (wantsPlan && groupQuestion)) {
     if (!selected.records.length) return noRecords();
     const ranked = prioritizeStudents(selected).filter(row => row.level !== 'bajo');
-    if (!ranked.length && /\bpeor\b/.test(text)) return extremeGrades(false);
+    if (!ranked.length && /\bpeor\b/.test(text)) return extremeGrades();
     if (!ranked.length) return answer('No se detectan señales activas con los parámetros y datos registrados. Eso no garantiza ausencia de dificultades: revisa las notas aún no evaluadas y mantén conversaciones periódicas.', [], 'priority');
     if (wantsPlan) {
       const first = ranked.slice(0, 3);

@@ -4,15 +4,17 @@ import { academicContext, read } from './context.ts';
 export type AcademicSnapshot = Awaited<ReturnType<typeof academicContext>>['facts'];
 export type CalendarEntry = { date: string; time: string };
 
+type SnapshotRequest = { courseId?: string; question: string; agenda?: boolean };
+
 export interface AcademicDataPort {
-  snapshot(request: { courseId?: string; question: string }): Promise<AcademicSnapshot>;
+  snapshot(request: SnapshotRequest): Promise<AcademicSnapshot>;
   calendar(start: string, end: string): Promise<CalendarEntry[]>;
 }
 
 export function academicDataPort(db: SupabaseClient, owner: string): AcademicDataPort {
   return {
-    async snapshot({ courseId, question }) {
-      return (await academicContext(db, owner, courseId, question)).facts;
+    async snapshot({ courseId, question, agenda }) {
+      return (await academicContext(db, owner, courseId, question, agenda)).facts;
     },
     async calendar(start, end) {
       const [personal, official] = await Promise.all([
@@ -27,7 +29,7 @@ export function academicDataPort(db: SupabaseClient, owner: string): AcademicDat
   };
 }
 
-export async function collectAcademicData(port: AcademicDataPort, request: { courseId?: string; question: string }) {
+export async function collectAcademicData(port: AcademicDataPort, request: SnapshotRequest) {
   const snapshot = await port.snapshot(request);
   const ids = new Set(snapshot.cursos.map(course => course.id));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.fechaLocal) || ids.size !== snapshot.cursos.length

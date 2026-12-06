@@ -83,6 +83,24 @@ test('registra un cuerpo ilegible y prueba el proveedor alternativo antes de res
   ]);
 });
 
+test('descarta una salida truncada y muestra solamente la respuesta completa del proveedor alternativo', async () => {
+  const visible = [];
+  const attempts = [];
+  const answer = await generateRouted([groq.fast, qwen], 'Explica.', turns, undefined, 1000, false, {
+    onDelta: part => visible.push(part), onAttempt: attempt => attempts.push(attempt), accept: value => value.endsWith('.'),
+    send: async url => url === groq.fast.url
+      ? events(JSON.stringify({ choices: [{ delta: { content: 'Borrador incompleto' } }] }),
+        JSON.stringify({ choices: [{ finish_reason: 'length' }] }), '[DONE]')
+      : events(JSON.stringify({ model: 'qwen-verificado', choices: [{ delta: { content: 'Respuesta completa.' } }] }),
+        JSON.stringify({ usage: { total_tokens: 42 }, choices: [{ finish_reason: 'stop' }] }), '[DONE]'),
+  });
+  assert.equal(answer, 'Respuesta completa.');
+  assert.deepEqual(visible, ['Respuesta completa.']);
+  assert.deepEqual(attempts.map(({ model, status, issue, tokens }) => [model, status, issue, tokens]), [
+    [groq.fast.model, 'failed', 'invalid_output', null], ['qwen-verificado', 'completed', undefined, 42],
+  ]);
+});
+
 test('emite el guardado después de los fragmentos y conserva el orden en SSE', async () => {
   const received = [];
   const response = progressiveResponse(async emit => {

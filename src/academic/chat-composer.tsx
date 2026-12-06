@@ -11,6 +11,7 @@ type Props = {
   onSubmit: (event: FormEvent) => void;
   capabilities: FileCapabilities | null;
   online: boolean;
+  canRespond: boolean;
   busy: boolean;
 };
 
@@ -20,7 +21,7 @@ function sizeLabel(size: number) {
   return `${(size / (1024 * 1024)).toLocaleString('es-PE', { maximumFractionDigits: 1 })} MB`;
 }
 
-export function ChatComposer({ files, value, onChange, onAdd, onRemove, onSubmit, capabilities, online, busy }: Props) {
+export function ChatComposer({ files, value, onChange, onAdd, onRemove, onSubmit, capabilities, online, canRespond, busy }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const extensions = capabilities ? acceptedExtensions(capabilities) : [];
   const canSend = !busy && (Boolean(value.trim()) || files.length > 0) && (online || !files.length);
@@ -52,7 +53,7 @@ export function ChatComposer({ files, value, onChange, onAdd, onRemove, onSubmit
         <button type="button" className="icon-button chat-add-files" aria-label="Adjuntar archivos" title="Adjuntar archivos" disabled={busy}
           onClick={() => picker.current?.click()}><Plus size={21}/></button>
       </>}
-      <button type="submit" className="button send-button" aria-label={online ? 'Enviar consulta' : 'Guardar consulta'} disabled={!canSend}><Send size={19}/></button>
+      <button type="submit" className="button send-button" aria-label={canRespond ? 'Enviar consulta' : 'Guardar consulta'} disabled={!canSend}><Send size={19}/></button>
     </div>
   </form>;
 }

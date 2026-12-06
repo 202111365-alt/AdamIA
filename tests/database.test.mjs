@@ -80,7 +80,9 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await db.query("update public.adam_tasks set title = 'Entrega corregida' where id = $1", [task]);
   assert.equal((await db.query('select title from public.adam_events where task_id = $1', [task])).rows[0].title, 'Entrega corregida');
   assert.equal((await db.query('delete from public.adam_events where task_id = $1 returning id', [task])).rows.length, 0);
-  await db.query("insert into public.adam_preferences(name,accent,sidebar_pinned) values ('Anto Pérez','#175d97',true)");
+  assert.deepEqual((await db.query('select chat_consent,chat_academic,chat_history,chat_study_memory from public.adam_preferences')).rows,
+    [{ chat_consent: false, chat_academic: false, chat_history: false, chat_study_memory: false }]);
+  await db.query("update public.adam_preferences set name = 'Anto Pérez', accent = '#175d97', sidebar_pinned = true, chat_consent = true, chat_academic = true, chat_study_memory = true");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
   await db.query("insert into public.adam_study_sessions(date, minutes) values ('2026-12-01', 25)");
   const grade = (await db.query('select id from public.adam_grades where course_id = $1', [course])).rows[0].id;
@@ -207,16 +209,48 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await decide(overnight, true), 'stale');
   assert.equal((await db.query("select id from public.adam_events where title = 'Bloque nocturno'")).rows.length, 0);
 
+  const revoked = await coreBatch([createCore('memory', { title: 'Permiso retirado', content: 'No debe guardarse' })]);
+  await db.query('update public.adam_preferences set chat_study_memory = false');
+  assert.equal(await decide(revoked, true), 'stale');
+  assert.equal((await db.query("select id from public.adam_memories where title = 'Permiso retirado'")).rows.length, 0);
+
+  const queued = (await db.query('select public.adam_add_message($1, $2) as entry', [thread, '¿Cómo voy en mis cursos?'])).rows[0].entry;
+  const begin = async (account, academicOnly) => (await db.query(
+    'select public.adam_begin_chat($1,$2,$3) as claim', [account, queued.messageId, academicOnly],
+  )).rows[0].claim;
+  const release = lease => db.query('select public.adam_release_chat($1,$2,$3)', [identities.first, queued.messageId, lease]);
+  const save = async lease => (await db.query(
+    "select public.adam_save_chat($1,$2,$3,'Promedio verificado: 16/20',true,null,$4) as saved",
+    [identities.first, queued.messageId, lease, JSON.stringify({ academicFocus: course, model: null, contextPermissions: ['academic'] })],
+  )).rows[0].saved;
+  await assert.rejects(begin(identities.first, true), { code: '42501' });
+  await as('service_role');
+  assert.equal((await begin(identities.second, true)).status, 'missing');
+  const firstLease = (await begin(identities.first, true)).lease;
+  assert.ok(firstLease);
+  assert.equal((await begin(identities.first, true)).status, 'duplicate');
+  await release(firstLease);
+  const retryLease = (await begin(identities.first, true)).lease;
+  assert.notEqual(retryLease, firstLease);
+  assert.equal(await save(firstLease), false);
+  assert.equal(await save(retryLease), true);
+  await release(retryLease);
+  assert.equal((await begin(identities.first, true)).status, 'duplicate');
+  await as('authenticated', identities.first);
+  assert.deepEqual((await db.query("select thread_id, agent_execution->>'academicFocus' as focus from public.adam_messages where content = 'Promedio verificado: 16/20'")).rows,
+    [{ thread_id: thread, focus: course }]);
+
   await as('authenticated', identities.second);
-  for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages', 'memories']) {
+  for (const table of ['courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages', 'memories']) {
     assert.equal((await db.query(`select user_id from public.adam_${table}`)).rows.length, 0);
   }
   await assert.rejects(db.query('delete from public.adam_courses where id = $1 returning id', [course]), { code: '42501' });
   assert.equal((await db.query("update public.adam_resources set title = 'Cambio ajeno' returning id")).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_courses')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_resources')).rows.length, 0);
-  assert.equal((await db.query('select * from public.adam_preferences')).rows.length, 0);
-  await db.query("insert into public.adam_preferences(name) values ('Nombre de la segunda cuenta')");
+  assert.deepEqual((await db.query('select user_id,chat_consent,chat_academic from public.adam_preferences')).rows,
+    [{ user_id: identities.second, chat_consent: false, chat_academic: false }]);
+  await db.query("update public.adam_preferences set name = 'Nombre de la segunda cuenta'");
   assert.equal((await db.query('select name from public.adam_preferences')).rows[0].name, 'Nombre de la segunda cuenta');
   assert.equal((await db.query('select * from public.adam_messages')).rows.length, 0);
   assert.equal((await db.query('select * from public.adam_grades')).rows.length, 0);

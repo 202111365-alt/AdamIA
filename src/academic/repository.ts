@@ -11,6 +11,7 @@ import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, St
 type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
   sidebar_pinned: boolean; passing_grade: number; chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean;
+  chat_consent?: boolean;
 }>;
 type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null; academic_class_id?: string | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
@@ -33,7 +34,7 @@ const remove = (table: string, id: string) => changed(client().from(table).delet
 function defaultProfile(user: User): Profile {
   return {
     name: '', email: user.email || '', semester: '', theme: 'light', notifications: true,
-    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: true, chatHistory: true, chatStudyMemory: true,
+    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: false, chatHistory: false, chatStudyMemory: false,
   };
 }
 
@@ -103,8 +104,9 @@ export function academicData(user: User, rows: AcademicRows): AppData {
       name: normalizeProfileName(preference.name), semester: preference.semester, theme: preference.theme,
       notifications: preference.notifications, accent: preference.accent,
       sidebarPinned: preference.sidebar_pinned, passingGrade: Number(preference.passing_grade),
-      chatAcademic: preference.chat_academic === true, chatHistory: preference.chat_history === true,
-      chatStudyMemory: preference.chat_study_memory === true,
+      chatAcademic: preference.chat_consent === true && preference.chat_academic === true,
+      chatHistory: preference.chat_consent === true && preference.chat_history === true,
+      chatStudyMemory: preference.chat_consent === true && preference.chat_study_memory === true,
     });
   }
   const tasks = taskRows.map(({ id, title, course_id, due, priority, status, progress }) => ({
@@ -154,6 +156,15 @@ export function academicData(user: User, rows: AcademicRows): AppData {
 }
 
 export const academicRepository = {
+  observeGrades(userId: string, onChange: () => void, onReady: () => void) {
+    const filter = `user_id=eq.${userId}`;
+    const channel = supabase?.channel(`academic-assignments:${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter }, onChange)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'adam_grades', filter }, onChange)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'adam_grades', filter }, onChange)
+      .subscribe(status => { if (status === 'SUBSCRIBED') onReady(); });
+    return () => { if (channel) void supabase?.removeChannel(channel); };
+  },
   toggleCourseFavorite: (id: string, favorite: boolean) =>
     changed(client().from('adam_courses').update({ favorite }).eq('id', id).select('id').maybeSingle()),
   saveCourseGoal: (id: string, goal: number | null) => changed(client().from('adam_courses').update({ passing_grade: goal }).eq('id', id).select('id').maybeSingle()),
@@ -176,6 +187,8 @@ export const academicRepository = {
     result(client().from('adam_preferences').upsert({
       user_id: id, name: profile.name, semester: profile.semester, theme: profile.theme,
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
-      chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
+      ...(profile.chatAcademic !== undefined && profile.chatHistory !== undefined && profile.chatStudyMemory !== undefined && {
+        chat_consent: true, chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
+      }),
     }, { defaultToNull: false })),
 };

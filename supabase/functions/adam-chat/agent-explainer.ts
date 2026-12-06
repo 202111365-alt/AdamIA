@@ -68,7 +68,7 @@ export function explainAcademicNeeds(snapshot: AcademicSnapshot, needs: Academic
     ...(needs.tasks.length || needs.exams.length ? [
       'Tareas pendientes y exámenes hasta los próximos siete días',
       ...needs.tasks.slice(0, 4).map(task => `• Tarea · ${task.title} · ${task.due}${task.due < snapshot.fechaLocal ? ' (vencida)' : ''}`),
-      ...needs.exams.slice(0, 4).map(exam => `• Examen · ${exam.title} · ${exam.date} ${exam.time.slice(0, 5)}`),
+      ...needs.exams.slice(0, 4).map(exam => `• Examen · ${exam.title} · ${exam.date}${exam.time ? ` ${exam.time.slice(0, 5)}` : ''}`),
     ] : []),
     snapshot.cursosOmitidosDelContexto ? `El diagnóstico se limita a ${needs.courses.length} cursos de la consulta.` : '',
   ].filter(Boolean).join('\n');
@@ -84,7 +84,7 @@ export async function runExplainer(snapshot: AcademicSnapshot, needs: AcademicNe
   const decision = await model(explainerInstruction, { count: courses.length, courses: courses.map((course, index) => ({
     course: index + 1, risk: course.difficult, deadlines: course.deadlines.length, focus: options[index],
     ...(course.trend && { trend: Math.sign(course.trend.change) }),
-  })) }, explainerSchema(options));
+  })) }, explainerSchema(options), value => Boolean(parseExplanation(value, options)));
   const selection = parseExplanation(decision.output, options);
   return { answer: explainAcademicNeeds(snapshot, needs, selection ?? undefined),
     attempts: selection ? decision.attempts : rejectedDecision(decision.attempts), selected: Boolean(selection) };

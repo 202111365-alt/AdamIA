@@ -98,7 +98,7 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
   const courses = prioritiesFor(needs).slice(0, 5);
   const requireFirst = courses[0].difficult;
   const mockCourses = blocks.map(block => courses.flatMap((course, index) => needs.exams.some(exam => exam.course_id === course.id
-    && (exam.date > block.date || (exam.date === block.date && minutes(exam.time) >= block.end))) ? [index + 1] : []));
+    && (exam.date > block.date || (exam.date === block.date && exam.time && minutes(exam.time) >= block.end))) ? [index + 1] : []));
   const decision = await model(advisorInstruction, {
     requireFirst, count: blocks.length,
     courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult,
@@ -106,7 +106,8 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
     blocks: blocks.map((block, index) => ({ minutes: block.end - block.start,
       beforeDeadline: courses.flatMap((course, index) => course.deadlines.some(date => date >= block.date) ? [index + 1] : []),
       ...(mockCourses[index].length > 0 && { mockCourses: mockCourses[index] }) })),
-  }, advisorSchema(courses.length, blocks.length, mockCourses.some(aliases => aliases.length > 0)));
+  }, advisorSchema(courses.length, blocks.length, mockCourses.some(aliases => aliases.length > 0)),
+  value => Boolean(parseAssignments(value, mockCourses, courses.length, requireFirst)));
   const assignments = parseAssignments(decision.output, mockCourses, courses.length, requireFirst);
   if (!assignments) return { blocks, attempts: rejectedDecision(decision.attempts), selected: false };
   return { blocks: blocks.map((block, index) => {
@@ -114,4 +115,16 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
     const course = courses[choice.course - 1];
     return { ...block, courseId: course.id, courseName: course.name, activity: choice.activity };
   }), attempts: decision.attempts, selected: true };
+}
+export function adviseImprovement(needs: AcademicNeeds) {
+  const course = needs.courses.find(item => item.difficult || item.deadlines.length) ?? needs.courses[0];
+  if (!course) return 'Cuando tengas un curso registrado, puedo ayudarte a elegir qué practicar primero.';
+  const next = course.deadlines[0];
+  return [
+    `Empieza por ${course.name}.`,
+    course.outcome?.promedioEvaluado == null ? 'Pide al docente el temario y los criterios de la próxima evaluación.'
+      : 'Revisa la evaluación más reciente, elige un error que se repita y resuelve dos ejercicios del mismo tema sin mirar la solución.',
+    next ? `Haz esa práctica antes del pendiente registrado para el ${next}.`
+      : 'Repite la práctica al día siguiente y lleva a clase o tutoría lo que siga sin salir.',
+  ].join(' ');
 }

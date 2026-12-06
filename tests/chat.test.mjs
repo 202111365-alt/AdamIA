@@ -8,10 +8,11 @@ import { strToU8, zipSync } from 'fflate';
 import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
-import { studentDataAnswer } from '../src/academic/student-answers.ts';
 import { publicStudyQuestion } from '../src/academic/presentation-prompts.ts';
 import { academicDataPort } from '../supabase/functions/adam-chat/agent-data.ts';
 import { detectAcademicNeeds } from '../supabase/functions/adam-chat/agent-detector.ts';
+import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
+import { groundCorePlan, parseCorePlan, wantsCore } from '../supabase/functions/adam-chat/core.ts';
 
 test('el tutor admite preguntas generales nuevas y detecta correos y consultas sobre notas privadas', () => {
   assert.equal(publicStudyQuestion(' Explícame las tablas de verdad. '), 'Explícame las tablas de verdad.');
@@ -19,40 +20,6 @@ test('el tutor admite preguntas generales nuevas y detecta correos y consultas s
   assert.equal(publicStudyQuestion('Analiza mis notas'), null);
   assert.equal(publicStudyQuestion('Qué le digo a Ana Ruiz', 'Ana Ruiz'), null);
 });
-
-test('el alumno obtiene una recomendación y puede preguntar por la nota más baja en el mismo hilo', () => {
-  const data = {
-    profile: { passingGrade: 11 }, tasks: [], events: [],
-    courses: [
-      {id: 'a', name: 'Arquitectura y Evolución de Software'},
-      {id: 'b', name: 'Matemática Discreta'},
-      {id: 'c', name: 'Taller de Proyectos 2'},
-      {id: 'd', name: 'Sin evaluación'},
-    ],
-    grades: [
-      {courseId:'a', score:9, weight:100}, {courseId:'b', score:16, weight:100},
-      {courseId:'c', score:17, weight:100},
-    ],
-  };
-  const question = 'Mira mis notas que tengoy dime en que curso deberia estudiar mas';
-  assert.match(studentDataAnswer(data, 'dime que cursos llevo'), /Llevas 4 cursos[\s\S]*• Arquitectura y Evolución de Software[\s\S]*• Sin evaluación/);
-  assert.match(studentDataAnswer(data, 'dime como mejoro mis notas'), /Empieza por Arquitectura[\s\S]*1\. Dedica[\s\S]*2\. Practica/);
-  assert.match(studentDataAnswer(data, 'dime cual es mi nota mas baja y que puedo hacer para mejorarla'), /nota más baja[\s\S]*2\. Practica/);
-  assert.match(studentDataAnswer(data, question), /Prioriza Arquitectura y Evolución de Software/);
-  assert.match(studentDataAnswer(data, 'que me recomiendas que haga para mejorar?', undefined, undefined, question),
-    /Empieza por Arquitectura y Evolución de Software.*9\/20/);
-  const followUp = studentDataAnswer(data, 'en cual estoy peor?', undefined, undefined, question);
-  assert.match(followUp, /^Tu nota más baja está en Arquitectura y Evolución de Software \(9\/20\)/);
-  assert.match(followUp, /Matemática Discreta 16\/20/);
-  assert.match(followUp, /cursos con nota registrada/);
-  assert.match(studentDataAnswer(data, '¿Y en cuál voy mejor?', undefined, undefined, 'en cual estoy peor?'), /Taller de Proyectos 2 \(17\/20\)/);
-  data.grades[1].score = 9;
-  assert.match(studentDataAnswer(data, '¿Cuál es mi nota más baja?'), /Arquitectura y Evolución de Software y Matemática Discreta \(9\/20\)/);
-  data.grades[1].score = 0;
-  assert.match(studentDataAnswer(data, '¿En cuál estoy peor?'), /Matemática Discreta \(0\/20\)/);
-});
-import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
-import { groundCorePlan, parseCorePlan, wantsCore } from '../supabase/functions/adam-chat/core.ts';
 
 test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', async () => {
   const pdf = { mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4\n').toString('base64') };
@@ -219,31 +186,6 @@ test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo
   assert.deepEqual(parseCorePlan('{"actions":[{"entity":"sql","operation":"delete"}]}').actions, []);
 });
 
-test('el análisis del alumno prioriza entregas y usa las notas de su curso sin invocar un modelo', () => {
-  const data = {
-    profile: { passingGrade: 12 },
-    courses: [{ id: 'a', name: 'Matemática Discreta' }, { id: 'b', name: 'Arquitectura' }],
-    tasks: [
-      { courseId: 'a', title: 'Falta entregar', due: '2026-12-04', priority: 'Media', status: 'Pendiente' },
-      { courseId: 'a', title: 'Entrega de mañana', due: '2026-12-06', priority: 'Alta', status: 'En progreso' },
-      { courseId: 'a', title: 'Tarea terminada', due: '2026-12-03', priority: 'Alta', status: 'Completada' },
-      { courseId: 'b', title: 'Proyecto de otro curso', due: '2026-12-02', priority: 'Alta', status: 'Pendiente' },
-    ],
-    events: [
-      { courseId: 'a', title: 'Parcial de Discreta', date: '2026-12-09', time: '10:00', type: 'Examen' },
-      { courseId: 'a', title: 'Examen pasado', date: '2026-12-01', time: '08:00', type: 'Examen' },
-    ],
-    grades: [{ courseId: 'a', score: 15, weight: 40 }, { courseId: 'a', score: 13, weight: 20 }],
-  };
-  const tasks = studentDataAnswer(data, 'Ayúdame a priorizar mis tareas', 'a', '2026-12-05');
-  assert.match(tasks, /^Empieza por Falta entregar/);
-  assert.doesNotMatch(tasks, /otro curso|terminada/);
-  assert.match(studentDataAnswer(data, '¿Qué exámenes tengo?', 'a', '2026-12-05'), /Parcial de Discreta/);
-  assert.doesNotMatch(studentDataAnswer(data, '¿Qué exámenes tengo?', 'a', '2026-12-05'), /Examen pasado/);
-  assert.match(studentDataAnswer(data, '¿Qué nota necesito en Matemática Discreta?', undefined, '2026-12-05'), /Necesitas 8[,.]5\/20/);
-  assert.match(studentDataAnswer(data, '¿Cuál es mi nota en Arquitectura?', 'a'), /El contexto actual es Matemática Discreta/);
-  assert.equal(studentDataAnswer(data, 'Resuelve mi tarea sobre promedio de tres números', 'a'), null);
-});
 test('extrae texto de Word, celdas de Excel y bloquea archivos Office inválidos', () => {
   const [word, excel] = validateAttachments(officeFiles(), undefined, { documents: true, pdf: true, images: false });
   assert.match(officeText(Buffer.from(word.data, 'base64'), word.format, 2000).text, /Faro Esmeralda & Equipo Norte/);

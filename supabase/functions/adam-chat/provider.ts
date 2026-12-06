@@ -85,7 +85,7 @@ export async function generate(provider: Provider, instruction: string, history:
       role: role === 'assistant' ? 'model' : 'user',
       parts: index === last ? [{ text: content }, ...attachments.map(inlineData => ({ inlineData }))] : [{ text: content }],
     })),
-    generationConfig: { maxOutputTokens: provider.maxTokens ?? 1000, temperature: provider.temperature ?? .3,
+    generationConfig: { maxOutputTokens: provider.maxTokens ?? 1000,
       ...(structured && { responseMimeType: 'application/json' }) },
   } : {
     model,
@@ -110,38 +110,48 @@ export async function generate(provider: Provider, instruction: string, history:
   if (streaming && response.body && response.headers.get('content-type')?.includes('text/event-stream')) {
     let content = '';
     let finished = false;
+    let modelId: string | undefined;
+    let tokens: number | null = null;
     for await (const event of chatEvents(response.body)) {
       if (event === '[DONE]') { finished = true; break; }
       const chunk = JSON.parse(event);
       if (chunk.error) throw new ProviderError(502);
       const choice = chunk.choices?.[0];
+      modelId = reportedModel(chunk.model) ?? modelId;
+      tokens = usageTokens(chunk.usage?.total_tokens, chunk.usage?.prompt_tokens, chunk.usage?.completion_tokens) ?? tokens;
+      options.onUsage?.({ model: modelId, tokens });
       if (choice?.finish_reason === 'stop') finished = true;
+      else if (choice?.finish_reason) throw new SyntaxError('Fin de respuesta no utilizable');
       const delta = choice?.delta?.content;
       if (typeof delta !== 'string') continue;
       const text = delta.slice(0, 12_000 - content.length);
       content += text;
       if (text) options.onDelta?.(text);
-      if (content.length >= 12_000) return content.trim();
+      if (content.length >= 12_000) throw new SyntaxError('Respuesta supera el límite de almacenamiento');
     }
-    if (!finished) throw new ProviderError(502);
+    if (!finished) throw new SyntaxError('Respuesta interrumpida');
     return content.trim();
   }
   if (kind === 'gemini') {
     const data = await response.json() as {
-      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
       modelVersion?: unknown;
       usageMetadata?: { totalTokenCount?: unknown; promptTokenCount?: unknown; candidatesTokenCount?: unknown };
     };
     const usage = data.usageMetadata;
     options.onUsage?.({ model: reportedModel(data.modelVersion), tokens: usageTokens(usage?.totalTokenCount, usage?.promptTokenCount, usage?.candidatesTokenCount) });
-    return data.candidates?.[0]?.content?.parts?.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('\n').trim() || '';
+    const candidate = data.candidates?.[0];
+    if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new SyntaxError('Fin de respuesta no utilizable');
+    return candidate?.content?.parts?.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('\n').trim() || '';
   }
   const data = await response.json() as {
-    choices?: { message?: { content?: string } }[];
+    choices?: { finish_reason?: string; message?: { content?: unknown } }[];
     model?: unknown;
     usage?: { total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown };
   };
   const usage = data.usage;
   options.onUsage?.({ model: reportedModel(data.model), tokens: usageTokens(usage?.total_tokens, usage?.prompt_tokens, usage?.completion_tokens) });
-  return data.choices?.[0]?.message?.content?.trim() || '';
+  const choice = data.choices?.[0];
+  if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new SyntaxError('Fin de respuesta no utilizable');
+  return typeof choice?.message?.content === 'string' ? choice.message.content.trim() : '';
 }

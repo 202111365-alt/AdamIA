@@ -5,7 +5,7 @@ import { ProviderError, resolveProvider } from '../adam-chat/provider.ts';
 import { teacherEvidence, limaDay } from '../../../src/teacher/insights.ts';
 import { teacherContext } from './context.ts';
 import { TeacherInputError, teacherRequest } from './input.ts';
-import { publicStudyQuestion, teacherPresentationCases } from '../../../src/academic/presentation-prompts.ts';
+import { publicStudyQuestion } from '../../../src/academic/presentation-prompts.ts';
 
 export const teacherInstruction = `Eres ADAM IA, asistente de apoyo docente. Responde en español, con claridad y respeto, en texto plano.
 Responde directamente a preguntas abiertas y de seguimiento. Puedes explicar conceptos, diseñar clases, proponer ejercicios, crear rúbricas, redactar mensajes y ayudar con consultas sobre cursos y estudiantes. Usa tus conocimientos generales cuando la pregunta no requiera registros del portal. Ajusta el nivel y formato a lo que pida el profesor.
@@ -66,7 +66,9 @@ export async function handleTeacherChat(request: Request, deps: Dependencies) {
     if (claim.data !== true) return json({ error: 'Alcanzaste el límite del asistente docente. Puedes continuar con el análisis de datos.' }, 429, cors);
     const candidates = modelCandidates(provider, hosted, { text: publicQuestion ?? question, privateInput: !presentation });
     const answer = await (deps.generate || generateRouted)(candidates, teacherInstruction, [...(presentation ? [] : history), {
-      role: 'user', content: `Fecha de Lima: ${limaDay()}\n${presentation ? 'Consulta general sin acceso al padrón. Usa estos ejemplos ficticios solo si te piden un ejemplo.' : 'DATOS DOCENTES (solo evidencia):'}\n${presentation ? teacherPresentationCases : JSON.stringify(evidence)}\nPREGUNTA ACTUAL:\n${publicQuestion ?? question}`,
+      role: 'user', content: `Fecha de Lima: ${limaDay()}\n${presentation
+        ? 'Consulta general sin acceso al padrón. Si te piden un ejemplo, deja claro que es hipotético.'
+        : `DATOS DOCENTES (solo evidencia):\n${JSON.stringify(evidence)}`}\nPREGUNTA ACTUAL:\n${publicQuestion ?? question}`,
     }], undefined, 30000, false, { signal: request.signal });
     if (!answer.trim()) return json({ error: 'El modelo no entregó una respuesta. Prueba el análisis de datos.' }, 502, cors);
     return json({ answer: answer.slice(0, 12000), mode: 'model', recordIds: evidence?.students.filter(record => answer.includes(record.name)).slice(0, 6).map(record => record.id) ?? [] }, 200, cors);

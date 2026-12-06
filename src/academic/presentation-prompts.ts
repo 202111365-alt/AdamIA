@@ -1,8 +1,3 @@
-export const teacherPresentationCases = `Estadística: Estudiante A, 08/20, cuatro faltas en diez clases, revisión pendiente.
-Arquitectura de software: Estudiante B, 12/20, una falta en diez clases, seguimiento abierto.
-Arquitectura de software: Estudiante C, 17/20, asistencia completa.
-Umbrales: nota inferior a 11/20, faltas desde el 30 %. Para redactar un mensaje usa Estudiante A.`;
-
 // General prompts only. Academic records, attachments and conversation history stay in AdamIA.
 export function publicStudyQuestion(value: string, ownName?: string) {
   const text = value.trim();

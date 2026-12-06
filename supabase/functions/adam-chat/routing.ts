@@ -3,7 +3,7 @@ import type { ModelAttempt, ModelIssue } from '../../../src/academic/agent-execu
 
 type Env = (name: string) => string | undefined;
 type RequestProfile = { text: string; actions?: boolean; files?: number; privateInput?: boolean; images?: boolean };
-type RoutedOptions = GenerationOptions & { onAttempt?: (attempt: ModelAttempt) => void };
+type RoutedOptions = GenerationOptions & { onAttempt?: (attempt: ModelAttempt) => void; accept?: (answer: string) => boolean };
 
 export function modelTier({ text, actions, files = 0 }: RequestProfile) {
   const normalized = text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -42,14 +42,15 @@ export function modelCandidates(localOrDefault: Provider | null, hosted: ReturnT
 export async function generateRouted(candidates: Provider[], instruction: string, turns: Turn[], attachments?: Attachment[], timeout?: number,
   structured: boolean | Record<string, unknown> = false, options: RoutedOptions = {}) {
   let delivered = false;
-  const streaming = options.onDelta ? {
-    ...options,
-    onDelta: (value: string) => { delivered = true; options.onDelta?.(value); },
-  } : options;
   for (const [index, provider] of candidates.entries()) {
     options.signal?.throwIfAborted();
     let started: number | undefined;
     let usage: GenerationUsage | undefined;
+    const fragments: string[] = [];
+    const streaming = options.onDelta ? { ...options, onDelta: (value: string) => {
+      if (options.accept) fragments.push(value);
+      else { delivered = true; options.onDelta?.(value); }
+    } } : options;
     const trace = (status: ModelAttempt['status'], issue?: ModelIssue) => {
       if (started === undefined) return;
       options.onAttempt?.({ provider: provider.kind, model: usage?.model ?? provider.model,
@@ -62,8 +63,17 @@ export async function generateRouted(candidates: Provider[], instruction: string
     } : streaming;
     try {
       const answer = await generate(provider, instruction, turns, attachments, timeout, structured, generation);
-      if (answer) { trace('completed'); return answer; }
-      throw new ProviderError(502);
+      if (!answer || answer.length > 12_000) throw new SyntaxError('Respuesta vacía o demasiado larga');
+      if (structured) JSON.parse(answer);
+      if (options.accept && !options.accept(answer)) {
+        trace('rejected', 'invalid_output');
+        if (index < candidates.length - 1) continue;
+        started = undefined;
+        throw new SyntaxError('Respuesta fuera del contrato');
+      }
+      for (const fragment of fragments) options.onDelta?.(fragment);
+      trace('completed');
+      return answer;
     } catch (error) {
       trace('failed', error instanceof DOMException && error.name === 'TimeoutError' ? 'timeout'
         : options.signal?.aborted ? 'interrupted' : error instanceof ProviderError && error.status === 429 ? 'rate_limit'

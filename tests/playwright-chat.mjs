@@ -1,5 +1,5 @@
 export default async function checkAssistant(page, app = 'http://127.0.0.1:5173') {
-  const db = process.env.ADAM_TEST_SUPABASE_URL || 'https://ifsckqkuejbgtrjscugh.supabase.co';
+  const db = process.env.ADAM_TEST_SUPABASE_URL || 'https://adamia-qa.supabase.co';
   const browser = page.context().browser();
   const device = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const tab = await device.newPage();
@@ -13,8 +13,9 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   const threadId = crypto.randomUUID();
   const courseId = crypto.randomUUID();
   let studyMemory = '';
+  let modelAvailable = true;
   let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
-    passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
+    passing_grade: 11, accent: null, chat_consent: false, chat_academic: false, chat_history: false, chat_study_memory: false };
   const drafts = [], messages = [], submissions = [], decisions = [];
   const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 42, model: null, tokens: 0,
     steps: ['data', 'detector', 'explainer', 'advisor', 'followup'].map(agent => ({
@@ -52,10 +53,15 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       if (req.method() === 'DELETE') { studyMemory = ''; return reply(undefined, 204); }
       return reply(studyMemory ? [{ study_context: studyMemory }] : []);
     }
-    if (path.endsWith('/adam-chat')) {
-      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, coreActions: true, academicAgents: true, documents: true, images: true, pdf: true });
+    if (path.endsWith('/adam-chat') || path.endsWith('/__adam-ai-chat')) {
+      if (req.method() === 'GET') return reply({ available: modelAvailable, privateInput: modelAvailable, studyMemory: true, coreActions: true, academicAgents: true, academicQueries: true, documents: true, images: true, pdf: true });
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
+      if (submissions.at(-1).academicOnly) {
+        messages.push({ id, thread_id: threadId, role: 'assistant', content: 'Tienes 1 curso en esta consulta.\n• Cálculo',
+          created_at: new Date().toISOString() });
+        return reply({ saved: true });
+      }
       messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.',
         created_at: new Date().toISOString(), agent_execution: submissions.length === 2 ? trace : null });
       if (submissions.length === 1 && submissions[0].stream === true) return route.fulfill({
@@ -89,6 +95,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   await device.route(db + '/**', handleRoute);
   await device.routeWebSocket(db.replace(/^https:/, 'wss:') + '/**', () => {});
   await device.route('http://127.0.0.1:54323/functions/v1/adam-chat', handleRoute);
+  await device.route(app + '/__adam-ai-chat', handleRoute);
 
   try {
     await tab.goto(app + `/asistente?curso=${courseId}`);
@@ -100,7 +107,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await tab.getByText('IA habilitada', { exact: true }).waitFor();
     check(await tab.getByRole('checkbox').count() === 0, 'El chat todavía muestra permisos');
     await tab.getByRole('link', { name: 'Privacidad del asistente' }).click();
-    const academic = tab.getByLabel('Usar mi contexto académico y preparar acciones');
+    const academic = tab.getByLabel(/Permitir que AdamIA use mis cursos/);
     const memory = tab.getByLabel('Usar conversaciones y análisis privados anteriores');
     const savedMemory = tab.getByLabel('Usar y gestionar mi memoria de estudio');
     const note = tab.getByLabel('Mi nota de estudio');
@@ -176,10 +183,16 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await b('Aplicar cambio').click();
     await tab.getByText('Cambio aplicado.', { exact: true }).waitFor();
     check(decisions.length === 1 && decisions[0].proposal_id === drafts[0].id && decisions[0].approve === true, 'La confirmación no correspondió a la propuesta');
+    modelAvailable = false;
+    await tab.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await tab.getByText('Análisis de datos', { exact: true }).waitFor();
     await tab.getByLabel('Tu pregunta').fill('dime que cursos llevo');
     await b('Enviar consulta').click();
-    await tab.getByText(/Llevas 1 curso en AdamIA:[\s\S]*Cálculo/).waitFor();
-    check(submissions.length === 2, 'La lista de cursos usó una llamada al modelo');
+    const catalog = tab.getByText(/Tienes 1 curso en esta consulta.[\s\S]*Cálculo/);
+    await catalog.waitFor();
+    check(submissions.length === 3 && submissions[2].academicOnly, 'La lista de cursos no usó la ruta sin modelo');
+    await tab.reload();
+    await catalog.waitFor();
     check(errors.length === 0, 'Errores del navegador');
     return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true, persistedPrivacy: true, widths: [1440, 768, 390] };
   } catch (error) {

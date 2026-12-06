@@ -12,11 +12,12 @@ const duration = (ms: number) => `${format.format(ms)} ms`;
 const usage = (tokens: number | null) => tokens === null ? 'Consumo de tokens no informado' : `${format.format(tokens)} tokens`;
 
 export function AgentExecutionDetails({ execution }: { execution: AgentExecution }) {
+  const attempted = execution.steps.some(step => step.modelAttempts?.length);
   return <details className="agent-execution">
     <summary>Ver ejecución de agentes</summary>
     <div className="agent-execution-meta">
       <span>{states[execution.status]} · {duration(execution.durationMs)}</span>
-      <span>{execution.model ? `${execution.model} · ${usage(execution.tokens)}` : 'Sin llamada a un modelo'}</span>
+      <span>{execution.model ? `${execution.model} · ${usage(execution.tokens)}` : attempted ? 'Sin respuesta válida del modelo' : 'Sin llamada a un modelo'}</span>
       <span>ID <code>{execution.id}</code></span>
     </div>
     <ol className="agent-execution-steps">
@@ -28,7 +29,7 @@ export function AgentExecutionDetails({ execution }: { execution: AgentExecution
         <p><b>Resultado</b> · {step.output}</p>
         {step.modelAttempts?.map((attempt, attemptIndex) => <small key={attemptIndex}>
           {attempt.model} · {attempt.provider} · {duration(attempt.durationMs)} · {usage(attempt.tokens)}
-          {' · '}{attempt.issue ? issues[attempt.issue] : attempt.status === 'completed' ? 'Decisión válida' : 'Intento sin decisión válida'}
+          {' · '}{attempt.issue ? issues[attempt.issue] : attempt.status === 'completed' ? 'Salida aceptada' : 'Intento sin salida válida'}
         </small>)}
         {step.recovery && <small>{step.recovery}</small>}
       </li>)}

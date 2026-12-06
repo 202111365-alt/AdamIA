@@ -1,9 +1,8 @@
 import type { AcademicSnapshot } from './agent-data.ts';
 import { gradeTrend } from '../../../src/academic/calculations.ts';
+import { daysFrom } from './context.ts';
 
-export function addLocalDays(date: string, days: number) {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
+export const addLocalDays = daysFrom;
 
 export function detectAcademicNeeds(snapshot: AcademicSnapshot) {
   const end = addLocalDays(snapshot.fechaLocal, 7);

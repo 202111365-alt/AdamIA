@@ -6,6 +6,7 @@ export const agentNames = {
 export type AgentId = keyof typeof agentNames;
 export type AgentStatus = 'completed' | 'needs_input' | 'failed';
 export type ModelIssue = 'timeout' | 'rate_limit' | 'provider_error' | 'invalid_output' | 'interrupted';
+export type ChatContextPermission = 'academic' | 'history' | 'study' | 'files';
 
 export interface ModelAttempt {
   provider: string;
@@ -34,4 +35,6 @@ export interface AgentExecution {
   model: string | null;
   tokens: number | null;
   steps: AgentStep[];
+  academicFocus?: string;
+  contextPermissions?: ChatContextPermission[];
 }

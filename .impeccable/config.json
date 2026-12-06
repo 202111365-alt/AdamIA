@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "src/styles.css"
+        ],
+        "createdAt": "2026-12-06T22:14:34.963Z",
+        "reason": "Codex: Inter alojada localmente desde d1c1b145 para los encabezados y atajos del portal. Las capturas de la interfaz mantuvieron la legibilidad en tres tamaños."
+      }
+    ]
+  }
+}

@@ -51,7 +51,7 @@ export default function Assistant() {
   const provider = capabilities?.available === true;
   const planner = capabilities?.academicAgents === true && data.profile.chatAcademic;
   const checkingConnection = configured && capabilities === undefined;
-  const busy = loadingThreads || saving || generating || deciding || checkingConnection;
+  const busy = loadingThreads || saving || generating || deciding;
   const localHint = capabilities?.localStatus === 'credentials'
     ? 'Configura la clave de servidor de Supabase en .env.adam-chat.local y reinicia el backend.'
     : capabilities?.localStatus === 'model' ? 'Inicia el modelo local con el alias configurado para AdamIA.'
@@ -174,7 +174,7 @@ export default function Assistant() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || sending.current || (threadId && (!thread || !historyReady)) || (files.length && !provider)) return;
+    if (busy || checkingConnection || sending.current || (threadId && (!thread || !historyReady)) || (files.length && !provider)) return;
     const prompt = message.trim() || (files.length ? 'Analiza los archivos adjuntos.' : '');
     if (!prompt) return;
     if (files.length && prompt.length > 11100) { setStatus('Acorta el comentario a 11 100 caracteres para enviarlo con los archivos.'); return; }
@@ -356,7 +356,7 @@ export default function Assistant() {
           : 'Puedes consultar tus tareas, notas y exámenes. Las preguntas abiertas requieren IA generativa.'}</p>}
         <ChatComposer files={files} value={message} onChange={setMessage} onAdd={addFiles} onSubmit={submit}
           onRemove={index => { setFiles(current => current.filter((_, position) => position !== index)); setStatus(''); }}
-          capabilities={capabilities ?? null} online={provider} busy={busy || Boolean(threadId && (!thread || !historyReady))}/>
+          capabilities={capabilities ?? null} online={provider} busy={busy || checkingConnection || Boolean(threadId && (!thread || !historyReady))}/>
       </div>
     </Card>
     {dragging && <div className="assistant-drop-indicator" aria-hidden="true">Suelta los archivos para adjuntarlos</div>}

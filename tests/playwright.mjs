@@ -266,6 +266,25 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByText('Apuntes de la unidad',{exact:true}).waitFor();
     await tab.goto(base + '/dashboard');
     await button(tab, 'Mapa de cursos').click();
+    const mapDialog = tab.getByRole('dialog', { name: 'Mapa de cursos' });
+    const sceneRequests = [];
+    const rememberSceneRequest = request => {
+      if (/\/(?:course-scene|three-core|three-renderer)-/.test(request.url())) sceneRequests.push(request.url());
+    };
+    tab.on('request', rememberSceneRequest);
+    await mapDialog.getByText('Vista 2D', { exact: true }).waitFor();
+    await button(tab, 'Activar 3D').click();
+    const canvas = mapDialog.locator('canvas');
+    const unavailable = mapDialog.getByText(/La vista 3D no está disponible en este dispositivo/);
+    await canvas.or(unavailable).waitFor();
+    if (await canvas.isVisible()) {
+      require(sceneRequests.some(url => url.includes('course-scene-')), 'El mapa no cargó su escena de forma diferida');
+      await button(tab, 'Girar a la derecha').click();
+      await button(tab, 'Volver a 2D').click();
+      await mapDialog.getByText('Vista 2D', { exact: true }).waitFor();
+      checks.push('mapa 3D cargado bajo demanda, rotación y regreso a 2D');
+    } else checks.push('mapa 2D disponible al faltar WebGL');
+    tab.off('request', rememberSceneRequest);
     await tab.getByRole('group',{name:'Cursos del mapa'}).getByRole('button',{name:/Cálculo QA/}).click();
     await tab.getByRole('link',{name:'Abrir curso'}).click();
     await heading(tab,'Cálculo QA');

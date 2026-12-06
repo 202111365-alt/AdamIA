@@ -3,6 +3,7 @@ export type CaseStatus = 'pendiente' | 'en_seguimiento' | 'resuelto';
 export interface RiskRules { min_grade: number; absence_percent: number; late_limit: number }
 export interface StudentRecord {
   id: string; teacher_id: string; name: string; email: string; course: string;
+  display_email?: string | null;
   grade: number | null; sessions: number; absences: number; late: number; updated_at: string;
 }
 export interface TeacherAlert {
@@ -18,6 +19,7 @@ export const defaultRules: RiskRules = { min_grade: 11, absence_percent: 30, lat
 export const statusLabels: Record<CaseStatus, string> = { pendiente: 'Pendiente', en_seguimiento: 'En seguimiento', resuelto: 'Resuelto' };
 
 export const courseKey = (name: string) => name.trim().toLowerCase();
+export const rosterEmail = (record: Pick<StudentRecord, 'email' | 'display_email'>) => record.display_email ?? record.email;
 export const courseHref = (root: string, name: string) => `${root}/cursos/${encodeURIComponent(courseKey(name))}`;
 export const studentHref = (root: string, record: { id: string; course: string }) => `${courseHref(root, record.course)}/estudiantes/${encodeURIComponent(record.id)}`;
 

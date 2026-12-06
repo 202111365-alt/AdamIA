@@ -8,7 +8,7 @@ import { analyzeRisk, defaultRules, statusLabels, validateRecord, validateRules,
 import { findTeacherStudents, teacherRepository } from './repository';
 import { demoTeacherId, demoTeacherRepository } from './demo';
 import { demoTeacherEmail, demoTeacherRoot, signOutDemoTeacher } from './demo-access';
-import { courseHref, courseKey, dataForCourse, studentHref, summarizeCourses } from './domain';
+import { courseHref, courseKey, dataForCourse, rosterEmail, studentHref, summarizeCourses } from './domain';
 import { useTeacherTheme, type TeacherTheme } from './theme';
 import { AccentInput, accentTokens } from '../appearance';
 import TeacherAssistant, { type TeacherAssistantMessage } from './assistant';
@@ -244,7 +244,7 @@ function RecordForm({ record, fixedCourse, pending, onSave, onCancel }: { record
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const ok = await onSave({ id: record?.id || crypto.randomUUID(), name: String(form.get('name')).trim(), email: String(form.get('email')).trim().toLowerCase(),
+    const ok = await onSave({ id: record?.id || crypto.randomUUID(), name: String(form.get('name')).trim(), email: record?.email ?? String(form.get('email')).trim().toLowerCase(),
       course: fixedCourse || String(form.get('course')).trim(), grade: form.get('grade') === '' ? null : Number(form.get('grade')), sessions: Number(form.get('sessions')),
       absences: Number(form.get('absences')), late: Number(form.get('late')) });
     if (ok) onCancel();
@@ -252,7 +252,7 @@ function RecordForm({ record, fixedCourse, pending, onSave, onCancel }: { record
   return <section className="card teacher-editor"><h2>{record ? 'Actualizar datos académicos' : 'Registrar estudiante'}</h2><p className="teacher-subtitle">El correo institucional identifica al estudiante en el padrón del curso.</p>
     <form className="functional-form teacher-form" onSubmit={submit}>
       <label>Nombre completo<input name="name" required maxLength={120} defaultValue={record?.name}/></label>
-      <label>Correo institucional<input name="email" type="email" required maxLength={254} placeholder="estudiante@urp.edu.pe" defaultValue={record?.email} readOnly={Boolean(record)}/></label>
+      <label>Correo institucional<input name="email" type="email" required maxLength={254} placeholder="estudiante@urp.edu.pe" defaultValue={record && rosterEmail(record)} readOnly={Boolean(record)}/></label>
       <label className="teacher-form-wide">Curso y sección<input name="course" required maxLength={120} placeholder="Ej. Estadística · Grupo 03" defaultValue={fixedCourse || record?.course} readOnly={Boolean(fixedCourse)}/></label>
       <label>Nota actual (0–20)<input name="grade" type="number" min="0" max="20" step="0.01" placeholder="Sin evaluar" defaultValue={record?.grade ?? ''}/></label>
       <label>Clases dictadas<input name="sessions" type="number" required min="0" max="1000" defaultValue={record?.sessions ?? 0}/></label>
@@ -322,12 +322,12 @@ function Students({ data, courseName, root, pending, onSave }: { data: TeacherDa
   }, [query, teacherId, demo, data.records]);
   const matches = results?.query === query ? results.ids : null;
   const rows = data.records.filter(row => (!query || (matches
-    ? matches.has(row.id) : row.name.toLowerCase().includes(query) || row.email.toLowerCase().includes(query)))
+    ? matches.has(row.id) : row.name.toLowerCase().includes(query) || rosterEmail(row).toLowerCase().includes(query)))
     && (!level || analyzeRisk(row, data.rules).level === level));
   return <div className="teacher-flow"><Heading title={courseName} description="Padrón, calificaciones y asistencia del curso."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
     {adding && <RecordForm fixedCourse={courseName} pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
     <section className="card"><div className="teacher-table-toolbar"><label className="teacher-search"><Search size={18}/><input aria-label="Buscar estudiante" placeholder="Buscar por nombre o correo…" value={search} onChange={event => setSearch(event.target.value)}/></label><select aria-label="Filtrar por riesgo" value={level} onChange={event => setLevel(event.target.value)}><option value="">Todos los niveles</option><option value="alto">Riesgo alto</option><option value="medio">Riesgo medio</option><option value="bajo">Sin indicadores</option></select><span>{rows.length} registros</span></div>
-      <div className="teacher-table-wrap"><table className="teacher-table"><thead><tr><th>Estudiante</th><th>Nota</th><th>Faltas</th><th>Tardanzas</th><th>Riesgo</th><th><span className="sr-only">Detalle</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><Link className="teacher-person" to={studentHref(root, row)}><span className="teacher-initials">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{row.email}</small></span></Link></td><td><strong>{row.grade ?? '—'}</strong><small className="teacher-cell-note">/ 20</small></td><td>{row.absences} / {row.sessions}<small className="teacher-cell-note">{row.sessions ? Math.round(row.absences / row.sessions * 100) : 0} %</small></td><td>{row.late}</td><td><RiskBadge level={analyzeRisk(row, data.rules).level}/></td><td><Link className="text-link" to={studentHref(root, row)}>Ver ficha</Link></td></tr>)}</tbody></table></div>
+      <div className="teacher-table-wrap"><table className="teacher-table"><thead><tr><th>Estudiante</th><th>Nota</th><th>Faltas</th><th>Tardanzas</th><th>Riesgo</th><th><span className="sr-only">Detalle</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><Link className="teacher-person" to={studentHref(root, row)}><span className="teacher-initials">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{rosterEmail(row)}</small></span></Link></td><td><strong>{row.grade ?? '—'}</strong><small className="teacher-cell-note">/ 20</small></td><td>{row.absences} / {row.sessions}<small className="teacher-cell-note">{row.sessions ? Math.round(row.absences / row.sessions * 100) : 0} %</small></td><td>{row.late}</td><td><RiskBadge level={analyzeRisk(row, data.rules).level}/></td><td><Link className="text-link" to={studentHref(root, row)}>Ver ficha</Link></td></tr>)}</tbody></table></div>
       {!rows.length && <Empty>{data.records.length ? 'No se encontraron estudiantes con estos filtros.' : 'Registra el primer estudiante para comenzar el análisis.'}</Empty>}</section>
   </div>;
 }
@@ -364,7 +364,7 @@ function StudentDetail({ data, root, pending, onSave, onFollowup }: { data: Teac
     if (await onFollowup(alert, String(fields.get('comment')), String(fields.get('action')), String(fields.get('due')) || null, String(fields.get('status')) as CaseStatus)) formElement.reset();
   }
   return <div className="teacher-flow"><Link className="text-link" to={courseHref(root, record.course)}>Volver a estudiantes del curso</Link>
-    <Heading title={record.name} description={`${record.email} · ${record.course}`}><button className="button secondary" onClick={() => setEditing(!editing)}>Actualizar datos</button></Heading>
+    <Heading title={record.name} description={`${rosterEmail(record)} · ${record.course}`}><button className="button secondary" onClick={() => setEditing(!editing)}>Actualizar datos</button></Heading>
     {editing && <RecordForm key={record.id} record={record} pending={pending} onSave={onSave} onCancel={() => setEditing(false)}/>}
     <div className="teacher-detail-metrics">{[['Nota actual', record.grade === null ? 'Sin evaluar' : `${record.grade} / 20`], ['Faltas', `${record.absences} de ${record.sessions} clases`], ['Tardanzas', record.late], ['Asistencia puntual', `${Math.max(0, record.sessions - record.absences - record.late)} clases`]].map(([label, value]) => <div className="card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
     <section className="card teacher-analysis"><div><span className="teacher-eyebrow">ANÁLISIS ACTUAL</span><h2>Señales que orientan tu apoyo</h2><p>Actualizado: {dateTime(record.updated_at)}</p></div><RiskBadge level={risk.level}/>

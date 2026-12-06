@@ -184,8 +184,11 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
   const db = await openTeacherDatabase(t);
   const teacher = crypto.randomUUID();
   const student = crypto.randomUUID();
+  const classmate = crypto.randomUUID();
+  const aliasOwner = crypto.randomUUID();
   await db.query(`insert into auth.users values
-    ($1, '202411192@urp.edu.pe', null, null), ($2, '202411190@urp.edu.pe', null, null)`, [teacher, student]);
+    ($1, '202411192@urp.edu.pe', null, null), ($2, '202411190@urp.edu.pe', null, null),
+    ($3, '202111365@urp.edu.pe', now(), null), ($4, '202152813@urp.edu.pe', now(), null)`, [teacher, student, classmate, aliasOwner]);
   const seed = await readFile(new URL('../supabase/fixtures/padron-sebastian-madrid.sql', import.meta.url), 'utf8');
   await db.exec(seed);
 
@@ -193,11 +196,19 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
     select course, count(*)::int as students
     from public.adam_teacher_records where teacher_id = $1 group by course order by course`, [teacher])).rows;
   const expectedRoster = [
-    { course: 'Arquitectura y Evolución de Software', students: 14 },
-    { course: 'Matemática Discreta', students: 14 },
-    { course: 'Taller de Proyectos 2', students: 14 },
+    { course: 'Arquitectura y Evolución de Software', students: 15 },
+    { course: 'Matemática Discreta', students: 15 },
+    { course: 'Taller de Proyectos 2', students: 15 },
   ];
   assert.deepEqual(await rosterCount(), expectedRoster);
+  const assigned = await db.query('select count(*)::int as courses from public.adam_courses where user_id = $1 and assignment_active', [classmate]);
+  assert.equal(assigned.rows[0].courses, 3);
+  const aliasAssignments = await db.query('select count(*)::int as courses from public.adam_courses where user_id = $1', [aliasOwner]);
+  assert.equal(aliasAssignments.rows[0].courses, 0);
+  const visible = await db.query(`
+    select count(distinct display_email)::int as aliases, count(*) filter (where name like '% (ejemplo)')::int as labels
+    from public.adam_teacher_records where teacher_id = $1`, [teacher]);
+  assert.deepEqual(visible.rows[0], { aliases: 39, labels: 0 });
   const examples = (await db.query(`
     select course, count(*)::int as students, count(distinct grade)::int as grades
     from public.adam_teacher_records
@@ -227,7 +238,12 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
   assert.deepEqual(await grades(), initial);
   await db.query(`update public.adam_teacher_records set grade = 19
     where teacher_id = $1 and email = '202411190@urp.edu.pe' and course = 'Arquitectura y Evolución de Software'`, [teacher]);
+  await db.query(`update public.adam_teacher_records set grade = 14, name = name || ' (ejemplo)'
+    where teacher_id = $1 and email = 'adamia.fixture.28e0177850144d1780897f6452784434@urp.edu.pe'`, [teacher]);
   await db.exec(seed);
   assert.deepEqual(await rosterCount(), expectedRoster);
   assert.deepEqual(await grades(), [{ ...initial[0], score: 19 }, ...initial.slice(1)]);
+  const cleaned = await db.query(`select name, grade::int from public.adam_teacher_records
+    where teacher_id = $1 and email = 'adamia.fixture.28e0177850144d1780897f6452784434@urp.edu.pe'`, [teacher]);
+  assert.deepEqual(cleaned.rows[0], { name: 'Lucía Torres', grade: 14 });
 });

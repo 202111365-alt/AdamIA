@@ -21,7 +21,7 @@ export async function loadTeacher(userId: string): Promise<TeacherData | null> {
 
 export async function findTeacherStudents(teacherId: string, courses: readonly string[], nameOrEmail: string, signal: AbortSignal) {
   const pattern = `%${nameOrEmail.replace(/[\\%_]/g, '\\$&')}%`;
-  const matches = await Promise.all((['name', 'email'] as const).map(column =>
+  const matches = await Promise.all((['name', 'email', 'display_email'] as const).map(column =>
     readPages<{ id: string }>((from, to) => db().from('adam_teacher_records').select('id')
       .eq('teacher_id', teacherId).in('course', courses).ilike(column, pattern).order('id').range(from, to).abortSignal(signal)),
   ));

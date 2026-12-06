@@ -20,7 +20,9 @@ export default async function checkRecovery(browser, app) {
       let revoked = false;
       const records = teacher ? Array.from({ length: 1001 }, (_, index) => ({
         id: crypto.randomUUID(), teacher_id: id, name: `Alumno ${index + 1}`, course: 'Curso QA', grade: 15,
-        email: `estudiante${index + 1}@urp.edu.pe`, sessions: 12, absences: 0, late: 0, updated_at: stamp,
+        email: index === 1000 ? 'adamia.fixture.ultimo@urp.edu.pe' : `estudiante${index + 1}@urp.edu.pe`,
+        display_email: index === 1000 ? '202548372@urp.edu.pe' : null,
+        sessions: 12, absences: 0, late: 0, updated_at: stamp,
       })) : [];
       let searchedServer = false;
       await context.routeWebSocket(process.env.ADAM_TEST_SUPABASE_URL.replace(/^https:/, 'wss:') + '/**', () => {});
@@ -68,7 +70,7 @@ export default async function checkRecovery(browser, app) {
           if (!match) return reply(records.slice(offset, offset + limit));
           searchedServer = true;
           const [column, filter] = match;
-          return reply(records.filter(row => row[column].toLowerCase().includes(filter.slice(7, -1))).slice(offset, offset + limit));
+          return reply(records.filter(row => String(row[column] ?? '').toLowerCase().includes(filter.slice(7, -1))).slice(offset, offset + limit));
         }
         return reply([]);
       });
@@ -108,11 +110,13 @@ export default async function checkRecovery(browser, app) {
         await page.locator('.teacher-metrics').getByText('1001', { exact: true }).waitFor();
         await page.locator('.campus-course-list').getByRole('link', { name: /Curso QA/ }).click();
         const serverSearch = page.waitForResponse(response => response.url().includes('ilike.'));
-        await page.getByLabel('Buscar estudiante').fill('Alumno 1001');
+        await page.getByLabel('Buscar estudiante').fill('202548372@urp.edu.pe');
         await page.getByRole('link', { name: /Alumno 1001/ }).waitFor();
         await serverSearch;
         assert.equal(searchedServer, true);
         await page.getByRole('link', { name: /Alumno 1001/ }).waitFor();
+        await page.getByText('202548372@urp.edu.pe', { exact: true }).waitFor();
+        assert.equal(await page.getByText('adamia.fixture.ultimo@urp.edu.pe', { exact: true }).count(), 0);
         const nav = page.getByRole('navigation', { name: 'Navegación docente', exact: true });
         await nav.getByRole('link', { name: 'Asistente IA', exact: true }).click();
         await page.getByLabel('Tu consulta al asistente docente').fill('que cursos estoy llevando');

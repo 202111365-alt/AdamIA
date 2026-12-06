@@ -49,6 +49,7 @@ export default function Assistant() {
   const [deciding, setDeciding] = useState(false);
   const configured = import.meta.env.VITE_ADAM_AI_ENABLED === 'true';
   const provider = capabilities?.available === true;
+  const academicContextActive = capabilities?.academicContext === true && data.profile.chatAcademic;
   const planner = capabilities?.academicAgents === true && data.profile.chatAcademic;
   const checkingConnection = configured && capabilities === undefined;
   const busy = loadingThreads || saving || generating || deciding;
@@ -344,7 +345,10 @@ export default function Assistant() {
         </div>
       </div>}
       <div className="assistant-composer">
-        {provider && capabilities?.presentation && <p className="assistant-status">Para preguntas generales, evita incluir datos personales.</p>}
+        {provider && academicContextActive && <p className="assistant-status">Contexto académico activado: AdamIA puede usar tus cursos, notas, tareas, exámenes y asistencia para responder preguntas abiertas.</p>}
+        {provider && !academicContextActive && <p className="assistant-status">{data.profile.chatAcademic
+          ? 'Tu permiso está guardado, pero el servicio todavía no habilita el uso de datos académicos privados.'
+          : <>Para personalizar respuestas con tu situación, activa <Link to="/configuracion#privacidad">Usar mi contexto académico</Link>.</>}</p>}
         {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
         {status && !partialAnswer && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
         {canRetryLast && (provider || canUsePlanner(lastMessage.content)) && !generating && (needsFiles

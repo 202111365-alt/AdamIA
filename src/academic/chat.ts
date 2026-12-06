@@ -7,6 +7,7 @@ export interface ChatCapabilities {
   studyMemory?: boolean;
   coreActions?: boolean;
   academicAgents?: boolean;
+  academicContext?: boolean;
   presentation?: boolean;
   localStatus?: 'credentials' | 'ready' | 'model';
   pdf: boolean;

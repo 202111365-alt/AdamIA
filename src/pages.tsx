@@ -317,7 +317,8 @@ export function Settings() {
       <div id="privacidad" ref={privacy}><Card>
         <SectionHead icon={Shield} title="Privacidad del asistente"/>
         <label className="check"><input type="checkbox" checked={draft.chatAcademic}
-          onChange={event => update({ chatAcademic: event.target.checked })}/> Usar mi contexto académico y preparar acciones</label>
+          onChange={event => update({ chatAcademic: event.target.checked })}/> Permitir que AdamIA use mis cursos, notas, tareas, exámenes y asistencia para personalizar respuestas</label>
+        <p className="assistant-status">Al activarlo, esos datos de tu cuenta pueden incluirse en preguntas abiertas enviadas al proveedor de IA. Puedes desactivarlo cuando quieras. Las acciones sobre tus datos siempre requieren confirmación.</p>
         <label className="check"><input type="checkbox" checked={draft.chatStudyMemory}
           onChange={event => update({ chatStudyMemory: event.target.checked })}/> Usar y gestionar mi memoria de estudio</label>
         <label className="check"><input type="checkbox" checked={draft.chatHistory}

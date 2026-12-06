@@ -45,14 +45,16 @@ export async function handleAdamChat(request: Request, local = false) {
   const anonKey = publicKey();
   const configured = Boolean(url && adminKey && anonKey && (defaultProvider || hosted));
   const available = configured && (!local || request.method !== 'GET' || Boolean(hosted) || await modelAvailable(defaultProvider));
-  const privateInput = !presentation && available && env('ADAM_AI_PRIVATE_INPUT') === 'true' && Boolean(defaultProvider || hosted?.privateInput);
+  const academicInput = available && env('ADAM_AI_PRIVATE_INPUT') === 'true' && Boolean(defaultProvider || hosted?.privateInput);
+  const privateInput = !presentation && academicInput;
   const coreEnabled = local || env('ADAM_AI_CORE_ACTIONS') === 'true';
   const academicAgents = Boolean(url && adminKey && anonKey && coreEnabled);
   const images = privateInput && (vision ? !local || request.method !== 'GET' || await modelAvailable(vision) : defaultProvider?.images === true);
   const media = { pdf: privateInput, pdfTextOnly: privateInput && (Boolean(hosted) || defaultProvider?.kind !== 'gemini'), images, documents: privateInput };
   if (request.method === 'GET') {
     const localStatus = local ? !adminKey ? 'credentials' : available ? 'ready' : 'model' : undefined;
-    return json({ available, privateInput, academicAgents, presentation, coreActions: coreEnabled && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
+    return json({ available, privateInput, academicContext: academicInput, academicAgents, presentation,
+      coreActions: coreEnabled && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
   }
   if (request.method !== 'POST') return json({ error: 'Método no permitido.' }, 405, cors);
 
@@ -106,7 +108,7 @@ export async function handleAdamChat(request: Request, local = false) {
           .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle());
       if (previous?.agent_execution?.status === 'needs_input' && previous.content.includes(availabilityQuestion)) agentMode = 'plan';
     }
-    const academic = privateInput && prefs?.chat_academic === true;
+    const academic = academicInput && prefs?.chat_academic === true;
     const memory = privateInput && prefs?.chat_history === true;
     const shareStudyMemory = privateInput && prefs?.chat_study_memory === true;
     const accountRequest = !files.length && wantsCore(question);
@@ -118,7 +120,9 @@ export async function handleAdamChat(request: Request, local = false) {
     const route = modelCandidates(defaultProvider, hosted, { text: question, actions: core, files: files.length,
       privateInput: privateContext, images: !vision && files.some(file => file.mimeType.startsWith('image/')) });
     const provider = route[0];
-    if (presentation && !agentMode && !publicQuestion) return json({ error: 'Para una consulta general, quita los datos personales o académicos de la pregunta.' }, 400, cors);
+    if (presentation && !agentMode && !publicQuestion && !academic) return json({ error: prefs?.chat_academic
+      ? 'El servicio de IA aún no tiene habilitado el contexto académico privado.'
+      : 'Activa el contexto académico en Configuración → Privacidad para hacer preguntas sobre tu situación.' }, 400, cors);
     if (!agentMode && !provider) return json({ error: 'No hay un modelo habilitado para esta consulta y sus permisos.' }, 503, cors);
 
     const claim = await read<string>(admin.rpc('adam_claim_ai', { account: user.id, request_message: messageId }));
@@ -136,7 +140,7 @@ export async function handleAdamChat(request: Request, local = false) {
       }));
       return saved ? json({ saved: true }, 200, cors) : json({ error: 'No se pudo guardar la respuesta.' }, 502, cors);
     };
-    if (publicQuestion && !agentMode) {
+    if (publicQuestion && !agentMode && !academic) {
       const output = await generateRouted(route, chatInstruction(false, false), [{ role: 'user', content: publicQuestion }],
         undefined, 35_000, false, { signal: request.signal });
       return await finish(output, null);

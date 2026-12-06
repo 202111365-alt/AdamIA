@@ -27,7 +27,7 @@ async function student() {
   temporary.push(user.id);
   const db = createClient(project, publicKey, { auth });
   const { session } = read(await db.auth.signInWithPassword({ email, password }), 'Iniciar sesión real de prueba');
-  return { db, id: user.id, token: session.access_token };
+  return { db, id: user.id, email, token: session.access_token };
 }
 
 async function chat(account, message, thread = null) {
@@ -59,9 +59,9 @@ async function toolBatch(account, intents) {
 }
 
 async function checkModel(first, second) {
-  const setup = await chat(first, 'Crea el curso Cálculo Vectorial y agrega en ese curso la tarea Portafolio para el 20 de diciembre de 2030 con prioridad Alta.');
-  assert.equal(setup.proposal?.payload.actions.length, 2, setup.answer);
-  assert.equal(read(await first.db.from('adam_courses').select('id'), 'Cursos antes de aprobar').length, 0);
+  const setup = await chat(first, 'Agrega en el curso Cálculo Vectorial la tarea Portafolio para el 20 de diciembre de 2030 con prioridad Alta.');
+  assert.equal(setup.proposal?.payload.actions.length, 1, setup.answer);
+  assert.equal(read(await first.db.from('adam_tasks').select('id'), 'Tareas antes de aprobar').length, 0);
   assert.equal(await decide(second, setup.proposal), 'missing');
   assert.deepEqual(await Promise.all([decide(first, setup.proposal), decide(first, setup.proposal)]), ['applied', 'applied']);
   const [course] = read(await first.db.from('adam_courses').select('id,name'), 'Curso confirmado');
@@ -72,7 +72,7 @@ async function checkModel(first, second) {
   assert.equal(task.due, '2030-12-20');
   assert.equal(task.priority, 'Alta');
   assert.equal(read(await first.db.from('adam_tasks').select('id'), 'Idempotencia').length, 1);
-  console.log('Modelo real: curso y tarea confirmados juntos, aislamiento y confirmación concurrente sin duplicados.');
+  console.log('Modelo real: tarea confirmada en un curso asignado, con aislamiento y sin duplicados.');
 
   const update = await chat(first, 'Completa la tarea Portafolio y cambia su fecha de entrega al 23 de diciembre de 2030.', setup.threadId);
   assert.ok(update.proposal, update.answer);
@@ -83,7 +83,6 @@ async function checkModel(first, second) {
   assert.equal(event.date, '2030-12-23');
   console.log('Modelo real: seguimiento de conversación, avance y calendario actualizados.');
 
-  read(await first.db.from('adam_grades').insert({ course_id: course.id, title: 'Parcial', score: 14, weight: 60, assessed_on: '2030-12-01' }), 'Nota temporal');
   const average = await chat(first, 'Calcula mi promedio actual del curso Cálculo Vectorial.', setup.threadId);
   assert.equal(average.proposal, null, average.answer);
   assert.match(average.answer, /14(?:\.00)?\/20/);
@@ -106,28 +105,27 @@ async function checkModel(first, second) {
 
 async function checkTools(second) {
   await toolBatch(second, [
-    { entity: 'course', operation: 'create', fields: { name: 'Física Core' } },
     { entity: 'task', operation: 'create', course: 'Física Core', fields: { title: 'Informe', due: '2030-12-20' } },
     { entity: 'event', operation: 'create', course: 'Física Core', fields: { title: 'Laboratorio', date: '2030-12-20', time: '10:30', type: 'Clase' } },
-    { entity: 'grade', operation: 'create', course: 'Física Core', fields: { title: 'Práctica', score: 16, weight: 60, assessed_on: '2030-12-05' } },
     { entity: 'reminder', operation: 'create', target: 'Informe', fields: { remind_at: '2030-12-19T10:30:00-05:00' } },
     { entity: 'resource', operation: 'create', course: 'Física Core', fields: { title: 'Material', type: 'Nota', content: 'Capítulo seis' } },
     { entity: 'study', operation: 'create', fields: { date: '2030-12-20', minutes: 30 } },
   ]);
   await toolBatch(second, [
     { entity: 'event', operation: 'update', target: 'Laboratorio', fields: { time: '12:00' } },
-    { entity: 'grade', operation: 'update', target: 'Práctica', fields: { score: 18 } },
     { entity: 'reminder', operation: 'delete', target: 'Informe' },
     { entity: 'resource', operation: 'delete', target: 'Material' },
     { entity: 'study', operation: 'update', target: '2030-12-20', fields: { minutes: 45 } },
   ]);
   assert.equal(read(await second.db.from('adam_events').select('time').eq('title', 'Laboratorio').single(), 'Evento manual').time, '12:00:00');
-  assert.equal(read(await second.db.from('adam_grades').select('score').single(), 'Nota actualizada').score, 18);
+  const blocked = await second.db.from('adam_grades').update({ score: 18 });
+  assert.equal(blocked.error?.code, '42501');
+  assert.equal(read(await second.db.from('adam_grades').select('score').single(), 'Nota del docente').score, 16);
   assert.ok(read(await second.db.from('adam_reminders').select('dismissed_at').single(), 'Recordatorio cancelado').dismissed_at);
   assert.deepEqual(read(await second.db.from('adam_resources').select('id'), 'Recurso eliminado'), []);
   assert.equal(read(await second.db.from('adam_study_sessions').select('minutes').single(), 'Sesión actualizada').minutes, 45);
-  const simulation = await prepareCore(second.db, second.id, [{ entity: 'grade', operation: 'simulate', course: 'Física Core', fields: { score: 10 } }]);
-  assert.match(simulation.answer, /14\.80\/20/);
+  const simulation = await prepareCore(second.db, second.id, [{ entity: 'grade', operation: 'simulate', target: 'Nota actual del docente', course: 'Física Core', fields: { score: 10 } }]);
+  assert.match(simulation.answer, /10\.00\/20/);
   assert.equal(simulation.proposal, null);
   console.log('Herramientas deterministas contra Supabase real: eventos, notas, recordatorios, recursos, sesiones y simulación.');
 }
@@ -135,13 +133,22 @@ async function checkTools(second) {
 try {
   const first = await student();
   const second = await student();
+  const teacher = await student();
+  read(await admin.from('adam_teachers').insert({ user_id: teacher.id }), 'Habilitar docente de prueba');
+  read(await teacher.db.from('adam_teacher_records').insert([
+    { name: 'Estudiante de prueba', email: first.email, course: 'Cálculo Vectorial', grade: 14 },
+    { name: 'Estudiante de prueba', email: second.email, course: 'Física Core', grade: 16 },
+  ]), 'Asignar cursos temporales');
   read(await first.db.from('adam_preferences').upsert({ user_id: first.id, chat_academic: true, chat_study_memory: true },
     { defaultToNull: false }), 'Permisos persistentes de Core');
   await Promise.allSettled([checkTools(second), checkModel(first, second)]).then(results => {
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   });
 } finally {
-  const cleanup = await Promise.allSettled(temporary.map(id => admin.auth.admin.deleteUser(id)));
+  const cleanup = [];
+  for (const id of temporary.reverse()) {
+    cleanup.push(...await Promise.allSettled([admin.auth.admin.deleteUser(id)]));
+  }
   if (cleanup.some(result => result.status === 'rejected' || result.value.error)) throw new Error('Verifica la limpieza de cuentas de prueba.');
   console.log(`Cuentas temporales eliminadas: ${cleanup.length}.`);
 }

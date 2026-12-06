@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { LazyMotion, MotionConfig, domAnimation, m, useReducedMotion } from 'motion/react';
 import {
   ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Bell, BookOpen, CalendarDays,
-  ChartNoAxesCombined, ClipboardCheck, Home, Library, Menu, Moon, Search,
+  ChartNoAxesCombined, ClipboardCheck, GraduationCap, Home, Library, Menu, Moon, Search,
   Pin, PinOff, Settings, Sparkles, Sun, X, type LucideIcon,
 } from 'lucide-react';
 import { useData, useOptionalData, statusOf } from './store';
@@ -11,31 +11,28 @@ import { formatDate } from './dates';
 import { useAppearance } from './appearance';
 import { useAcademicAlerts } from './academic/alerts';
 import { normalizeProfileName } from './academic/profile-name';
+import { useAuth } from './auth/session';
+import { BrandMark } from './brand';
+
+export { BrandMark } from './brand';
 
 const enterEase = [0.2, 0.7, 0.3, 1] as const;
 
 const navigation = [
-  { label: 'Espacio de estudio', items: [
+  { label: 'Académico', items: [
     ['/dashboard', 'Inicio', Home],
-    ['/asistente', 'Asistente IA', Sparkles],
     ['/cursos', 'Mis cursos', BookOpen],
+    ['/notas', 'Calificaciones', GraduationCap],
     ['/tareas', 'Tareas', ClipboardCheck],
     ['/calendario', 'Calendario', CalendarDays],
   ] },
-  { label: 'Seguimiento', items: [
+  { label: 'Servicios', items: [
     ['/recursos', 'Recursos', Library],
+    ['/asistente', 'Asistente IA', Sparkles],
     ['/progreso', 'Mi progreso', ChartNoAxesCombined],
-    ['/notas', 'Calificaciones', ClipboardCheck],
     ['/configuracion', 'Configuración', Settings],
   ] },
 ] as const;
-
-export function BrandMark() {
-  return <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
-    <path d="M8 24.5 18 7.5l10 17M11.5 19h13M8 28.5h20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-    <circle cx="18" cy="12.7" r="1.35" fill="currentColor"/>
-  </svg>;
-}
 
 export function Layout() {
   return <MotionConfig reducedMotion="user"><LazyMotion features={domAnimation} strict><Workspace/></LazyMotion></MotionConfig>;
@@ -100,8 +97,8 @@ function Workspace() {
             setKeyboardInRail(false);
           }
         }}>
-        <Link className="brand" to="/dashboard" aria-label="ADAM IA, inicio"><span className="brand-mark"><BrandMark/></span>
-          <span className="rail-caption"><strong>ADAM<span> IA</span></strong><small>Asistente académico</small></span>
+        <Link className="brand" to="/dashboard"><span className="brand-mark"><BrandMark/></span>
+          <span className="rail-caption"><strong>ADAM<span> IA</span></strong><small>Portal del estudiante</small></span>
         </Link>
         <nav aria-label="Principal">{navGroups}</nav>
         <div className="rail-bottom">
@@ -113,7 +110,7 @@ function Workspace() {
               setPinned(!pinned);
             }}>
             {pinned ? <PinOff size={18} aria-hidden="true"/> : <Pin size={18} aria-hidden="true"/>}
-            <span className="rail-caption">{pinned ? 'Desfijar barra' : 'Fijar barra'}</span>
+            <span className="rail-caption">Fijar barra lateral</span>
           </button>
           <div className="sidebar-footer">
             <div className="institution-mark">URP</div>
@@ -126,14 +123,17 @@ function Workspace() {
       <header className="topbar">
         <div className="topbar-start">
           <button className="icon-button mobile-menu" aria-label="Abrir navegación" onClick={() => setMenu(true)}><Menu size={21}/></button>
-          <span className="breadcrumb"><span>Espacio académico</span><span className="breadcrumb-divider">/</span><strong>{section}</strong></span>
+          <span className="breadcrumb"><span>Portal del estudiante</span><span className="breadcrumb-divider">/</span><strong>{section}</strong></span>
           <Link className="mobile-brand" to="/dashboard" aria-label="ADAM IA, inicio"><BrandMark/> ADAM IA</Link>
         </div>
         <div className="topbar-actions">
-          <button className="search-trigger" onClick={() => setSearch(true)} aria-label="Buscar en ADAM IA"><Search size={17}/><span>Buscar en ADAM IA</span><kbd>Ctrl K</kbd></button>
+          <div className="topbar-search">
+            <button className="search-trigger" onClick={() => setSearch(true)} aria-label="Buscar en ADAM IA"><Search size={17}/><span>Buscar en ADAM IA</span></button>
+            <kbd className="search-shortcut" aria-hidden="true">Ctrl K</kbd>
+          </div>
           <button className="icon-button theme-button" disabled={pending} aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
           <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
-          <Link className="avatar" to="/configuracion" aria-label="Mi perfil">{initials}</Link>
+          <SessionMenu initials={initials}/>
         </div>
       </header>
       <main id="contenido" className="page" ref={main} tabIndex={-1}>
@@ -195,23 +195,88 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
   </dialog>;
 }
 
+function SessionMenu({ initials }: { initials: string }) {
+  const { signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const avatar = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const titleId = useId();
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (!open) return;
+    cancel.current?.focus({ preventScroll: true });
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [open]);
+
+  function closeMenu() {
+    setOpen(false);
+    avatar.current?.focus({ preventScroll: true });
+  }
+
+  async function confirmSignOut() {
+    setSigningOut(true);
+    setFailed(false);
+    if (await signOut().catch(() => false)) return;
+    setFailed(true);
+    setSigningOut(false);
+  }
+
+  return <div className="session-menu" ref={menu}
+    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        closeMenu();
+      }
+    }}>
+    <button type="button" ref={avatar} className="avatar" aria-label="Opciones de sesión" title="Opciones de sesión"
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => {
+        setFailed(false);
+        setOpen(!open);
+      }}>{initials}</button>
+    {open && <m.div className="session-panel" id={panelId} role="dialog" aria-labelledby={titleId}
+      initial={reducedMotion ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reducedMotion ? 0 : .14, ease: enterEase }}>
+      <h2 id={titleId}>¿Deseas cerrar sesión?</h2>
+      {failed && <div className="notice" role="alert">No se pudo cerrar la sesión. Inténtalo de nuevo.</div>}
+      <div className="actions">
+        <button type="button" ref={cancel} className="button secondary" disabled={signingOut} onClick={closeMenu}>Cancelar</button>
+        <button type="button" className="button danger-button" disabled={signingOut} onClick={confirmSignOut}>
+          {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
+        </button>
+      </div>
+      {!signingOut && <Link className="text-link session-profile" to="/configuracion" onClick={() => setOpen(false)}>Mi perfil</Link>}
+    </m.div>}
+  </div>;
+}
+
 function WelcomeProfile() {
-  const { updateProfile, pending } = useData();
+  const { data, updateProfile, pending } = useData();
+  const navigate = useNavigate();
   const [value, setValue] = useState('');
   const name = normalizeProfileName(value);
   return <Modal title="¿Cómo quieres que te llamemos?" className="welcome-profile">
     <p>Elige el nombre o apodo que verás en AdamIA. Puedes cambiarlo después en Mi perfil.</p>
-    <form className="functional-form" onSubmit={event => {
+    <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
-      if (name && !pending) void updateProfile({ name });
+      if (!name || pending) return;
+      if (await updateProfile({ name, theme: data.profile.theme })) navigate('/dashboard', { replace: true });
     }}>
       <label htmlFor="welcome-name">Nombre o apodo</label>
       <input id="welcome-name" value={value} autoComplete="nickname" required maxLength={120}
         onChange={event => setValue(event.target.value)}/>
-      <div className="actions">
-        <button className="button" disabled={!name || pending}>{pending ? 'Guardando…' : 'Guardar y continuar'}<ArrowRight size={16}/></button>
-        <Link className="text-link" to="/cuenta">Gestionar sesión</Link>
-      </div>
+      <button type="submit" className="button" disabled={!name || pending}>
+        {pending ? 'Guardando…' : 'Aceptar'}<ArrowRight size={16} aria-hidden="true"/>
+      </button>
     </form>
   </Modal>;
 }
@@ -298,4 +363,11 @@ function Notifications({ alerts, onClose }: { alerts: ReturnType<typeof useAcade
     </> : <Empty>Los avisos están desactivados en tu perfil.</Empty>}
     <Link className="button secondary" to="/configuracion" onClick={onClose}>Preferencias</Link>
   </Modal>;
+}
+
+export function ConfirmRemoval({ title, children, onClose, onRemove, pending }: { title: string; children: ReactNode; onClose: () => void; onRemove: () => Promise<void>; pending: boolean }) {
+  return <Modal title={title} onClose={onClose}>{children}<div className="actions modal-actions">
+    <button className="button secondary" onClick={onClose}>Cancelar</button>
+    <button className="button danger-button" disabled={pending} onClick={() => void onRemove()}>{title}</button>
+  </div></Modal>;
 }

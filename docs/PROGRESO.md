@@ -29,6 +29,17 @@ AdamIA usa un código enviado al correo institucional para iniciar sesión. Los 
 
 ## Desarrollo y verificación
 
+### Si falla el envío del código de acceso
+
+Un error HTTP 500 de `/auth/v1/otp` con `unexpected_failure` y `Error sending confirmation email` indica que Auth no pudo enviar el correo. No permite determinar por sí solo la causa exacta. La clave pública del frontend no permite reparar la configuración del servidor.
+
+1. En el panel del proyecto, revisa los registros de **Authentication** correspondientes al intento fallido. Busca el error del proveedor de correo y, si aparece, su identificador de solicitud.
+2. Revisa **Authentication → Email → SMTP Settings**: servidor, puerto, usuario, contraseña y remitente autorizado por el proveedor. Comprueba también las restricciones de destinatarios, las cuotas y los registros del proveedor. Si existe un **Send Email Hook**, revisa sus registros y configuración.
+3. El servicio de correo integrado solo permite enviar a direcciones autorizadas del equipo de Supabase. Para permitir el acceso de estudiantes, configura SMTP propio o un Send Email Hook. No basta con que el correo termine en `@urp.edu.pe`.
+4. Para el acceso con código, la plantilla de correo correspondiente debe incluir `{{ .Token }}`. Tras corregir el envío, solicita un código y verifica que llegue y permita iniciar sesión.
+
+Documentación oficial: [SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [códigos de error](https://supabase.com/docs/guides/auth/debugging/error-codes) y [plantillas de correo](https://supabase.com/docs/guides/auth/auth-email-templates). Las credenciales SMTP se configuran en Supabase, nunca en variables `VITE_`.
+
 - Rama de desarrollo `feature/adamia-funcional`. El diseño base fue publicado en `frontend/adamia-interacciones` con el commit `d1c1b14`.
 - Las tareas y sus eventos sincronizados, las notas ponderadas, los recordatorios y el historial mantienen las políticas de acceso por usuario. El asistente conserva el historial aunque el proveedor de IA esté desactivado.
 - `npm test` verifica dominios, calificaciones, el manifiesto, la separación de datos entre cuentas, la caducidad del QR y el rechazo de reutilización en PostgreSQL con PGlite.

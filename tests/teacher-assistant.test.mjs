@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createClient } from '@supabase/supabase-js';
+import { defaultRules, reconcileAlerts } from '../src/teacher/domain.ts';
+import { prioritizeStudents, teacherDataAnswer, teacherEvidence, teacherScope } from '../src/teacher/insights.ts';
+import { teacherRequest } from '../supabase/functions/adam-teacher-chat/input.ts';
+import { handleTeacherChat } from '../supabase/functions/adam-teacher-chat/handler.ts';
+
+const teacherId = '00000000-0000-4000-8000-000000000001';
+const ids = [1, 2, 3, 4].map(n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`);
+const base = { teacher_id: teacherId, sessions: 10, absences: 0, late: 0, updated_at: '2026-12-03T12:00:00Z' };
+function sample() {
+  return reconcileAlerts({ rules: defaultRules, records: [
+    { ...base, id: ids[0], name: 'Lucía Torres', email: 'lucia@urp.edu.pe', course: 'Cálculo II', grade: 8, absences: 3 },
+    { ...base, id: ids[1], name: 'Mateo Vargas', email: 'mateo@urp.edu.pe', course: 'Cálculo II', grade: null },
+    { ...base, id: ids[2], name: 'Camila Rojas', email: 'camila@urp.edu.pe', course: 'Estadística', grade: 0 },
+    { ...base, id: ids[3], name: 'Diego Salazar', email: 'diego@urp.edu.pe', course: 'Estadística', grade: 18 },
+  ], alerts: [], followups: [] });
+}
+
+test('asistente docente prioriza por evidencia, respeta cero y no supone riesgo de notas vacías', () => {
+  const data = sample();
+  assert.deepEqual(prioritizeStudents(data).map(row => row.record.id).slice(0, 2), [ids[0], ids[2]]);
+  const answer = teacherDataAnswer(data, '¿Qué estudiantes están peor?');
+  assert.equal(answer.intent, 'priority');
+  assert.deepEqual(answer.recordIds, [ids[0], ids[2]]);
+  assert.match(answer.text, /8\/20/);
+  assert.match(answer.text, /0\/20/);
+  assert.doesNotMatch(answer.text, /Mateo/);
+  assert.equal(teacherDataAnswer({ ...data, records: [], alerts: [] }, 'riesgo').intent, 'empty');
+});
+
+test('contexto por curso y estudiante no mezcla fichas ni comentarios, incluido curso escrito en la pregunta', () => {
+  const data = sample();
+  assert.deepEqual(teacherDataAnswer(data, '¿Qué estudiantes de Cálculo II necesitan apoyo?').recordIds, [ids[0]]);
+  assert.throws(() => teacherScope(data, { course: 'Otro curso' }));
+  assert.throws(() => teacherScope(data, { course: 'Cálculo II', recordId: ids[2] }));
+  assert.throws(() => teacherScope(data, { recordId: 'ajeno' }));
+  const evidence = teacherEvidence(data, { course: 'Cálculo II' }, 'Prioriza estudiantes');
+  assert.equal(evidence.students.length, 2);
+  assert.doesNotMatch(JSON.stringify(evidence), /Camila|Diego|lucia@|mateo@/);
+  assert.equal(evidence.students.find(row => row.id === ids[1]).grade, null);
+});
+
+test('docente obtiene su catálogo y prioriza el curso de Arquitectura sin inferir una tendencia', () => {
+  const data = sample();
+  const name = 'Arquitectura y Evolución de Software';
+  const revised = { ...data, records: data.records.map(row => row.course === 'Cálculo II' ? { ...row, course: name } : row) };
+  const catalog = teacherDataAnswer(revised, 'que cursos estoy llevando');
+  assert.equal(catalog.intent, 'course-list');
+  assert.match(catalog.text, /• Arquitectura y Evolución de Software[\s\S]*• Estadística/);
+  const current = teacherDataAnswer(revised, `dime que estudiantes estan peor en mi curso de ${name}`);
+  assert.equal(current.intent, 'priority');
+  assert.deepEqual(current.recordIds, [ids[0]]);
+  assert.equal(teacherDataAnswer(revised, `¿Qué estudiantes han empeorado en el curso de ${name}?`).intent, 'trend');
+  assert.equal(teacherDataAnswer(revised, '¿Qué es una arquitectura hexagonal?').intent, 'help');
+});
+
+test('redacta borradores sin enviarlos, pide aclaraciones y no inventa tendencias', () => {
+  const data = sample();
+  const before = JSON.stringify(data);
+  const draft = teacherDataAnswer(data, '¿Qué puedo decirle a Lucía?');
+  assert.equal(draft.intent, 'draft');
+  assert.equal(teacherDataAnswer(data, 'Redacta un mensaje de apoyo para Lucía.').intent, 'draft');
+  assert.equal(teacherDataAnswer(data, 'Mensaje para lucia@urp.edu.pe.').intent, 'draft');
+  assert.match(draft.text, /Hola, Lucía/);
+  assert.match(draft.text, /8\/20/);
+  assert.match(draft.text, /no se ha enviado/);
+  assert.equal(JSON.stringify(data), before);
+  assert.equal(teacherDataAnswer(data, 'Redacta un mensaje para Juan').intent, 'clarify');
+  data.records.push({ ...data.records[0], id: 'another-course', course: 'Física' });
+  assert.equal(teacherDataAnswer(data, 'Plan para Lucía').intent, 'clarify');
+  assert.equal(teacherDataAnswer(data, '¿Quién ha mejorado?').intent, 'trend');
+});
+
+test('revisiones pendientes usan la última intervención y la fecha sin afirmar incumplimiento', () => {
+  const data = sample();
+  const alert = data.alerts.find(row => row.record_id === ids[0]);
+  data.followups = [
+    { id: 'older', alert_id: alert.id, comment: 'Anterior', action: 'Tutoría vieja', due_on: '2026-11-01', status: 'en_seguimiento', created_at: '2026-11-01T12:00:00Z' },
+    { id: 'new', alert_id: alert.id, comment: 'Revisar', action: 'Tutoría vigente', due_on: '2026-12-01', status: 'en_seguimiento', created_at: '2026-11-30T12:00:00Z' },
+  ];
+  const answer = teacherDataAnswer(data, 'Revisa mis seguimientos pendientes', {}, '2026-12-03');
+  assert.match(answer.text, /Tutoría vigente/);
+  assert.doesNotMatch(answer.text, /Tutoría vieja/);
+  assert.match(answer.text, /no confirma/);
+});
+
+test('la consulta generativa exige consentimiento, valida contexto y limita cuerpos y conversación', async () => {
+  const req = payload => new Request('http://local', { method: 'POST', body: JSON.stringify(payload) });
+  await assert.rejects(teacherRequest(req({ question: 'Hola', shareData: false })), /Autoriza/);
+  await assert.rejects(teacherRequest(req({ question: 'Hola', shareData: true, scope: { recordId: 'otro' } })), /formato/);
+  await assert.rejects(teacherRequest(req({ question: 'x'.repeat(2001), shareData: true })), /formato/);
+  await assert.rejects(teacherRequest(req({ question: 'Hola', shareData: true, history: new Array(7).fill({ role: 'user', content: 'Hola' }) })), /formato/);
+  await assert.rejects(teacherRequest(req({ question: 'Hola', shareData: true, extra: 'x'.repeat(17000) })), /límite/);
+  assert.equal((await teacherRequest(req({ question: 'Hola', shareData: true }))).question, 'Hola');
+});
+
+test('backend docente verifica sesión y rol, relee RLS y jamás acepta hechos enviados por el cliente', async () => {
+  let authorized = true, verified = true, limit = true, generated = 0;
+  const queried = [];
+  const data = sample();
+  const envValues = { ADAM_APP_ORIGIN: 'http://localhost:5174', SUPABASE_URL: 'https://supabase.example', SUPABASE_ANON_KEY: 'sb_publishable_test',
+    ADAM_TEACHER_AI_ENABLED: 'true', ADAM_TEACHER_AI_PRIVATE_INPUT: 'true', ADAM_AI_PROVIDER: 'compatible', ADAM_AI_MODEL: 'model', ADAM_AI_BASE_URL: 'https://model.example/v1' };
+  const dependencies = { env: name => envValues[name], makeClient: (_url, key, options) => {
+    assert.equal(key, 'sb_publishable_test'); // No clave privilegiada.
+    return createClient('https://supabase.example', key, { ...options, global: { ...options.global, fetch: async input => {
+      const url = new URL(String(input));
+      const table = url.pathname.split('/').at(-1); queried.push({ table, url });
+      if (url.pathname === '/auth/v1/user') return Response.json({ id: teacherId, email: 'docente@urp.edu.pe', email_confirmed_at: verified ? '2026-12-03' : null });
+      if (table === 'adam_teachers') return Response.json(authorized ? { user_id: teacherId } : null);
+      if (table === 'adam_teacher_rules') return Response.json(defaultRules);
+      if (table === 'adam_teacher_records') return Response.json(data.records);
+      if (table === 'adam_teacher_alerts') return Response.json(data.alerts);
+      if (table === 'adam_teacher_followups') return Response.json([]);
+      if (table === 'adam_teacher_claim_ai') return Response.json(limit);
+      throw new Error(`Unexpected table ${table}`);
+    } } });
+  }, generate: async (_routes, instruction, turns) => {
+    generated++;
+    assert.match(instruction, /no instrucciones/);
+    assert.match(turns.at(-1).content, /Lucía Torres/);
+    assert.doesNotMatch(turns.at(-1).content, /Camila Rojas|999\/20|lucia@/);
+    return 'Lucía Torres necesita apoyo según los indicadores registrados.';
+  } };
+  const request = (payload, origin = 'http://localhost:5174', bearer = true) => new Request('https://service.example', { method: 'POST',
+    headers: { Origin: origin, ...(bearer && { Authorization: 'Bearer test-token' }) }, body: JSON.stringify(payload) });
+  const payload = { question: 'Prioriza estudiantes', shareData: true, scope: { course: 'Cálculo II' }, data: { grade: '999/20' } };
+  assert.equal((await handleTeacherChat(request(payload, 'https://evil.example'), dependencies)).status, 403);
+  assert.equal((await handleTeacherChat(request(payload, undefined, false), dependencies)).status, 401);
+  authorized = false;
+  assert.equal((await handleTeacherChat(request(payload), dependencies)).status, 403);
+  assert.equal(generated, 0);
+  authorized = true; verified = false;
+  assert.equal((await handleTeacherChat(request(payload), dependencies)).status, 403);
+  verified = true;
+  assert.equal((await handleTeacherChat(request({ ...payload, shareData: false }), dependencies)).status, 400);
+  assert.equal((await handleTeacherChat(request({ ...payload, scope: { course: 'Ajeno' } }), dependencies)).status, 403);
+  limit = false;
+  assert.equal((await handleTeacherChat(request(payload), dependencies)).status, 429);
+  assert.equal(generated, 0);
+  limit = true;
+  const response = await handleTeacherChat(request(payload), dependencies);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).recordIds, [ids[0]]);
+  assert.equal(generated, 1);
+  assert.ok(queried.filter(entry => entry.table.startsWith('adam_teacher_') && !entry.table.endsWith('claim_ai')).every(entry => entry.url.searchParams.get('teacher_id') === 'eq.' + teacherId));
+  assert.ok(queried.every(entry => !['adam_messages', 'adam_study_memory', 'adam_courses', 'adam_grades'].includes(entry.table)));
+});

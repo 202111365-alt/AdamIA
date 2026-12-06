@@ -3,7 +3,18 @@ import { chatEvents } from '../../../src/academic/chat-events.ts';
 export type Turn = { role: 'user' | 'assistant'; content: string };
 export type Attachment = { mimeType: string; data: string };
 export type Provider = { kind: 'gemini' | 'compatible' | 'cloudflare' | 'groq'; model: string; url: string; key?: string; images: boolean; temperature?: number; effort?: 'low' | 'medium'; maxTokens?: number };
-export type GenerationOptions = { onDelta?: (value: string) => void; signal?: AbortSignal; send?: typeof fetch };
+export type GenerationUsage = { model?: string; tokens: number | null };
+export type GenerationOptions = { onDelta?: (value: string) => void; onUsage?: (usage: GenerationUsage) => void; signal?: AbortSignal; send?: typeof fetch };
+
+function usageTokens(total: unknown, input: unknown, output: unknown) {
+  const valid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  if (valid(total)) return total;
+  return valid(input) && valid(output) && valid(input + output) ? input + output : null;
+}
+
+function reportedModel(value: unknown) {
+  return typeof value === 'string' && /^[\w@./:-]{1,120}$/.test(value) ? value : undefined;
+}
 
 export function resolveProvider(env: (name: string) => string | undefined): Provider | null {
   const kind = env('ADAM_AI_PROVIDER');
@@ -74,7 +85,8 @@ export async function generate(provider: Provider, instruction: string, history:
       role: role === 'assistant' ? 'model' : 'user',
       parts: index === last ? [{ text: content }, ...attachments.map(inlineData => ({ inlineData }))] : [{ text: content }],
     })),
-    generationConfig: { maxOutputTokens: 1000, temperature: .3, ...(structured && { responseMimeType: 'application/json' }) },
+    generationConfig: { maxOutputTokens: provider.maxTokens ?? 1000, temperature: provider.temperature ?? .3,
+      ...(structured && { responseMimeType: 'application/json' }) },
   } : {
     model,
     messages: [{ role: 'system', content: instruction }, ...history.map(({ role, content }, index) => ({
@@ -115,9 +127,21 @@ export async function generate(provider: Provider, instruction: string, history:
     return content.trim();
   }
   if (kind === 'gemini') {
-    const data = await response.json() as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+    const data = await response.json() as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      modelVersion?: unknown;
+      usageMetadata?: { totalTokenCount?: unknown; promptTokenCount?: unknown; candidatesTokenCount?: unknown };
+    };
+    const usage = data.usageMetadata;
+    options.onUsage?.({ model: reportedModel(data.modelVersion), tokens: usageTokens(usage?.totalTokenCount, usage?.promptTokenCount, usage?.candidatesTokenCount) });
     return data.candidates?.[0]?.content?.parts?.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('\n').trim() || '';
   }
-  const data = await response.json() as { choices?: { message?: { content?: string } }[] };
+  const data = await response.json() as {
+    choices?: { message?: { content?: string } }[];
+    model?: unknown;
+    usage?: { total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown };
+  };
+  const usage = data.usage;
+  options.onUsage?.({ model: reportedModel(data.model), tokens: usageTokens(usage?.total_tokens, usage?.prompt_tokens, usage?.completion_tokens) });
   return data.choices?.[0]?.message?.content?.trim() || '';
 }

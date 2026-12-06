@@ -58,7 +58,7 @@ if (process.env.ADAM_SMOKE_IMAGE) {
 } else {
   for (const { label, messages, matches, excludes, structured = false, focusedMemory = false } of cases) {
     const raw = await generate(provider, chatInstruction(structured, false, focusedMemory), messages, undefined, 85_000, structured);
-    const { answer } = modelResult(raw, [], [], false);
+    const { answer } = modelResult(raw, [], false);
     console.log(JSON.stringify({ label, answer }));
     assert.match(answer, matches);
     if (excludes) assert.doesNotMatch(answer, excludes);

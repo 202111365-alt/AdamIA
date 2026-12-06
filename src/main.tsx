@@ -7,6 +7,7 @@ import { PwaProvider, registerOfflineNotice } from './pwa';
 import './styles.css';
 import './interactions.css';
 import './functional.css';
+import './campus.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

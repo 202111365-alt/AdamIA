@@ -2,7 +2,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   const browser = page.context().browser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
+  const project = process.env.ADAM_TEST_SUPABASE_URL || 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const alerts = [], checks = [];
   const collections = new Map();
   const userId = 'cc85c746-6f89-4da0-94bb-410f0f5ce34c';
@@ -16,6 +16,9 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   const uuid = () => crypto.randomUUID();
   let otpRequests = 0;
   let invalidOtp = false;
+  let savedPassword = '';
+  let chatUnavailable = true;
+  let chatReads = 0;
   const stamp = () => new Date().toISOString();
   const rows = name => { if (!collections.has(name)) collections.set(name, []); return collections.get(name); };
   const unwrap = request => request.postData() ? request.postDataJSON() : {};
@@ -39,10 +42,22 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
       invalidOtp = true;
       return reply({ code: 'otp_expired', message: 'Invalid code' }, 403);
     }
-    if (path === '/auth/v1/user') return reply(user);
+    if (path === '/auth/v1/user') {
+      if (method === 'PUT') savedPassword = unwrap(request).password;
+      return reply({ user });
+    }
+    if (path === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password') {
+      const { email, password } = unwrap(request);
+      return email === institution && password === savedPassword ? reply(session) : reply({}, 400);
+    }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
+    if (path === '/functions/v1/adam-chat') return reply({ available: false });
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
+    if (method === 'GET' && ['adam_messages', 'adam_threads'].includes(table)) {
+      chatReads++;
+      if (chatUnavailable) return reply({ message: 'Fixture: chat unavailable' }, 503);
+    }
     if (table.startsWith('rpc/')) {
       const payload = unwrap(request);
       if (table.endsWith('adam_add_message')) {
@@ -91,6 +106,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
 
   const newPage = async (ctx) => {
     await ctx.route(project + '/**', mock);
+    await ctx.routeWebSocket(project.replace(/^https:/, 'wss:') + '/**', () => {});
     const tab = await ctx.newPage();
     tab.setDefaultTimeout(7500);
     tab.on('pageerror', error => alerts.push(error.message));
@@ -105,6 +121,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   async function login(tab, path = '/dashboard') {
     await tab.goto(base + path);
     await heading(tab, 'Ingresa a tu espacio académico');
+    await button(tab, 'Ingresar con un código por correo').click();
     await tab.getByLabel('Correo institucional').fill(institution);
     await button(tab, 'Enviar código').click();
     await tab.getByLabel('Código de acceso').fill('462719');
@@ -116,6 +133,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.goto(base + '/tareas');
     await heading(tab, 'Ingresa a tu espacio académico');
     require(tab.url().includes('next=%2Ftareas'), 'No se preservó la ruta privada');
+    await button(tab, 'Ingresar con un código por correo').click();
     await tab.getByLabel('Correo institucional').fill('qa@urp.edu.pe.example.org');
     await button(tab, 'Enviar código').click();
     await tab.getByRole('alert').getByText('Usa tu correo institucional @urp.edu.pe.').waitFor();
@@ -133,11 +151,30 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByLabel('Correo institucional').waitFor();
     await login(tab, '/tareas');
     const welcome = tab.getByRole('dialog', { name: '¿Cómo quieres que te llamemos?' });
-    await welcome.getByLabel('Nombre o apodo').fill('Antonio');
-    await button(tab, 'Guardar y continuar').click();
-    await heading(tab, 'Mis tareas');
-    await tab.goto(base + '/dashboard');
+    const nickname = welcome.getByLabel('Nombre o apodo');
+    const accept = button(welcome, 'Aceptar');
+    await accept.waitFor();
+    require(await accept.isDisabled(), 'Se puede aceptar un apodo vacío');
+    require(await welcome.getByRole('button').count() === 1 && await welcome.getByRole('link').count() === 0,
+      'La bienvenida tiene más de una acción');
+    for (const [width, height] of [[1440, 980], [768, 1024], [390, 844]]) {
+      await tab.setViewportSize({ width, height });
+      const fillsForm = await accept.evaluate(button =>
+        Math.abs(button.getBoundingClientRect().width - button.form.getBoundingClientRect().width) < 1);
+      require(fillsForm,
+        'Aceptar no ocupa todo el ancho disponible a ' + width);
+    }
+    await tab.setViewportSize({ width: 1440, height: 980 });
+    await nickname.fill('  Antonio  ');
+    await accept.click();
+    await tab.waitForURL(base + '/dashboard');
+    await welcome.waitFor({ state: 'hidden' });
+    require(rows('adam_preferences')[0]?.name === 'Antonio', 'El apodo inicial no se guardó en preferencias');
     await heading(tab, 'Hola, Antonio.');
+    await tab.reload();
+    await heading(tab, 'Hola, Antonio.');
+    require(chatReads === 0, 'Abrir Inicio consultó el historial del asistente');
+    chatUnavailable = false;
     require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
     checks.push('ruta privada, dominio institucional y acceso por código enviado por correo');
@@ -172,20 +209,21 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     require(rows('adam_preferences')[0].name === 'Anto Pérez', 'El apodo editado no se guardó en preferencias');
     checks.push('apodo inicial, persistencia y edición desde Mi perfil');
 
+    const courseId = uuid();
+    rows('adam_courses').push({ id: courseId, user_id: userId, name: 'Cálculo QA', teacher: 'Docente QA',
+      favorite: false, color: '#778c46', units: [], passing_grade: null, assignment_active: true, created_at: stamp() });
     await tab.goto(base + '/cursos');
-    await button(tab, 'Nuevo curso').click();
-    await tab.getByLabel('Nombre del curso').fill('Cálculo QA');
-    await tab.getByLabel('Favorito',{exact:true}).check();
-    await button(tab, 'Guardar curso').click();
     await tab.getByRole('heading', {name:'Cálculo QA'}).waitFor();
-    const courseId = rows('adam_courses')[0].id;
+    require(!(await button(tab, 'Nuevo curso').count()), 'El alumno todavía puede crear cursos');
+    await tab.getByRole('link', {name:/Cálculo QA/}).click();
+    await button(tab, 'Favorito').click();
+    await tab.getByRole('button', { name: 'Favorito', pressed: true }).waitFor();
+    require(!(await button(tab, 'Editar curso').count()), 'El alumno todavía puede editar cursos');
+    await tab.goto(base + '/cursos');
     await button(tab, 'Favoritos').click();
     await button(tab, 'Cambiar a vista de lista').click();
     await tab.getByLabel('Buscar cursos').fill('calculo');
     await tab.getByRole('link', {name:/Cálculo QA/}).click();
-    await button(tab, 'Editar curso').click();
-    await tab.getByLabel('Docente').fill('Docente QA');
-    await button(tab, 'Guardar curso').click();
     await tab.getByText('Docente QA · 2026-II',{exact:true}).waitFor();
     await tab.goto(base + '/tareas');
     await button(tab, 'Nueva tarea').click();
@@ -243,25 +281,30 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.waitForURL(/tarea=/);
     checks.push('curso, tarea, calendario, recordatorio y apunte');
 
+    rows('adam_grades').push({ id: courseId, course_id: courseId, user_id: userId,
+      title: 'Nota actual del docente', score: 16, weight: 100, assessed_on: '2026-12-05' });
     await tab.goto(base + '/notas?curso=' + courseId);
     await heading(tab, 'Calificaciones');
-    await button(tab, 'Nueva calificación').click();
-    await tab.getByLabel('Evaluación').fill('Parcial QA');
-    await tab.getByLabel('Nota sobre 20').fill('16');
-    await tab.getByLabel('Peso %').fill('50');
-    await button(tab,'Guardar calificación').click();
-    await tab.getByText('Parcial QA',{exact:true}).waitFor();
-    await tab.getByText('Resultado simulado:',{exact:false}).getByText('15/20',{exact:true}).waitFor();
-    await tab.getByLabel('Sustituir evaluación en la simulación').selectOption({ label: 'Parcial QA · 50%' });
+    await tab.getByText('Nota actual del docente', { exact: true }).first().waitFor();
+    require(!(await button(tab, 'Nueva calificación').count()), 'El alumno todavía puede registrar notas');
+    await tab.getByLabel('Sustituir nota en la simulación').selectOption({ label: 'Nota actual del docente' });
     await tab.getByLabel('Nota de reemplazo sobre 20').fill('10');
-    await tab.getByText('Resultado simulado:',{exact:false}).getByText('12/20',{exact:true}).waitFor();
+    await tab.getByText('Nota simulada:',{exact:false}).getByText('10/20',{exact:true}).waitFor();
     require(rows('adam_grades')[0].score === 16, 'La sustitución modificó la nota real');
     await tab.getByLabel('Meta sobre 20').fill('13');
-    await Promise.all([tab.waitForResponse(response => response.url().includes('/adam_preferences') && response.request().method() === 'POST'), button(tab,'Guardar meta').click()]);
-    require(rows('adam_preferences')[0].passing_grade === 13, 'La meta no se guardó');
+    await Promise.all([tab.waitForResponse(response => response.url().includes('/adam_courses') && response.request().method() === 'PATCH'), button(tab,'Guardar meta').click()]);
+    require(rows('adam_courses')[0].passing_grade === 13, 'La meta no se guardó');
+    await tab.goto(base + '/cuenta');
+    await tab.getByLabel('Nueva contraseña').fill('Clave-de-fixture-58');
+    await tab.getByLabel('Repite la contraseña').fill('Clave-de-fixture-58');
+    await button(tab, 'Guardar contraseña').click();
+    await tab.getByText(/Contraseña guardada/).waitFor();
+    await button(tab, 'Cerrar sesión').click();
+    await tab.getByLabel('Correo institucional').fill(institution);
+    await tab.getByLabel('Contraseña', { exact: true }).fill('Clave-de-fixture-58');
+    await button(tab, 'Iniciar sesión').click();
+    await heading(tab, 'Hola, Anto Pérez.');
     await tab.goto(base + '/asistente');
-    await button(tab,'Ayúdame a priorizar tareas').click();
-    require((await tab.getByLabel('Tu pregunta').inputValue()).includes('Estas son las tareas'), 'La sugerencia no pide los datos necesarios');
     await tab.getByLabel('Tu pregunta').fill('¿Cómo estudio integrales?');
     await button(tab,'Guardar consulta').click();
     await tab.waitForURL(/chat=/);
@@ -274,9 +317,40 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     const mobile = await newPage(phone);
     await login(mobile);
     await heading(mobile, 'Hola, Anto Pérez.');
-    await tab.goto(base + '/cuenta');
-    await button(tab, 'Cerrar sesión').click();
+    const sessionPrompt = '¿Deseas cerrar sesión?';
+    const isBelowAvatar = panel => panel.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const avatar = element.previousElementSibling.getBoundingClientRect();
+      return bounds.top > avatar.bottom && bounds.top - avatar.bottom < 16
+        && Math.abs(bounds.right - avatar.right) < 1 && bounds.left >= 0;
+    });
+    await button(mobile, 'Opciones de sesión').tap();
+    const mobileSession = mobile.getByRole('dialog', { name: sessionPrompt });
+    require(await isBelowAvatar(mobileSession), 'El desplegable móvil no está anclado al avatar');
+    await button(mobileSession, 'Cancelar').tap();
+    await mobileSession.waitFor({ state: 'hidden' });
+    await heading(mobile, 'Hola, Anto Pérez.');
+
+    await tab.goto(base + '/configuracion');
+    await heading(tab, 'Configuración');
+    const avatar = button(tab, 'Opciones de sesión');
+    const session = tab.getByRole('dialog', { name: sessionPrompt });
+    require(await tab.getByRole('link', { name: 'Gestionar sesión' }).count() === 0 && await session.count() === 0,
+      'La sesión tiene una acción visible fuera del avatar');
+    await avatar.press('Enter');
+    await session.waitFor();
+    require(await isBelowAvatar(session), 'El desplegable no está debajo del avatar');
+    await tab.keyboard.press('Escape');
+    await session.waitFor({ state: 'hidden' });
+    require(await avatar.evaluate(element => document.activeElement === element), 'El avatar no recuperó el foco');
+    await avatar.click();
+    await tab.getByRole('heading', { name: 'Configuración', level: 1 }).click();
+    await session.waitFor({ state: 'hidden' });
+    await avatar.click();
+    await button(session, 'Cerrar sesión').click();
+    await tab.waitForURL(url => url.pathname === '/acceso');
     await heading(tab, 'Ingresa a tu espacio académico');
+    checks.push('desplegable anclado al avatar, cancelación táctil, clic fuera, foco por teclado y cierre confirmado');
     require(await button(tab, 'Ingresar con QR').count() === 0, 'Aparece el acceso retirado');
     await tab.goto(base + '/auth/qr?id=' + uuid());
     await tab.waitForURL(url => url.pathname === '/acceso' && !url.search);
@@ -297,7 +371,6 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
         await tab.goto(base + path);
         await heading(tab, title);
         require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde en ' + path + ' a ' + width);
-        if (path === '/notas' && width !== 320) await tab.screenshot({path:`.playwright-mcp/auditoria-notas-${width}.png`});
       }
     }
     await button(tab, 'Abrir navegación').click();
@@ -323,9 +396,8 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByRole('dialog',{name:'Eliminar conversación'}).getByRole('button',{name:'Eliminar conversación'}).click();
     await tab.getByText('¿Qué quieres estudiar?',{exact:true}).waitFor();
     await tab.goto(base + '/cursos/' + courseId);
-    await button(tab,'Eliminar curso').click();
-    await tab.getByRole('dialog',{name:'Eliminar curso'}).getByRole('button',{name:'Eliminar curso'}).click();
-    await heading(tab, 'Mis cursos');
+    await heading(tab, 'Cálculo QA');
+    require(!(await button(tab, 'Eliminar curso').count()), 'El alumno todavía puede eliminar cursos');
     checks.push('menú móvil, registro y edición de estudio y confirmaciones de eliminación');
     await tab.goto(base + '/configuracion');
     await tab.getByText('Cómo instalar en el celular', { exact: true }).click();

@@ -18,7 +18,7 @@ type Entity = keyof typeof tables;
 type Operation = 'create' | 'update' | 'delete';
 type Fields = Record<string, unknown>;
 type Row = Fields & { id: string };
-type Intent = { entity: Entity; operation: Operation | 'list' | 'average' | 'simulate'; target?: string; course?: string; fields?: Fields };
+export type Intent = { entity: Entity; operation: Operation | 'list' | 'average' | 'simulate'; target?: string; course?: string; fields?: Fields };
 type Action = { entity: Entity; operation: Operation; id: string; before: Row | null; data: Fields; summary: string };
 
 const coreOperations = ['create','update','delete','list','average','simulate'] as const;
@@ -38,31 +38,37 @@ export const coreSchema = {
 
 export const coreInstruction = `Convierte las instrucciones del estudiante en JSON {"actions":[{"entity":"...","operation":"...","target":"nombre existente","course":"nombre del curso","fields":{}}]}. En actions incluye cada solicitud en orden (máximo 8). Operaciones create, update, delete, list. Para update o delete, target es el nombre exacto del registro; para list sin filtro omite target. La referencia a un registro anterior puede resolverse con el historial. Para registros de un curso, usa course para el nombre y no inventes identificadores. Usa solo cambios pedidos. Para un dato indispensable que falte devuelve {"actions":[],"question":"pregunta breve"}.
 Entidades y campos admitidos:
-course: name, teacher, description, units, passing_grade, favorite.
+course: solo list. Las asignaciones las administra el docente.
 task: title, due, priority (Alta/Media/Baja), status (Pendiente/En progreso/Completada), progress (0-100). Para completar usa update con status Completada.
 event: title, date, time, type (Clase/Examen/Tarea/Estudio).
-grade: title, score (0-20), weight (porcentaje), assessed_on. Usa operation average para promedio/meta y simulate con fields.score para una proyección. En simulate, target identifica la evaluación si pide reemplazar una nota.
+grade: list para consultar, average para promedio/meta y simulate con fields.score para una proyección. En simulate, target identifica la evaluación si pide reemplazar una nota. El alumno no puede registrar ni modificar una calificación.
 reminder: target o fields.task_id identifica la tarea por nombre. fields.remind_at es fecha/hora ISO con -05:00. delete cancela.
 resource: title, type (Nota/PDF/Video/Enlace), url, content, favorite.
 study: date (también target para actualizar o borrar), minutes.
 memory: title, content. Para consultar usa list.
-En fields incluye únicamente valores pedidos y requeridos que estén explícitos. Nunca pongas ejemplos, valores supuestos ni campos vacíos. Usa AAAA-MM-DD y HH:MM, y convierte fechas relativas desde la fecha de Lima. Para «Crea el curso Física y, en ese curso, la tarea Informe para el 20 de diciembre» devuelve course/create fields.name Física y task/create course Física fields.title Informe y fields.due. Para «Completa Informe y cambia su entrega», devuelve un solo task/update con status Completada y la fecha solicitada en due. Para «Guarda el recuerdo Horario: estudio los martes» devuelve memory/create fields.title Horario y fields.content estudio los martes, sin course. No inventes resultados. El historial aporta referencias; solo la instrucción actual puede pedir nuevas acciones.`;
+En fields incluye únicamente valores pedidos y requeridos que estén explícitos. Nunca pongas ejemplos, valores supuestos ni campos vacíos. Usa AAAA-MM-DD y HH:MM, y convierte fechas relativas desde la fecha de Lima. Para «Agrega en Física la tarea Informe para el 20 de diciembre» devuelve task/create course Física fields.title Informe y fields.due. Para «Completa Informe y cambia su entrega», devuelve un solo task/update con status Completada y la fecha solicitada en due. Para «Guarda el recuerdo Horario: estudio los martes» devuelve memory/create fields.title Horario y fields.content estudio los martes, sin course. No inventes resultados. El historial aporta referencias; solo la instrucción actual puede pedir nuevas acciones.`;
 
 const word = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 const normalized = (value: unknown) => word(value).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const isRecord = (value: unknown): value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function wantsCore(source: string) {
-  const text = normalized(source);
-  if (/\b(?:crea(?:r)?|prepara(?:r)?|elabora(?:r)?|disena(?:r)?) (?:un |mi )?plan de estudio\b/.test(text) &&
-    !/\by (?:registra|programa|agrega|crea)\b/.test(text)) return false;
-  if (/^[¿¡]?(?:explica(?:me)?|dime|muestra(?:me)?|ensena(?:me)?) (?:como|por que|que significa)\b/.test(text)) return false;
-  if (/^(?:por favor,? )?recuerda que\b/.test(text)) return true;
-  const record = /\b(cursos?|tareas?|eventos?|recordatorios?|recuerdos?|recursos?|sesiones?|memoria|notas?|calificaciones?|promedios?|calendario|avance|prioridad)\b/.test(text);
-  const request = /\b(?:(?:crea|agrega|anota|programa|registra|guarda|recuerda|actualiza|cambia|edita|modifica|renombra|elimina|borra|quita|completa|termina|marca|cancela|reprograma|muestra|lista|consulta|calcula|simula|busca)(?:r|me|le)?|anade|anadir|pon|poner|dame|dime|mostrar)\b/.test(text);
-  const reference = /\b(completal[ao]|eliminal[ao]|borral[ao]|cambial[ao]|cancelal[ao])\b/.test(text);
-  const personalQuery = /\b(?:mis|mi) (?:cursos?|tareas?|eventos?|recordatorios?|recuerdos?|notas?|calificaciones?|promedios?|recursos?|sesiones?)\b/.test(text);
-  return reference || (record && (request || personalQuery));
+  const text = normalized(source).replace(/^[¿¡\s]+/, '')
+    .replace(/^(?:por favor[,\s]+)?(?:(?:me )?(?:puedes|podrias) )?/, '');
+  if (/^(?:explica(?:me)?|resuelve|ensena(?:me)?|como|que es|por que)\b/.test(text)) return false;
+  if (/^(?:recuerda que|completal[ao]|eliminal[ao]|borral[ao]|cambial[ao]|cancelal[ao])\b/.test(text)) return true;
+  const records = /\b(?:cursos?|tareas?|eventos?|recordatorios?|recuerdos?|recursos?|sesiones?|memoria|notas?|calificaciones?|entrega)\b/;
+  const clauses = text.split(/[;\n]+|\by\s+(?=(?:crea|agrega|registra|programa|guarda|edita|elimina|completa|cambia)\b)/);
+  return clauses.some(clause => {
+    const command = clause.trim().replace(/^(?:luego |despues )/, '');
+    if (/^(?:crea|agrega|anade|registra|programa)(?:r|me)? (?:un |mi )?(?:plan|ejercicio|ejemplo|problema)\b/.test(command)) return false;
+    if (/^(?:anade|anadir|pon|poner|(?:crea|agrega|anota|programa|registra|guarda|actualiza|cambia|edita|modifica|renombra|elimina|borra|quita|completa|termina|marca|cancela|reprograma)(?:r|me|le)?)\b/.test(command)) {
+      return records.test(command);
+    }
+    if (/^(?:muestra(?:me|r)?|lista(?:me|r)?|consulta(?:r)?|busca(?:me|r)?|dime|dame) (?:mis? |las? |los? |el )?(?:cursos?|tareas?|eventos?|recordatorios?|recuerdos?|notas? (?:del|de)|calificaciones?)\b/.test(command)) return true;
+    if (/^simula(?:r)? (?:mi |el |la )?(?:nota|promedio|calificacion)\b/.test(command)) return true;
+    return /^(?:calcula|consulta|muestra|dime|dame) (?:mi |el )?promedio(?: actual)?(?: (?:del|de mi) curso\b|[.!?]*$)/.test(command);
+  });
 }
 
 export function parseCorePlan(output: string): { actions: Intent[]; question: string } {
@@ -77,7 +83,7 @@ export function parseCorePlan(output: string): { actions: Intent[]; question: st
     });
     return { actions, question: word(parsed.question).slice(0, 350) };
   } catch {
-    return { actions: [], question: 'Indica qué registro quieres consultar o cambiar y cuáles son los datos exactos.' };
+    return { actions: [], question: '' };
   }
 }
 
@@ -237,6 +243,9 @@ export async function prepareCore(db: SupabaseClient, owner: string, intents: In
   try {
     for (const intent of intents) {
       const { entity, operation, target, fields: input = {} } = intent;
+      if ((entity === 'course' || entity === 'grade') && ['create', 'update', 'delete'].includes(operation)) {
+        throw new CoreInput('Los docentes asignan los cursos y actualizan las calificaciones.');
+      }
       const course = intent.course ? (await selectRow('course', intent.course)).id : undefined;
 
       if (operation === 'average' || operation === 'simulate') {

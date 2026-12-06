@@ -8,6 +8,47 @@ import { strToU8, zipSync } from 'fflate';
 import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
+import { studentDataAnswer } from '../src/academic/student-answers.ts';
+import { publicStudyQuestion } from '../src/academic/presentation-prompts.ts';
+
+test('el tutor admite preguntas generales nuevas y detecta correos y consultas sobre notas privadas', () => {
+  assert.equal(publicStudyQuestion(' Explícame las tablas de verdad. '), 'Explícame las tablas de verdad.');
+  assert.equal(publicStudyQuestion('Escribe a persona@ejemplo.org'), null);
+  assert.equal(publicStudyQuestion('Analiza mis notas'), null);
+  assert.equal(publicStudyQuestion('Qué le digo a Ana Ruiz', 'Ana Ruiz'), null);
+});
+
+test('el alumno obtiene una recomendación y puede preguntar por la nota más baja en el mismo hilo', () => {
+  const data = {
+    profile: { passingGrade: 11 }, tasks: [], events: [],
+    courses: [
+      {id: 'a', name: 'Arquitectura y Evolución de Software'},
+      {id: 'b', name: 'Matemática Discreta'},
+      {id: 'c', name: 'Taller de Proyectos 2'},
+      {id: 'd', name: 'Sin evaluación'},
+    ],
+    grades: [
+      {courseId:'a', score:9, weight:100}, {courseId:'b', score:16, weight:100},
+      {courseId:'c', score:17, weight:100},
+    ],
+  };
+  const question = 'Mira mis notas que tengoy dime en que curso deberia estudiar mas';
+  assert.match(studentDataAnswer(data, 'dime que cursos llevo'), /Llevas 4 cursos[\s\S]*• Arquitectura y Evolución de Software[\s\S]*• Sin evaluación/);
+  assert.match(studentDataAnswer(data, 'dime como mejoro mis notas'), /Empieza por Arquitectura[\s\S]*1\. Dedica[\s\S]*2\. Practica/);
+  assert.match(studentDataAnswer(data, 'dime cual es mi nota mas baja y que puedo hacer para mejorarla'), /nota más baja[\s\S]*2\. Practica/);
+  assert.match(studentDataAnswer(data, question), /Prioriza Arquitectura y Evolución de Software/);
+  assert.match(studentDataAnswer(data, 'que me recomiendas que haga para mejorar?', undefined, undefined, question),
+    /Empieza por Arquitectura y Evolución de Software.*9\/20/);
+  const followUp = studentDataAnswer(data, 'en cual estoy peor?', undefined, undefined, question);
+  assert.match(followUp, /^Tu nota más baja está en Arquitectura y Evolución de Software \(9\/20\)/);
+  assert.match(followUp, /Matemática Discreta 16\/20/);
+  assert.match(followUp, /cursos con nota registrada/);
+  assert.match(studentDataAnswer(data, '¿Y en cuál voy mejor?', undefined, undefined, 'en cual estoy peor?'), /Taller de Proyectos 2 \(17\/20\)/);
+  data.grades[1].score = 9;
+  assert.match(studentDataAnswer(data, '¿Cuál es mi nota más baja?'), /Arquitectura y Evolución de Software y Matemática Discreta \(9\/20\)/);
+  data.grades[1].score = 0;
+  assert.match(studentDataAnswer(data, '¿En cuál estoy peor?'), /Matemática Discreta \(0\/20\)/);
+});
 import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
 import { groundCorePlan, parseCorePlan, wantsCore } from '../supabase/functions/adam-chat/core.ts';
 
@@ -23,14 +64,14 @@ test('consentimiento y validación de adjuntos PDF e imágenes en el servidor', 
 });
 
 test('el modelo solo prepara propuestas válidas sobre registros autorizados', () => {
-  const grade = { id: 'mine', title: 'Parcial', score: 15 };
   const response = (proposal) => JSON.stringify({ answer: 'Revisa la propuesta.', proposal });
-  const draft = { kind: 'grade.update', gradeId: 'mine', score: 15.25 };
-  assert.equal(modelResult(response(draft), [], [grade], true).proposal.expectedScore, 15);
-  assert.equal(modelResult(response(draft), [], [grade], false).proposal, null);
-  assert.equal(modelResult(response({ ...draft, gradeId: 'foreign' }), [], [grade], true).proposal, null);
-  assert.equal(modelResult(response({ ...draft, score: 15.255 }), [], [grade], true).proposal, null);
-  assert.equal(modelResult(response({ kind: 'task.create', title: 'Entrega', due: '2026-02-30', courseId: null, priority: 'Media' }), [], [], true).proposal, null);
+  const course = { id: 'mine', name: 'Física' };
+  const draft = { kind: 'task.create', title: 'Entrega', due: '2026-12-10', courseId: 'mine', priority: 'Media' };
+  assert.equal(modelResult(response(draft), [course], true).proposal.courseId, 'mine');
+  assert.equal(modelResult(response(draft), [course], false).proposal, null);
+  assert.equal(modelResult(response({ ...draft, courseId: 'foreign' }), [course], true).proposal, null);
+  assert.equal(modelResult(response({ ...draft, due: '2026-02-30' }), [course], true).proposal, null);
+  assert.equal(modelResult(response({ kind: 'grade.update', gradeId: 'mine', score: 15.25 }), [course], true).proposal, null);
   assert.doesNotMatch(chatInstruction(false, false), /task\.create|grade\.update/);
   assert.doesNotMatch(chatInstruction(true, false), /task\.create|grade\.update/);
   assert.match(chatInstruction(true, true), /task\.create/);
@@ -119,6 +160,11 @@ test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo
   assert.equal(wantsCore('¿Puedes crear un curso de álgebra?'), true);
   assert.equal(wantsCore('¿Puedes crear un plan de estudio con mis tareas?'), false);
   assert.equal(wantsCore('Explícame cómo organizar mis tareas.'), false);
+  assert.equal(wantsCore('Ayúdame a priorizar mis tareas.'), false);
+  assert.equal(wantsCore('Resuelve mi tarea: calcula el promedio de 14, 17 y 20.'), false);
+  assert.equal(wantsCore('Crea un ejercicio de práctica para mi curso de cálculo.'), false);
+  assert.equal(wantsCore('Agrega en Cálculo la tarea Guía para el 20 de diciembre.'), true);
+  assert.equal(wantsCore('Dime mi promedio actual del curso Cálculo.'), true);
   const suggested = parseCorePlan(JSON.stringify({ actions: [
     { entity: 'course', operation: 'create', target: 'Cálculo', fields: { teacher: 'Supuesto', units: 5, favorite: true } },
     { entity: 'task', operation: 'create', target: 'Guía', fields: { due: '2030-12-20', priority: 'Alta' } },
@@ -135,6 +181,32 @@ test('Core enlaza acciones relacionadas y elimina campos añadidos por el modelo
   assert.deepEqual(groundCorePlan([{ entity: 'course', operation: 'average', target: 'Cálculo' }], 'Calcula mi promedio actual del curso Cálculo.'),
     [{ entity: 'grade', operation: 'average', course: 'Cálculo' }]);
   assert.deepEqual(parseCorePlan('{"actions":[{"entity":"sql","operation":"delete"}]}').actions, []);
+});
+
+test('el análisis del alumno prioriza entregas y usa las notas de su curso sin invocar un modelo', () => {
+  const data = {
+    profile: { passingGrade: 12 },
+    courses: [{ id: 'a', name: 'Matemática Discreta' }, { id: 'b', name: 'Arquitectura' }],
+    tasks: [
+      { courseId: 'a', title: 'Falta entregar', due: '2026-12-04', priority: 'Media', status: 'Pendiente' },
+      { courseId: 'a', title: 'Entrega de mañana', due: '2026-12-06', priority: 'Alta', status: 'En progreso' },
+      { courseId: 'a', title: 'Tarea terminada', due: '2026-12-03', priority: 'Alta', status: 'Completada' },
+      { courseId: 'b', title: 'Proyecto de otro curso', due: '2026-12-02', priority: 'Alta', status: 'Pendiente' },
+    ],
+    events: [
+      { courseId: 'a', title: 'Parcial de Discreta', date: '2026-12-09', time: '10:00', type: 'Examen' },
+      { courseId: 'a', title: 'Examen pasado', date: '2026-12-01', time: '08:00', type: 'Examen' },
+    ],
+    grades: [{ courseId: 'a', score: 15, weight: 40 }, { courseId: 'a', score: 13, weight: 20 }],
+  };
+  const tasks = studentDataAnswer(data, 'Ayúdame a priorizar mis tareas', 'a', '2026-12-05');
+  assert.match(tasks, /^Empieza por Falta entregar/);
+  assert.doesNotMatch(tasks, /otro curso|terminada/);
+  assert.match(studentDataAnswer(data, '¿Qué exámenes tengo?', 'a', '2026-12-05'), /Parcial de Discreta/);
+  assert.doesNotMatch(studentDataAnswer(data, '¿Qué exámenes tengo?', 'a', '2026-12-05'), /Examen pasado/);
+  assert.match(studentDataAnswer(data, '¿Qué nota necesito en Matemática Discreta?', undefined, '2026-12-05'), /Necesitas 8[,.]5\/20/);
+  assert.match(studentDataAnswer(data, '¿Cuál es mi nota en Arquitectura?', 'a'), /El contexto actual es Matemática Discreta/);
+  assert.equal(studentDataAnswer(data, 'Resuelve mi tarea sobre promedio de tres números', 'a'), null);
 });
 test('extrae texto de Word, celdas de Excel y bloquea archivos Office inválidos', () => {
   const [word, excel] = validateAttachments(officeFiles(), undefined, { documents: true, pdf: true, images: false });

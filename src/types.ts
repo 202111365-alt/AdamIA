@@ -6,7 +6,7 @@ export interface Resource{id:string;title:string;courseId:string;type:'PDF'|'Vid
 export interface Grade { id: string; courseId: string; title: string; score: number; weight: number; assessedOn: string }
 export interface StudySession { id: string; date: string; minutes: number }
 export interface Reminder { id: string; taskId: string; remindAt: string; dismissedAt?: string }
-export interface Thread { id: string; title: string; createdAt: string }
+export interface Thread { id: string; title: string; createdAt: string; lastActivityAt?: string }
 export interface Message { id: string; threadId: string; role: 'user' | 'assistant'; content: string; createdAt: string }
 export interface Profile {
   name: string;
@@ -30,8 +30,6 @@ export interface AppData {
   grades: Grade[];
   studySessions: StudySession[];
   reminders: Reminder[];
-  threads: Thread[];
-  messages: Message[];
   studyHours: number;
   weekly: number[];
   gradeHistory: { label: string; value: number }[];

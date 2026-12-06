@@ -8,6 +8,8 @@ export const limaDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Amer
 type Course = { id: string; name: string; units: string[] };
 type Grade = { id: string; course_id: string; title: string; score: number; weight: number };
 type Outcome = { course_id: string; course_name: string; goal: number; weight: number; contribution: number };
+type PendingTask = { course_id: string | null; title: string; due: string; priority: string; status: string };
+type Exam = { course_id: string | null; title: string; date: string; time: string };
 
 export async function read<T>(query: PromiseLike<{ data: unknown; error: unknown }>) {
   const { data, error } = await query;
@@ -45,8 +47,8 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   }
   const [catalog, tasks, events] = await Promise.all([
     read<Course[]>(catalogQuery.order('name').order('id').limit(100)),
-    read(tasksQuery.order('due').order('id').limit(20)),
-    read(eventsQuery.order('date').order('time').order('id').limit(15)),
+    read<PendingTask[]>(tasksQuery.order('due').order('id').limit(20)),
+    read<Exam[]>(eventsQuery.order('date').order('time').order('id').limit(15)),
   ]);
   if (courseId && !catalog.length) throw new InvalidInput('El curso seleccionado ya no está disponible. Abre otra consulta desde el asistente.');
   const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();

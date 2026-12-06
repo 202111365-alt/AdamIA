@@ -4,7 +4,8 @@ const origin = 'http://127.0.0.1:5173';
 
 async function audit() {
   const { supabase: db } = await import('/src/supabase.ts');
-  const { academicRepository: repo, loadAcademicData } = await import('/src/academic/repository.ts');
+  const { academicRepository: repo, academicData, loadAcademicRows } = await import('/src/academic/repository.ts');
+  const { addMessage, deleteThread, listMessages } = await import('/src/academic/conversations.ts');
   const { createClient } = await import('/node_modules/.vite/deps/@supabase_supabase-js.js');
   const authenticated = await db.auth.getUser();
   const user = authenticated.data.user;
@@ -30,26 +31,23 @@ async function audit() {
   }
   const fetchRow = (table, id) => read(db.from(`adam_${table}`).select('*').eq('id', id).maybeSingle());
   const due = '2034-01-20';
-  const course = { id: ids.course, name: title, color: '#778c46', teacher: '', favorite: false, description: '', units: ['Uno'], progress: 0, grade: null };
-  const task = { id: ids.task, courseId: ids.course, title, due, priority: 'Alta', status: 'Pendiente', progress: 0 };
-  const event = { id: ids.event, courseId: ids.course, title, date: due, time: '14:00', type: 'Examen' };
-  const resource = { id: ids.resource, courseId: ids.course, title, type: 'Nota', content: 'Apunte temporal', favorite: false };
-  const grade = { id: ids.grade, courseId: ids.course, title, score: 0, weight: 65.5, assessedOn: '2025-01-02' };
+  const task = { id: ids.task, courseId: '', title, due, priority: 'Alta', status: 'Pendiente', progress: 0 };
+  const event = { id: ids.event, title, date: due, time: '14:00', type: 'Examen' };
+  const resource = { id: ids.resource, courseId: '', title, type: 'Nota', content: 'Apunte temporal', favorite: false };
   const study = { id: ids.study, date: '2025-01-02', minutes: 30 };
   let thread, reminder;
   try {
     await step('Perfil y preferencias existentes, lectura con JWT institucional', async () => {
-      const profile = (await loadAcademicData(user)).profile;
+      const profile = academicData(user, await loadAcademicRows(user)).profile;
       const row = await read(db.from('adam_preferences').select('*').eq('user_id', user.id).maybeSingle());
       check(row && profile.name === row.name && profile.theme === row.theme);
       await repo.updateProfile(user.id, { passingGrade: profile.passingGrade });
       const after = await read(db.from('adam_preferences').select('*').eq('user_id', user.id).single());
       check(JSON.stringify(after) === JSON.stringify(row));
     });
-    await step('Curso, creación, lectura y edición', async () => {
-      await repo.saveCourse(course); check((await fetchRow('courses', ids.course)).name === title);
-      await repo.saveCourse({ ...course, name: `${title} editado`, favorite: true });
-      check((await fetchRow('courses', ids.course)).favorite);
+    await step('El estudiante no puede asignarse un curso', async () => {
+      const attempt = await db.from('adam_courses').insert({ id: ids.course, name: title });
+      check(attempt.error?.code === '42501');
     });
     await step('Tarea y calendario, creación y sincronización de título y fecha', async () => {
       await repo.saveTask(task);
@@ -87,16 +85,9 @@ async function audit() {
       await repo.deleteResource(ids.resource);
       check(!(await fetchRow('resources', ids.resource)));
     });
-    await step('Nota, cero, reemplazo en la misma fila y rechazo de peso >100%', async () => {
-      await repo.saveGrade(grade); check(Number((await fetchRow('grades', ids.grade)).score) === 0);
-      await repo.saveGrade({ ...grade, score: 17.5 });
-      const data = await loadAcademicData(user);
-      check(data.courses.find(item => item.id === ids.course)?.grade === 17.5);
-      const excessive = { ...grade, id: crypto.randomUUID(), weight: 35 };
-      try { await repo.saveGrade(excessive); throw new Error('Peso aceptado'); }
-      catch (error) { check((error?.message || '').includes('ADAM_PESO_MAXIMO')); }
-      await repo.deleteGrade(ids.grade);
-      check(!(await fetchRow('grades', ids.grade)));
+    await step('El estudiante no puede escribir una calificación', async () => {
+      const attempt = await db.from('adam_grades').update({ score: 20 }).eq('id', ids.grade);
+      check(attempt.error?.code === '42501');
     });
     await step('Sesión de estudio, creación, edición, consulta y eliminación', async () => {
       await repo.saveStudy(study); check((await fetchRow('study_sessions', ids.study)).minutes === 30);
@@ -105,12 +96,11 @@ async function audit() {
       await repo.deleteStudy(ids.study); check(!(await fetchRow('study_sessions', ids.study)));
     });
     await step('Historial, dos turnos privados conservados en la misma conversación', async () => {
-      const first = await repo.saveMessage(null, title);
-      thread = typeof first === 'string' ? first : first.threadId;
+      const first = await addMessage(null, title);
+      thread = first.threadId;
       check(first.threadId && first.messageId);
-      const next = await repo.saveMessage(thread, 'Seguimiento temporal');
-      const data = await loadAcademicData(user);
-      check(next.threadId === thread && data.messages.filter(item => item.threadId === thread && item.role === 'user').length === 2);
+      const next = await addMessage(thread, 'Seguimiento temporal');
+      check(next.threadId === thread && (await listMessages(thread)).filter(item => item.role === 'user').length === 2);
     });
     await step('Las diez tablas deniegan o filtran el acceso anónimo', async () => {
       const tables = ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages'];
@@ -123,19 +113,15 @@ async function audit() {
       check((await read(db.from('adam_events').select('id').eq('task_id', ids.task))).length === 0);
       check((await read(db.from('adam_reminders').select('id').eq('task_id', ids.task))).length === 0);
     });
-    await step('Curso eliminado y consultado como ausente', async () => {
-      await repo.deleteCourse(ids.course);
-      check(!(await fetchRow('courses', ids.course)));
-    });
     await step('Conversación eliminada y mensajes eliminados en cascada', async () => {
       check(thread);
-      await repo.deleteThread(thread);
+      await deleteThread(thread);
       check(!(await fetchRow('threads', thread)));
       check((await read(db.from('adam_messages').select('id').eq('thread_id', thread))).length === 0);
     });
   } finally {
     await step('Limpieza confirmada de todos los registros temporales', async () => {
-      const tables = { courses: ids.course, tasks: ids.task, events: ids.event, resources: ids.resource, grades: ids.grade, study_sessions: ids.study };
+      const tables = { tasks: ids.task, events: ids.event, resources: ids.resource, study_sessions: ids.study };
       if (thread) tables.threads = thread;
       for (const [table, id] of Object.entries(tables)) await read(db.from(`adam_${table}`).delete().eq('id', id));
       for (const [table, id] of Object.entries(tables)) check(!(await fetchRow(table, id)));

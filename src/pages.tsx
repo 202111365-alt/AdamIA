@@ -1,26 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
   CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
-  Link2, Pencil, Plus, Search, Settings2, Shield, ShieldAlert, Sparkles, Star, Trash2, Video,
+  Link2, Pencil, Plus, Search, Settings2, Shield, Sparkles, Star, Trash2, Video,
 } from 'lucide-react';
 
-import { BrandMark, Card, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
-import { OrbitArtwork } from './dashboard';
+import { Card, ConfirmRemoval, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
 import { dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
-import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
-import { attachmentProblem } from './academic/attachments';
-import { ChatComposer } from './academic/chat-composer';
-import { localAssistant } from './supabase';
 import { StudyMemoryEditor } from './academic/study-memory';
 import { useAuth } from './auth/session';
 import { statusOf, useData } from './store';
-import type { AppData, Course, Priority, Resource, Status, Task } from './types';
+import type { AppData, Priority, Resource, Status, Task } from './types';
 
 const taskStates: Status[] = ['Pendiente', 'En progreso', 'Completada'];
 const priorities: Priority[] = ['Alta', 'Media', 'Baja'];
@@ -45,13 +40,12 @@ export function Courses() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Todos');
   const [grid, setGrid] = useState(true);
-  const [creating, setCreating] = useState(false);
   const courses = data.courses.filter(course => matches(course.name, query) && (
     filter === 'Todos' || (filter === 'Favoritos' && course.favorite) ||
     (filter === 'En curso' && course.progress < 100) || (filter === 'Completados' && course.progress === 100)
   ));
   return <div className="flow">
-    <Title title="Mis cursos" sub="Revisa tus materias, materiales y avances." action={<button className="button" onClick={() => setCreating(true)}><Plus size={18}/> Nuevo curso</button>}/>
+    <Title title="Mis cursos" sub="Revisa tus materias, materiales y avances."/>
     <div className="toolbar">
       <SearchField label="Buscar cursos" value={query} onChange={setQuery}/>
       <FilterButtons label="Filtrar cursos" items={['Todos', 'En curso', 'Completados', 'Favoritos']} selected={filter} onChange={setFilter}/>
@@ -62,17 +56,13 @@ export function Courses() {
       <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
       <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name}/></div>
       <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
-    </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Agrega tu primer curso para organizar sus tareas y calificaciones.'}</Empty></Card>}
-    {creating && <CourseEditor onClose={() => setCreating(false)}/>}
+    </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Aún no tienes cursos asignados.'}</Empty></Card>}
   </div>;
 }
 
 export function CourseDetail() {
   const { id } = useParams();
-  const { data, deleteCourse, pending } = useData();
-  const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const { data, toggleCourseFavorite, pending } = useData();
   const course = data.courses.find(item => item.id === id);
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
   const tasks = data.tasks.filter(task => task.courseId === course.id);
@@ -80,8 +70,7 @@ export function CourseDetail() {
 
   return <div className="flow">
     <div className="section-head"><Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
-      <div className="actions"><button className="button secondary" onClick={() => setEditing(true)}><Pencil size={16}/> Editar curso</button>
-        <button className="icon-button danger" aria-label="Eliminar curso" onClick={() => setRemoving(true)}><Trash2 size={16}/></button></div></div>
+      <button className="button secondary" disabled={pending} aria-pressed={course.favorite} onClick={() => void toggleCourseFavorite(course.id, !course.favorite)}><Star size={16}/> Favorito</button></div>
     <section className="course-banner">
       <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
       <div className="course-score"><strong>{course.progress}%</strong><span>del curso completado</span><ProgressBar value={course.progress}/></div>
@@ -100,34 +89,7 @@ export function CourseDetail() {
         {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
       </Card>
     </div>
-    {editing && <CourseEditor course={course} onClose={() => setEditing(false)}/>}
-    {removing && <ConfirmRemoval title="Eliminar curso" onClose={() => setRemoving(false)} pending={pending}
-      onRemove={async () => { if (await deleteCourse(course.id)) navigate('/cursos'); }}>
-      <p>Se eliminará «{course.name}» junto con sus tareas, eventos, recordatorios, recursos y calificaciones asociados.</p>
-    </ConfirmRemoval>}
   </div>;
-}
-
-function CourseEditor({ course, onClose }: { course?: Course; onClose: () => void }) {
-  const { saveCourse, pending } = useData();
-  const [draft, setDraft] = useState(() => course || { id: crypto.randomUUID(), name: '', teacher: '', description: '', units: [], color: '#778c46', favorite: false, grade: null, progress: 0 });
-  const [units, setUnits] = useState(draft.units.join('\n'));
-  const parsedUnits = units.split('\n').map(unit => unit.trim()).filter(Boolean);
-  return <Modal title={course ? 'Editar curso' : 'Nuevo curso'} onClose={onClose}>
-    <form className="functional-form" onSubmit={async event => {
-      event.preventDefault();
-      if (draft.name.trim() && parsedUnits.length <= 100 && await saveCourse({ ...draft, name: draft.name.trim(), units: parsedUnits })) onClose();
-    }}>
-      <label>Nombre del curso<input required maxLength={160} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })}/></label>
-      <label>Docente<input maxLength={160} value={draft.teacher} onChange={event => setDraft({ ...draft, teacher: event.target.value })}/></label>
-      <label>Descripción<textarea rows={2} maxLength={4000} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })}/></label>
-      <label>Unidades, una por línea<textarea rows={3} value={units} onChange={event => setUnits(event.target.value)}/></label>
-      <div className="actions"><label>Color<input type="color" value={draft.color} onChange={event => setDraft({ ...draft, color: event.target.value })}/></label>
-        <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Favorito</label></div>
-      {parsedUnits.length > 100 && <p className="notice" role="alert">Puedes registrar hasta 100 unidades.</p>}
-      <button className="button" disabled={pending || !draft.name.trim() || parsedUnits.length > 100}>Guardar curso</button>
-    </form>
-  </Modal>;
 }
 
 export function Tasks() {
@@ -280,289 +242,6 @@ function ResourceModal({ resource, onClose, onSave }: { resource: Resource | nul
   </Modal>;
 }
 
-function ConfirmRemoval({ title, children, onClose, onRemove, pending }: { title: string; children: React.ReactNode; onClose: () => void; onRemove: () => Promise<void>; pending: boolean }) {
-  return <Modal title={title} onClose={onClose}>{children}<div className="actions modal-actions">
-    <button className="button secondary" onClick={onClose}>Cancelar</button>
-    <button className="button danger-button" disabled={pending} onClick={() => void onRemove()}>{title}</button>
-  </div></Modal>;
-}
-
-export function Assistant() {
-  const [params, setParams] = useSearchParams();
-  const { data, saveMessage, deleteThread, refresh, pending } = useData();
-  const course = data.courses.find(item => item.id === params.get('curso'));
-  const thread = data.threads.find(item => item.id === params.get('chat'));
-  const history = data.messages.filter(item => item.threadId === thread?.id);
-  const [message, setMessage] = useState(params.get('accion') === 'plan' ? 'Crea un plan de estudio' : course ? `Quiero revisar el curso «${course.name}». ` : '');
-  const [status, setStatus] = useState('');
-  const [generating, setGenerating] = useState(false);
-  const [partialAnswer, setPartialAnswer] = useState('');
-  const [removing, setRemoving] = useState(false);
-  const [capabilities, setCapabilities] = useState<ChatCapabilities | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
-  const [retry, setRetry] = useState<{ messageId: string; files: File[] } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [awayFromEnd, setAwayFromEnd] = useState(false);
-  const dragDepth = useRef(0);
-  const historyPanel = useRef<HTMLDivElement>(null);
-  const nearEnd = useRef(true);
-  const activeThread = useRef<string | undefined>(undefined);
-  const sending = useRef(false);
-  const [proposals, setProposals] = useState<ChatProposal[]>([]);
-  const [confirming, setConfirming] = useState<ChatProposal | null>(null);
-  const [deciding, setDeciding] = useState(false);
-  const configured = import.meta.env.VITE_ADAM_AI_ENABLED === 'true';
-  const provider = capabilities?.available === true;
-  const busy = pending || generating || deciding;
-  const localHint = capabilities?.localStatus === 'credentials'
-    ? 'Configura la clave de servidor de Supabase en .env.adam-chat.local y reinicia el backend.'
-    : capabilities?.localStatus === 'model' ? 'Inicia el modelo local con el alias configurado para AdamIA.'
-      : 'Inicia el backend local de AdamIA.';
-  const prompts = ['Explícame un tema', 'Resuelve un ejercicio paso a paso', 'Ayúdame a priorizar tareas', 'Crea un plan de estudio'];
-  const lastMessage = history.at(-1);
-  const attachmentMarker = '\n\nArchivos adjuntos:\n';
-  const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
-  const latestActivity = new Map(data.messages.map(item => [item.threadId, item.createdAt]));
-  const threads = [...data.threads].sort((a, b) =>
-    (latestActivity.get(b.id) || b.createdAt).localeCompare(latestActivity.get(a.id) || a.createdAt));
-
-  function scrollToEnd() {
-    const panel = historyPanel.current;
-    if (panel) panel.scrollTop = panel.scrollHeight;
-    nearEnd.current = true;
-    setAwayFromEnd(false);
-  }
-
-  useEffect(() => {
-    const changedThread = activeThread.current !== thread?.id;
-    activeThread.current = thread?.id;
-    if (changedThread || nearEnd.current) scrollToEnd();
-  }, [thread?.id, lastMessage?.id, proposals, partialAnswer]);
-
-  useEffect(() => {
-    if (!configured) return;
-    let active = true;
-    let latest = 0;
-    const check = () => {
-      const request = ++latest;
-      void chatCapabilities().then(result => {
-        if (active && request === latest) setCapabilities(result);
-      }).catch(() => {
-        if (active && request === latest) setCapabilities(null);
-      });
-    };
-    check();
-    if (localAssistant) window.addEventListener('focus', check);
-    return () => {
-      active = false;
-      if (localAssistant) window.removeEventListener('focus', check);
-    };
-  }, [configured]);
-
-  useEffect(() => {
-    if (!configured || !thread?.id) return;
-    let active = true;
-    void listChatProposals(thread.id).then(result => { if (active) setProposals(result); }).catch(error => {
-      if (active && error?.code !== 'PGRST205') setStatus('No se pudieron consultar las propuestas de esta conversación.');
-    });
-    return () => { active = false; };
-  }, [configured, thread?.id, lastMessage?.id]);
-
-  function chooseThread(id: string) {
-    const next = new URLSearchParams(params);
-    if (id) next.set('chat', id);
-    else next.delete('chat');
-    setParams(next, { replace: true });
-    setStatus('');
-  }
-
-  function switchThread(id: string) {
-    setMessage('');
-    setFiles([]);
-    setRetry(null);
-    chooseThread(id);
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy || sending.current || (files.length && !provider)) return;
-    const prompt = message.trim() || (files.length ? 'Analiza los archivos adjuntos.' : '');
-    if (!prompt) return;
-    if (files.length && prompt.length > 11100) { setStatus('Acorta el comentario a 11 100 caracteres para enviarlo con los archivos.'); return; }
-    const question = files.length ? `${prompt}${attachmentMarker}${files.map(file => `• ${file.name}`).join('\n')}` : prompt;
-    sending.current = true;
-    try {
-      setStatus('');
-      const saved = await saveMessage(thread?.id || null, question);
-      if (!saved) return;
-      scrollToEnd();
-      chooseThread(saved.threadId);
-      setMessage('');
-      setFiles([]);
-      setRetry({ messageId: saved.messageId, files });
-      if (!provider) { setStatus('Pregunta guardada en tu historial. El proveedor de IA aún no está activado.'); return; }
-      await requestAnswer(saved.messageId, files);
-    } finally { sending.current = false; }
-  }
-
-  function addFiles(incoming: File[]) {
-    if (!incoming.length || busy || sending.current) return;
-    if (!provider || !capabilities) { setStatus('Inicia el asistente para adjuntar archivos.'); return; }
-    const next = [...files];
-    for (const file of incoming) {
-      if (!next.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) next.push(file);
-    }
-    const problem = attachmentProblem(next, capabilities);
-    if (problem) { setStatus(problem); return; }
-    setFiles(next);
-    setStatus('');
-  }
-
-  async function requestAnswer(messageId: string, attachments: File[] = []) {
-    if (!provider || generating) return;
-    setGenerating(true);
-    setPartialAnswer('');
-    setStatus('Preparando respuesta…');
-    try {
-      const problem = await requestChat(messageId, course?.id, attachments, delta => setPartialAnswer(current => current + delta));
-      if (problem) {
-        if ([409, 429].includes(problem.status)) await refresh();
-        setStatus(problem.message);
-        return;
-      }
-      const loaded = await refresh();
-      setRetry(null);
-      setStatus(loaded ? '' : 'La respuesta se guardó. Recarga el historial para verla.');
-    } catch {
-      setStatus('Tu pregunta quedó guardada. El proveedor no pudo responder en este momento.');
-    } finally {
-      setPartialAnswer('');
-      setGenerating(false);
-    }
-  }
-
-  async function decide(proposal: ChatProposal, approve: boolean) {
-    setDeciding(true);
-    setStatus('');
-    try {
-      const outcome = await decideChatProposal(proposal.id, approve);
-      setProposals(current => current.map(item => item.id === proposal.id ? { ...item, status: outcome } : item));
-      setConfirming(null);
-      if (outcome === 'applied' && !await refresh()) setStatus('Se aplicó el cambio. Recarga el espacio para ver los datos actualizados.');
-    } catch {
-      setStatus('No se pudo verificar el estado del cambio. Vuelve a intentarlo.');
-      setConfirming(null);
-    } finally { setDeciding(false); }
-  }
-
-  return <div className="flow assistant-page">
-    <Title title="Asistente ADAM IA" sub="Prepara preguntas, ejercicios y planes de estudio."/>
-    <div className={`assistant-drop${dragging ? ' is-dragging' : ''}`}
-      onDragEnter={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        dragDepth.current++;
-        if (!busy) setDragging(true);
-      }}
-      onDragOver={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = busy || !provider ? 'none' : 'copy';
-      }}
-      onDragLeave={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (!dragDepth.current) setDragging(false);
-      }}
-      onDrop={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        addFiles(Array.from(event.dataTransfer.files));
-      }}>
-    <Card className="assistant">
-      <div className="assistant-top"><span><span className="assistant-brand"><BrandMark/></span><strong>ADAM IA</strong></span>
-        <div className="assistant-utilities"><span className="pill neutral"><i/> {provider ? 'IA habilitada' : 'Historial disponible'}</span>
-          <Link className="icon-button" aria-label="Privacidad del asistente" title="Privacidad del asistente" to="/configuracion#privacidad"><Shield size={17}/></Link></div></div>
-      <div className="assistant-history-toolbar">
-        <label className="inline-select" htmlFor="chat-history">Conversaciones
-          <select id="chat-history" disabled={generating || pending || deciding} value={thread?.id || ''} onChange={event => switchThread(event.target.value)}>
-            <option value="">Nueva conversación</option>
-            {threads.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </select>
-        </label>
-        {thread && <div className="actions"><button className="button secondary" disabled={generating || pending || deciding} onClick={() => switchThread('')}>Nueva conversación</button>
-          <button className="icon-button danger" disabled={generating || pending} aria-label="Eliminar conversación" onClick={() => setRemoving(true)}><Trash2 size={16}/></button></div>}
-      </div>
-      {thread ? <div ref={historyPanel} className="assistant-history" role="region" tabIndex={0} aria-label="Mensajes de la conversación"
-        onScroll={event => {
-          const panel = event.currentTarget;
-          nearEnd.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 85;
-          setAwayFromEnd(!nearEnd.current);
-        }}>
-        {history.map(item => <article className={`conversation-message ${item.role}`} key={item.id}>
-          <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
-          {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
-            <ProposalDetails proposal={proposal}/>
-            {proposal.status === 'pending' ? <div className="actions">
-              <button className="button secondary" disabled={deciding || generating} onClick={() => setConfirming(proposal)}>Revisar y confirmar</button>
-              <button className="button secondary" disabled={deciding || generating} onClick={() => void decide(proposal, false)}>Descartar</button>
-            </div> : <p>{proposal.status === 'applied' ? 'Cambio aplicado.' : proposal.status === 'declined' ? 'Propuesta descartada.' : 'La propuesta caducó o el registro cambió.'}</p>}
-          </div>)}
-        </article>)}
-        {partialAnswer && history.at(-1)?.role === 'user' && <article className="conversation-message assistant" aria-busy="true">
-          <strong>ADAM IA</strong><p>{partialAnswer}</p>
-        </article>}
-      </div> : <div className="assistant-content">
-        <OrbitArtwork className="assistant-orbit"/>
-        <div className="assistant-welcome">
-          <span className="hero-symbol"><Sparkles size={23}/></span>
-          <h2>¿Qué quieres estudiar?</h2>
-          <p>{course ? `Estás preparando una consulta sobre ${course.name}.` : 'Elige una idea para empezar o escribe tu propia pregunta.'}</p>
-          <div className="prompt-grid">{prompts.map(prompt => <button key={prompt} className="button secondary" onClick={() => {
-            const subject = course ? `${prompt} del curso «${course.name}»` : prompt;
-            setMessage(prompt === prompts[2] && !data.profile.chatAcademic ? `${subject}. Estas son las tareas y sus fechas: ` : subject);
-            setStatus('');
-          }}>{prompt}<ArrowUpRight size={15}/></button>)}</div>
-        </div>
-      </div>}
-      <div className="assistant-composer">
-        {thread && awayFromEnd && <button className="button secondary chat-latest" onClick={scrollToEnd}><ArrowDown size={15}/> Ir al final</button>}
-        {status && !partialAnswer && <p role="status" className="notice"><ShieldAlert size={19}/> {status}</p>}
-        {provider && lastMessage?.role === 'user' && !generating && (needsFiles
-          ? <p className="assistant-status">Vuelve a adjuntar los archivos en un nuevo mensaje para retomar el análisis.</p>
-          : <button className="button secondary" disabled={busy} onClick={() => void requestAnswer(lastMessage.id, retry?.messageId === lastMessage.id ? retry.files : [])}>Solicitar respuesta</button>)}
-        {!provider && !status && <p className="assistant-status">{localAssistant
-          ? `Puedes guardar preguntas. ${localHint}`
-          : 'Tus preguntas se guardan en el historial. Las respuestas de IA requieren un proveedor activo.'}</p>}
-        <ChatComposer files={files} value={message} onChange={setMessage} onAdd={addFiles} onSubmit={submit}
-          onRemove={index => { setFiles(current => current.filter((_, position) => position !== index)); setStatus(''); }}
-          capabilities={capabilities} online={provider} busy={busy}/>
-      </div>
-    </Card>
-    {dragging && <div className="assistant-drop-indicator" aria-hidden="true">Suelta los archivos para adjuntarlos</div>}
-    </div>
-    {confirming && <Modal title={confirming.kind === 'core.batch' ? 'Confirmar acciones' : 'Confirmar cambio académico'} onClose={() => setConfirming(null)}>
-      <ProposalDetails proposal={confirming}/><p>Los cambios se guardarán en tu cuenta al confirmar.</p>
-      <div className="actions modal-actions"><button className="button secondary" onClick={() => setConfirming(null)}>Cancelar</button>
-        <button className="button" disabled={deciding} onClick={() => void decide(confirming, true)}>Aplicar cambio</button></div>
-    </Modal>}
-    {removing && thread && <ConfirmRemoval title="Eliminar conversación" pending={pending} onClose={() => setRemoving(false)} onRemove={async () => {
-      if (await deleteThread(thread.id)) { setRemoving(false); switchThread(''); }
-    }}><p>Se eliminarán permanentemente todos los mensajes de «{thread.title}».</p></ConfirmRemoval>}
-  </div>;
-}
-
-function ProposalDetails({ proposal }: { proposal: ChatProposal }) {
-  if (proposal.kind === 'core.batch') return <div>{proposal.payload.actions.map((action, index) => <p key={index}>{action.summary}</p>)}</div>;
-  const subject = `«${proposal.payload.title}»${proposal.payload.courseName ? ` en ${proposal.payload.courseName}` : ''}`;
-  const text = proposal.kind === 'task.create'
-    ? `Crear ${subject} para el ${formatDate(proposal.payload.due)}, prioridad ${proposal.payload.priority}.`
-    : `Cambiar ${subject} de ${proposal.payload.expectedScore} a ${proposal.payload.score} sobre 20.`;
-  return <p>{text}</p>;
-}
-
 export function Settings() {
   const { data, updateProfile, pending } = useData();
   const { user } = useAuth();
@@ -574,7 +253,7 @@ export function Settings() {
   useEffect(() => { if (hash === '#privacidad') privacy.current?.scrollIntoView({ block: 'start' }); }, [hash]);
   const update = (profile: Partial<AppData['profile']>) => { setChanges(current => ({ ...current, ...profile })); setSaved(false); };
   return <div className="flow">
-    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Gestionar sesión</Link>}/>
+    <Title title="Configuración" sub="Administra tu perfil, los avisos y la apariencia de ADAM IA." action={<Link className="button secondary" to="/cuenta">Cuenta y contraseña</Link>}/>
     <form className="settings-form" onSubmit={async event => {
       event.preventDefault();
       const name = normalizeProfileName(draft.name);

@@ -68,6 +68,21 @@ test('no cambia de modelo luego de mostrar texto o persistir un fragmento incomp
   assert.equal(calls, 1);
 });
 
+test('registra un cuerpo ilegible y prueba el proveedor alternativo antes de responder', async () => {
+  const attempts = [];
+  let calls = 0;
+  const answer = await generateRouted([groq.fast, qwen], 'Devuelve JSON.', turns, undefined, 1000, true, {
+    onAttempt: attempt => attempts.push(attempt),
+    send: async () => ++calls === 1 ? new Response('{') : Response.json({
+      choices: [{ message: { content: '{"resultado":true}' } }], usage: { total_tokens: 25 },
+    }),
+  });
+  assert.equal(answer, '{"resultado":true}');
+  assert.deepEqual(attempts.map(({ status, issue, tokens }) => [status, issue, tokens]), [
+    ['failed', 'invalid_output', null], ['completed', undefined, 25],
+  ]);
+});
+
 test('emite el guardado después de los fragmentos y conserva el orden en SSE', async () => {
   const received = [];
   const response = progressiveResponse(async emit => {

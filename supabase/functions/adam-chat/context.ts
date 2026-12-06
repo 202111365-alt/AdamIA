@@ -107,7 +107,7 @@ export async function studentMemory(db: SupabaseClient, userId: string, includeN
 
 export async function conversationContext(db: SupabaseClient, userId: string, source: { thread_id: string; created_at: string; content?: string }, includePrivate: boolean, includePrevious: boolean) {
   const same = db.from('adam_messages').select('role,content').eq('user_id', userId).eq('thread_id', source.thread_id)
-    .lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(10);
+    .lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20);
   if (!includePrivate) same.eq('ai_private', false);
   const older = includePrevious ? read<(Turn & { created_at: string })[]>(db.from('adam_messages').select('role,content,created_at').eq('user_id', userId)
     .neq('thread_id', source.thread_id).lt('created_at', source.created_at).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(36)) : [];

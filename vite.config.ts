@@ -20,6 +20,19 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [react()],
+    server: env.VITE_ADAM_AI_ENABLED === 'true' && env.VITE_ADAM_AI_LOCAL !== 'true' && env.VITE_SUPABASE_URL ? {
+      proxy: {
+        '/__adam-ai-chat': {
+          target: env.VITE_SUPABASE_URL,
+          changeOrigin: true,
+          rewrite: () => '/functions/v1/adam-chat',
+          configure: proxy => {
+            const approvedOrigin = env.VITE_ADAM_PUBLIC_ORIGIN || 'https://adamia.vercel.app';
+            proxy.on('proxyReq', proxyReq => proxyReq.setHeader('origin', approvedOrigin));
+          },
+        },
+      },
+    } : undefined,
     build: {
       rolldownOptions: { output: { codeSplitting: { groups: [
         { name: 'three-core', test: /[\\/]three[\\/]build[\\/]three\.core\.js$/, includeDependenciesRecursively: false },

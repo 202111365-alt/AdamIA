@@ -12,6 +12,7 @@ const limaDay = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima
 const gradeTopic = /\b(?:mi (?:nota|promedio)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|que nota (?:minima )?necesito|curso (?:estoy|voy) (?:peor|mejor))\b/;
 const lowestCourse = /\b(?:(?:en )?(?:que curso|cual)(?: curso)? (?:estoy|voy|me va) peor|(?:peor|menor|mas baja) nota|nota mas baja|(?:que curso|cual) (?:deberia|debo|necesito) (?:estudiar|reforzar|priorizar|enfocarme)|(?:prioriz\w*|reforz\w*) (?:mis )?cursos)\b/;
 const highestCourse = /\b(?:(?:en )?(?:que curso|cual)(?: curso)? (?:estoy|voy|me va) mejor|(?:mejor|mayor|mas alta) nota|nota mas alta)\b/;
+const strugglingCourseQuery = /\b(?:(?:en )?(?:que|cuales?) (?:cursos?|materias|asignaturas) (?:estoy|voy|me va|me esta yendo) (?:mal|peor|desaprobando)|(?:estoy|voy) mal en (?:mis )?(?:cursos?|materias?|asignaturas?)|(?:cursos?|materias?|asignaturas?) con (?:bajo|baja|mal) (?:rendimiento|promedio)|(?:cursos?|materias?|asignaturas?) con notas? bajas?)\b/;
 const courseList = /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista(?:me)?|muestra(?:me)?|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas)|^(?:mis cursos|mis materias)$)\b/;
 
 export function studentDataAnswer(data: AppData, question: string, selectedCourseId?: string, today = limaDay(), previousQuestion = '') {
@@ -21,14 +22,15 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
   const tasks = /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis proximas tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero)\b/.test(text);
   const exams = /\b(?:proximos? examen(?:es)?|que examenes tengo|cuando (?:es|son) (?:mi|mis) examen\w*)\b/.test(text);
   const previous = normalize(previousQuestion);
-  const previousGradeTopic = gradeTopic.test(previous) || lowestCourse.test(previous) || highestCourse.test(previous);
+  const previousGradeTopic = gradeTopic.test(previous) || lowestCourse.test(previous) || highestCourse.test(previous) || strugglingCourseQuery.test(previous);
   const advice = /\b(?:que (?:me )?recomiendas|que (?:hago|puedo hacer)|como (?:puedo )?(?:mejorar|mejoro|subir|subo)|dame (?:consejos|un plan))\b/.test(text)
-    && (previousGradeTopic || gradeTopic.test(text));
+    && (previousGradeTopic || gradeTopic.test(text) || strugglingCourseQuery.test(text));
+  const strugglingCourses = strugglingCourseQuery.test(text);
   const compareLow = lowestCourse.test(text) || (previousGradeTopic && /\b(?:estoy|voy|me va) peor\b/.test(text));
   const compareHigh = highestCourse.test(text) || (previousGradeTopic && /\b(?:estoy|voy|me va) mejor\b/.test(text));
   const goal = /\b(?:que nota (?:minima )?necesito|nota minima para (?:llegar|aprobar|alcanzar))\b/.test(text)
     || (previousGradeTopic && /\bcuanto necesito\b/.test(text));
-  const grades = gradeTopic.test(text) || compareLow || compareHigh;
+  const grades = gradeTopic.test(text) || compareLow || compareHigh || strugglingCourses;
   const catalog = courseList.test(phrase(text));
   if (!tasks && !exams && !goal && !grades && !advice && !catalog) return null;
   if (catalog && !tasks && !exams && !goal && !grades && !advice) {
@@ -84,6 +86,14 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
         : task ? `3. Aplica lo que practicaste a «${task.title}», que se entrega el ${dateLabel(task.due)}.`
           : '3. Al día siguiente, intenta un ejercicio parecido sin apuntes. Si repites un error, lleva esa duda a clase o tutoría.',
     ].join('\n');
+  }
+  if (strugglingCourses) {
+    if (!ranked.length) return 'Aún no tienes notas registradas para identificar qué cursos requieren apoyo.';
+    const belowPassing = ranked.filter(({ course, score }) => score < (course.passingGrade ?? data.profile.passingGrade));
+    const summary = belowPassing.length
+      ? `Cursos con promedio por debajo de la nota mínima:\n${belowPassing.map(({ course, score }) => `${course.name}: ${decimal.format(score)}/20 (mínimo ${decimal.format(course.passingGrade ?? data.profile.passingGrade)}/20)`).join('\n')}`
+      : `Ningún curso está por debajo de la nota mínima para aprobar. Tu promedio más bajo está en ${ranked[0].course.name} (${decimal.format(ranked[0].score)}/20).`;
+    return advice ? `${summary}\n\n${studyAdvice(belowPassing[0] ?? ranked[0])}` : summary;
   }
   if (advice && !compareLow && !compareHigh && !goal) return studyAdvice(ranked[0]);
 

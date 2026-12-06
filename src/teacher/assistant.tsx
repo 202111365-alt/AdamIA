@@ -9,15 +9,17 @@ export type TeacherAssistantMessage = {
   id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; scopeKey: string; scope?: TeacherScope; createdAt: string;
 };
 type Props = { data: TeacherData; root: string; demo: boolean; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
+const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade']);
 
 export default function TeacherAssistant({ data, root, demo, messages, setMessages }: Props) {
   const [draft, setDraft] = useState('');
   const [course, setCourse] = useState('');
   const [recordId, setRecordId] = useState('');
   const [mode, setMode] = useState<'auto' | 'analysis'>('auto');
-  const [available, setAvailable] = useState(false);
-  const [presentation, setPresentation] = useState(false);
+  const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof teacherAICapabilities>> | null>(null);
   const [checking, setChecking] = useState(!demo);
+  const [connectionError, setConnectionError] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [share, setShare] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -26,6 +28,10 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
   const request = useRef<AbortController | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+
+  const presentation = capabilities?.presentation === true;
+  const available = !demo && capabilities?.available === true && (capabilities.privateInput === true || presentation);
+  const provider = capabilities?.provider === 'gemini' ? 'Gemini' : 'la IA';
   const courses = summarizeCourses(data);
   const students = data.records.filter(row => !course || courseKey(row.course) === course);
   const scope: TeacherScope = { ...(course && { course }), ...(recordId && { recordId }) };
@@ -34,15 +40,15 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
   useEffect(() => {
     if (demo) return;
     const controller = new AbortController();
+    setChecking(true);
+    setConnectionError(false);
     void teacherAICapabilities(controller.signal).then(result => {
-      if (!controller.signal.aborted) {
-        setPresentation(result?.presentation === true);
-        setAvailable(result?.available === true && (result.privateInput === true || result.presentation === true));
-        setChecking(false);
-      }
-    });
+      if (!controller.signal.aborted) setCapabilities(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) { setCapabilities(null); setConnectionError(true); }
+    }).finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [demo]);
+  }, [demo, connectionAttempt]);
   useEffect(() => () => { request.current?.abort(); }, []);
   useEffect(() => {
     const panel = conversation.current;
@@ -68,7 +74,17 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
     const scopedCourses = summarizeCourses(scoped).map(item => item.key).sort();
     const resolvedScope = scopedCourses.length === 1 ? { ...activeScope, course: scopedCourses[0] } : activeScope;
     const scopeKey = JSON.stringify([resolvedScope.recordId ?? null, scopedCourses]);
-    const useMode = local.intent === 'help' && mode === 'auto' && available && share ? 'model' : 'analysis';
+    const useMode = mode === 'auto' && available && share && !directAnswers.has(local.intent)
+      && (!presentation || local.intent === 'help') ? 'model' : 'analysis';
+    if (useMode === 'analysis' && local.intent === 'help') {
+      setError(mode === 'analysis' ? 'Selecciona Automático para hacer preguntas abiertas.'
+        : checking ? 'Estamos comprobando la conexión. Vuelve a enviar la pregunta en unos segundos.'
+        : available ? `Autoriza el envío a ${provider} para responder esta pregunta.`
+        : demo ? 'Las preguntas abiertas están disponibles en el portal docente institucional.'
+        : connectionError ? 'No se pudo conectar con el servicio docente. Comprueba la conexión y vuelve a intentarlo.'
+        : 'Las preguntas abiertas requieren que el proveedor esté habilitado en el servidor docente.');
+      return;
+    }
     const replyContext = local.intent === 'course-list' ? 'Todos mis cursos'
       : presentation && useMode === 'model' ? 'Orientación docente' : scopedCourses.length === 1 ? scoped.records[0].course : context;
     busy.current = true; setPending(true); setError(''); setDraft(''); setCopyStatus('');
@@ -78,14 +94,13 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
     const controller = new AbortController(); request.current = controller;
     const appendReply = (text: string, recordIds: string[], replyMode: 'analysis' | 'model') => {
       if (controller.signal.aborted) return;
-      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text,
-        mode: replyMode, recordIds, context: replyContext, scopeKey, scope: resolvedScope, createdAt: new Date().toISOString() }]);
+      const reply: TeacherAssistantMessage = { id: crypto.randomUUID(), role: 'assistant', text,
+        mode: replyMode, recordIds, context: replyContext, scopeKey, scope: resolvedScope, createdAt: new Date().toISOString() };
+      setMessages(previous => [...(replyMode === useMode ? previous : previous.map(turn => turn.id === userMessage.id ? { ...turn, mode: replyMode } : turn)), reply]);
     };
     try {
       if (useMode === 'analysis') {
-        if (local.intent !== 'help') appendReply(local.text, local.recordIds, 'analysis');
-        else appendReply(available ? 'Esta pregunta requiere IA generativa. Activa el permiso de envío y usa el modo Automático para consultarla.'
-          : 'La IA generativa está temporalmente indisponible. Puedes consultar tus cursos, notas, asistencia y seguimientos del padrón.', [], 'analysis');
+        appendReply(local.text, local.recordIds, 'analysis');
       } else {
         // History from other scopes or non-generative analyses is not forwarded.
         const history = messages.filter(turn => turn.scopeKey === scopeKey && turn.mode === 'model').slice(-6).map(turn => ({ role: turn.role, content: turn.text }));
@@ -95,6 +110,11 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
       }
     } catch (reason) {
       if (controller.signal.aborted) return;
+      if (useMode === 'model' && local.intent !== 'help' && local.intent !== 'clarify') {
+        appendReply(local.text, local.recordIds, 'analysis');
+        return;
+      }
+      setMessages(previous => previous.filter(turn => turn.id !== userMessage.id));
       setError(reason instanceof Error ? reason.message : 'No se pudo responder a la consulta.');
       setDraft(question);
     } finally { if (!controller.signal.aborted) { setPending(false); busy.current = false; } }
@@ -115,8 +135,8 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
 
         <label>Tipo de respuesta<select aria-label="Tipo de respuesta" value={mode} disabled={pending} onChange={event => { setMode(event.target.value as 'auto' | 'analysis'); setShare(false); setError(''); }}><option value="auto">Automático</option><option value="analysis">Solo datos del portal</option></select></label>
       </div>
-      <div className="teacher-ai-mode-note"><ShieldCheck size={16}/><p>{mode === 'analysis' || !available ? 'Consulta los datos del padrón dentro del portal.' : 'Las consultas del padrón se resuelven aquí. Gemini puede responder preguntas abiertas si autorizas el envío.'} {checking ? 'Comprobando disponibilidad de IA generativa…' : ''}</p></div>
-      {mode === 'auto' && available && <label className="teacher-ai-consent"><input type="checkbox" checked={share} disabled={pending} onChange={event => setShare(event.target.checked)}/><span>{presentation ? 'Permito enviar esta consulta a Gemini.' : 'Permito usar los nombres, notas, asistencia y comentarios de seguimiento del contexto seleccionado con el proveedor de IA configurado. No se consultan los chats ni recuerdos privados del estudiante.'}</span></label>}
+      <div className="teacher-ai-mode-note"><ShieldCheck size={16}/><p>{mode === 'auto' && checking ? 'Comprobando la conexión con la IA…' : mode === 'analysis' || !available ? 'Consulta los datos del padrón dentro del portal.' : presentation ? 'Puedes consultar el padrón y hacer preguntas generales de docencia.' : 'Consulta tus cursos o autoriza el contexto para preparar clases, redactar mensajes y pedir explicaciones.'} {mode === 'auto' && connectionError && !checking && <button type="button" className="text-link" onClick={() => { setError(''); setConnectionAttempt(attempt => attempt + 1); }}>Comprobar conexión</button>}</p></div>
+      {mode === 'auto' && available && <label className="teacher-ai-consent"><input type="checkbox" checked={share} disabled={pending} onChange={event => { setShare(event.target.checked); setError(''); }}/><span>{presentation ? `Permito enviar preguntas generales a ${provider}.` : `Permito compartir los nombres, notas, asistencia y comentarios de seguimiento del contexto seleccionado con ${provider}.`}</span></label>}
       {!messages.length ? <div className="teacher-ai-welcome"><span className="teacher-ai-orbit" aria-hidden="true"><Sparkles size={24}/></span><h2>Escribe tu consulta</h2></div>
         : <div ref={conversation} className="teacher-ai-conversation" aria-label="Conversación con el asistente docente">{messages.map(message => <article className={`teacher-ai-message ${message.role}`} key={message.id}>
           <header><strong>{message.role === 'user' ? 'Tú' : message.mode === 'model' ? 'ADAM IA · IA generativa' : 'ADAM IA · Análisis de datos'}</strong><span>{message.context}</span></header>
@@ -124,7 +144,7 @@ export default function TeacherAssistant({ data, root, demo, messages, setMessag
           {message.role === 'assistant' && <footer><button onClick={() => void copy(message)} className="text-link">{copyStatus === message.id ? <Check size={14}/> : <Copy size={14}/>} {copyStatus === message.id ? 'Copiado' : 'Copiar respuesta'}</button>
             {message.recordIds.length > 0 && <div className="teacher-ai-references"><span>Fichas para revisar:</span>{message.recordIds.map(id => { const record = data.records.find(row => row.id === id); return record ? <Link key={id} to={studentHref(root, record)}>{record.name}<small>{record.course}</small></Link> : null; })}</div>}</footer>}
         </article>)}{pending && <p className="teacher-ai-pending" role="status">Preparando una respuesta con el contexto seleccionado…</p>}</div>}
-      <div className="teacher-ai-composer">{error && <div className="notice" role="alert">{error}{mode === 'auto' && <button className="text-link" onClick={() => { setMode('analysis'); setError(''); }}>Usar análisis de datos</button>}</div>}
+      <div className="teacher-ai-composer">{error && <div className="notice" role="alert">{error}</div>}
         <p className="teacher-ai-context">Contexto actual: {context}</p>
         <form onSubmit={submit}><label className="sr-only" htmlFor="teacher-ai-question">Tu consulta al asistente docente</label><textarea ref={input} id="teacher-ai-question" value={draft} maxLength={2000} rows={3} disabled={pending} onChange={event => setDraft(event.target.value)} placeholder="Ej. ¿Qué estudiantes necesitan apoyo y qué puedo decirles?" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }}/><div><span>{draft.length}/2000 · Enter para enviar</span><button type="submit" className="button" disabled={pending || !draft.trim()} aria-label="Enviar consulta"><Send size={18}/></button></div></form>
         <p className="teacher-footnote">Conversación temporal: se conserva al navegar por el portal y se borra al recargar o cerrar sesión. Las propuestas no modifican datos ni envían mensajes.</p>

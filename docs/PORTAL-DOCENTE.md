@@ -34,8 +34,8 @@ La sección **Asistente IA** en `/docente/asistente` permite:
 
 El asistente tiene dos modos, identificados explícitamente en cada respuesta:
 
-1. **Análisis de datos**: funciona en el navegador con reglas y plantillas, sin un modelo generativo ni llamadas a proveedores. Admite las consultas de apoyo descritas y pide aclaraciones cuando no identifica una persona. No se presenta como una respuesta generada por IA.
-2. **IA generativa**: usa la función independiente `adam-teacher-chat`, que verifica la sesión institucional y el rol docente, relee el padrón autorizado mediante RLS y reutiliza los adaptadores del proveedor existente. No modifica AdamIA Core ni el asistente del estudiante. Requiere activación del servidor y un permiso explícito en la interfaz antes de compartir el contexto con el proveedor.
+1. **Solo datos del portal** responde en el navegador con el padrón del docente. Por ejemplo, «¿Cuál es mi mejor alumno?» devuelve la mayor nota registrada y los empates en el contexto seleccionado.
+2. **Automático** responde las consultas directas del padrón en el navegador y usa la función `adam-teacher-chat` para preguntas abiertas cuando el docente autoriza el envío. La función verifica la sesión institucional y el rol docente y reutiliza el proveedor configurado. Si se habilita el contexto privado, la función relee el padrón autorizado mediante RLS.
 
 El selector de curso y estudiante delimita el contexto. Una consulta que identifica de forma inequívoca un curso completo también puede enfocar el análisis de sus estudiantes. La prioridad no equivale a un diagnóstico, y el sistema no afirma una mejora o empeoramiento de notas porque el padrón actual no contiene una serie histórica. Las respuestas y los mensajes son propuestas: no se envían comunicaciones ni se cambian calificaciones o seguimientos automáticamente.
 
@@ -43,13 +43,13 @@ La conversación permanece en la memoria de la página mientras se navega por el
 
 ### Activar la IA generativa docente
 
-Estos pasos son de preparación para el responsable de Supabase; no se han desplegado cambios en el proyecto alojado ni contratado proveedores.
+En el proyecto alojado de AdamIA, `adam-teacher-chat` admite `localhost` y `127.0.0.1` en los puertos 5173 y 5174 mediante `ADAM_TEACHER_APP_ORIGIN`. Gemini está habilitado para preguntas generales. El padrón permanece en el portal en esta modalidad.
 
 1. Aplicar las migraciones pendientes, incluyendo `20261204000200_adam_docente_ia_limites.sql`. Solo añade metadatos de consumo y una función de cuota; no almacena las consultas.
 2. Configurar en el servidor el proveedor de IA ya autorizado mediante las variables `ADAM_AI_*` existentes. También pueden usarse sus equivalentes `ADAM_TEACHER_AI_*` para una configuración independiente. No se agrega ni se contrata un proveedor por defecto.
-3. Configurar `ADAM_TEACHER_AI_ENABLED=true` y, después de revisar la autorización para procesar los datos docentes con ese proveedor, `ADAM_TEACHER_AI_PRIVATE_INPUT=true`. Para los modelos alojados enrutados, sigue aplicándose además `ADAM_AI_CLOUD_PRIVATE_INPUT` (o su equivalente docente). Configurar `ADAM_APP_ORIGIN` con los orígenes exactos de la interfaz.
+3. Configurar `ADAM_TEACHER_AI_ENABLED=true`. `ADAM_TEACHER_AI_PRESENTATION=true` habilita preguntas generales, sin adjuntar el padrón. Para habilitar el padrón como contexto con un proveedor autorizado, configurar `ADAM_TEACHER_AI_PRESENTATION=false` y `ADAM_TEACHER_AI_PRIVATE_INPUT=true`. Para los modelos alojados enrutados también se aplica `ADAM_AI_CLOUD_PRIVATE_INPUT` (o su equivalente docente). `ADAM_TEACHER_APP_ORIGIN` agrega orígenes exclusivos del asistente docente a los definidos en `ADAM_APP_ORIGIN`.
 4. Desplegar la función `supabase/functions/adam-teacher-chat` con el procedimiento de Edge Functions del proyecto. No necesita una clave de servicio para leer el padrón: usa la clave pública y el JWT del profesor con RLS.
-5. Entrar como docente autorizado y comprobar la opción **IA generativa**. Seleccionar un contexto y activar el permiso de datos antes de enviar una consulta.
+5. Entrar como docente autorizado, abrir el asistente en modo **Automático** y activar el permiso de envío antes de hacer una pregunta abierta.
 
 Para desarrollo local con Deno ya instalado, se incluye un servidor separado en el puerto 54324. Se puede ejecutar con:
 

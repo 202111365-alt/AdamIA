@@ -19,12 +19,13 @@ export default async function checkRecovery(browser, app) {
       let updates = 0;
       let revoked = false;
       const records = teacher ? Array.from({ length: 1001 }, (_, index) => ({
-        id: crypto.randomUUID(), teacher_id: id, name: `Alumno ${index + 1}`, course: 'Curso QA', grade: 15,
+        id: crypto.randomUUID(), teacher_id: id, name: `Alumno ${index + 1}`, course: 'Curso QA', grade: index === 1000 ? 19 : 15,
         email: index === 1000 ? 'adamia.fixture.ultimo@urp.edu.pe' : `estudiante${index + 1}@urp.edu.pe`,
         display_email: index === 1000 ? '202548372@urp.edu.pe' : null,
         sessions: 12, absences: 0, late: 0, updated_at: stamp,
       })) : [];
       let searchedServer = false;
+      const teacherPrompts = [];
       await context.routeWebSocket(process.env.ADAM_TEST_SUPABASE_URL.replace(/^https:/, 'wss:') + '/**', () => {});
       await context.route(process.env.ADAM_TEST_SUPABASE_URL + '/**', async route => {
         const request = route.request();
@@ -63,6 +64,12 @@ export default async function checkRecovery(browser, app) {
         if (path.endsWith('/adam_preferences')) return reply([{ user_id: id, name: 'Cuenta QA', theme: 'light' }]);
         if (path.endsWith('/adam_teachers')) return reply({ user_id: id });
         if (path.endsWith('/adam_teacher_rules')) return reply(null);
+        if (path.endsWith('/adam-teacher-chat')) {
+          if (request.method() === 'GET') return reply({ available: true, presentation: true, privateInput: false, provider: 'gemini' });
+          const prompt = request.postDataJSON();
+          teacherPrompts.push(prompt);
+          return reply({ answer: 'Lanza dos monedas y cuenta las cuatro combinaciones posibles.', mode: 'model', recordIds: [] });
+        }
         if (path.endsWith('/adam_teacher_records')) {
           const offset = Number(url.searchParams.get('offset') || 0);
           const limit = Math.min(1000, Number(url.searchParams.get('limit') || 1000));
@@ -122,6 +129,20 @@ export default async function checkRecovery(browser, app) {
         await page.getByLabel('Tu consulta al asistente docente').fill('que cursos estoy llevando');
         await page.getByRole('button', { name: 'Enviar consulta', exact: true }).click();
         await page.locator('.teacher-ai-message.assistant').getByText(/Tienes 1 curso asignado[\s\S]*Curso QA/).waitFor();
+        const question = page.getByLabel('Tu consulta al asistente docente');
+        const send = page.getByRole('button', { name: 'Enviar consulta', exact: true });
+        await question.fill('dime cual es mi mejor alumno');
+        await send.click();
+        await page.locator('.teacher-ai-message.assistant').getByText(/La nota más alta registrada es 19\/20[\s\S]*Alumno 1001/).waitFor();
+        await page.getByRole('checkbox', { name: 'Permito enviar preguntas generales a Gemini.' }).waitFor();
+        await question.fill('Prepara un ejercicio con dos monedas.');
+        await send.click();
+        await page.getByRole('alert').getByText('Autoriza el envío a Gemini para responder esta pregunta.').waitFor();
+        assert.equal(teacherPrompts.length, 0);
+        await page.getByRole('checkbox', { name: 'Permito enviar preguntas generales a Gemini.' }).check();
+        await send.click();
+        await page.locator('.teacher-ai-message.assistant').getByText(/cuatro combinaciones posibles/).waitFor();
+        assert.deepEqual(teacherPrompts, [{ question: 'Prepara un ejercicio con dos monedas.', scope: {}, history: [], shareData: true }]);
         await nav.getByRole('link', { name: 'Configuración', exact: true }).click();
         await page.getByLabel('Tema', { exact: true }).selectOption('dark');
         await page.getByLabel('Color de acento').fill('#295aa1');

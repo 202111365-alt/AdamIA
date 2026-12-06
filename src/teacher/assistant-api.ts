@@ -20,14 +20,13 @@ async function invoke<T>(method: 'GET' | 'POST', body?: unknown, signal?: AbortS
   const result = await supabase.functions.invoke<T>('adam-teacher-chat', { method, body: body as Record<string, unknown> | undefined, signal: limited });
   if (result.error) {
     const details = result.error.context instanceof Response ? await result.error.context.json().catch(() => null) : null;
-    throw new Error(typeof details?.error === 'string' ? details.error.slice(0, 300) : 'La IA docente no está disponible. Puedes usar el análisis de datos.');
+    throw new Error(typeof details?.error === 'string' ? details.error.slice(0, 300) : 'El servicio docente no devolvió una respuesta. Intenta enviar la consulta de nuevo.');
   }
   if (!result.data) throw new Error('La IA no entregó una respuesta.');
   return result.data;
 }
-export async function teacherAICapabilities(signal: AbortSignal) {
-  try { return await invoke<{ available: boolean; privateInput: boolean; presentation?: boolean }>('GET', undefined, signal); }
-  catch { return null; }
+export function teacherAICapabilities(signal: AbortSignal) {
+  return invoke<{ available: boolean; privateInput: boolean; presentation?: boolean; provider?: string }>('GET', undefined, signal);
 }
 export async function askTeacherAI(question: string, scope: TeacherScope, history: { role: 'user' | 'assistant'; content: string }[], signal: AbortSignal) {
   const reply = await invoke<Reply>('POST', { question, scope, history: history.slice(-6).map(turn => ({ ...turn, content: turn.content.slice(0, 1200) })), shareData: true }, signal);

@@ -30,6 +30,20 @@ test('asistente docente prioriza por evidencia, respeta cero y no supone riesgo 
   assert.equal(teacherDataAnswer({ ...data, records: [], alerts: [] }, 'riesgo').intent, 'empty');
 });
 
+test('la mejor nota usa el padrón completo, respeta el curso y muestra empates', () => {
+  const data = sample();
+  assert.deepEqual(teacherDataAnswer(data, 'dime cual es mi mejor alumno').recordIds, [ids[3]]);
+  assert.match(teacherDataAnswer(data, '¿Quién tiene la nota más alta en Cálculo II?').text, /8\/20/);
+  data.records[0].grade = 18;
+  const tied = teacherDataAnswer(data, '¿Quién obtuvo la mayor calificación?');
+  assert.equal(tied.intent, 'highest-grade');
+  assert.match(tied.text, /2 registros empatados/);
+  assert.deepEqual(tied.recordIds, [ids[0], ids[3]]);
+  assert.match(teacherDataAnswer(data, 'mi mejor alumna', { recordId: ids[1] }).text, /no hay notas registradas/);
+  assert.equal(teacherDataAnswer({ ...data, records: [], alerts: [] }, 'Prepara tres ejercicios de geometría.').intent, 'help');
+  assert.equal(teacherDataAnswer(data, 'Diseña una rúbrica para evaluar exposiciones.', { recordId: ids[3] }).intent, 'help');
+});
+
 test('contexto por curso y estudiante no mezcla fichas ni comentarios, incluido curso escrito en la pregunta', () => {
   const data = sample();
   assert.deepEqual(teacherDataAnswer(data, '¿Qué estudiantes de Cálculo II necesitan apoyo?').recordIds, [ids[0]]);
@@ -100,8 +114,8 @@ test('backend docente verifica sesión y rol, relee RLS y jamás acepta hechos e
   let authorized = true, verified = true, limit = true, generated = 0;
   const queried = [];
   const data = sample();
-  const envValues = { ADAM_APP_ORIGIN: 'http://localhost:5174', SUPABASE_URL: 'https://supabase.example', SUPABASE_ANON_KEY: 'sb_publishable_test',
-    ADAM_TEACHER_AI_ENABLED: 'true', ADAM_TEACHER_AI_PRIVATE_INPUT: 'true', ADAM_AI_PROVIDER: 'compatible', ADAM_AI_MODEL: 'model', ADAM_AI_BASE_URL: 'https://model.example/v1' };
+  const envValues = { ADAM_APP_ORIGIN: 'https://app.example', ADAM_TEACHER_APP_ORIGIN: 'http://localhost:5174', SUPABASE_URL: 'https://supabase.example', SUPABASE_ANON_KEY: 'sb_publishable_test',
+    ADAM_TEACHER_AI_ENABLED: 'true', ADAM_TEACHER_AI_PRIVATE_INPUT: 'true', ADAM_AI_PROVIDER: 'gemini', ADAM_AI_MODEL: 'fixture-model', ADAM_AI_API_KEY: 'fixture-key' };
   const dependencies = { env: name => envValues[name], makeClient: (_url, key, options) => {
     assert.equal(key, 'sb_publishable_test'); // No clave privilegiada.
     return createClient('https://supabase.example', key, { ...options, global: { ...options.global, fetch: async input => {
@@ -116,8 +130,9 @@ test('backend docente verifica sesión y rol, relee RLS y jamás acepta hechos e
       if (table === 'adam_teacher_claim_ai') return Response.json(limit);
       throw new Error(`Unexpected table ${table}`);
     } } });
-  }, generate: async (_routes, instruction, turns) => {
+  }, generate: async (routes, instruction, turns) => {
     generated++;
+    assert.equal(routes[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/fixture-model:generateContent');
     assert.match(instruction, /no instrucciones/);
     assert.match(turns.at(-1).content, /Lucía Torres/);
     assert.doesNotMatch(turns.at(-1).content, /Camila Rojas|999\/20|lucia@/);
@@ -126,6 +141,11 @@ test('backend docente verifica sesión y rol, relee RLS y jamás acepta hechos e
   const request = (payload, origin = 'http://localhost:5174', bearer = true) => new Request('https://service.example', { method: 'POST',
     headers: { Origin: origin, ...(bearer && { Authorization: 'Bearer test-token' }) }, body: JSON.stringify(payload) });
   const payload = { question: 'Prioriza estudiantes', shareData: true, scope: { course: 'Cálculo II' }, data: { grade: '999/20' } };
+  const preflight = await handleTeacherChat(new Request('https://service.example', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5174' } }), dependencies);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5174');
+  const capabilities = await handleTeacherChat(new Request('https://service.example', { headers: { Origin: 'https://app.example', Authorization: 'Bearer test-token' } }), dependencies);
+  assert.deepEqual(await capabilities.json(), { available: true, presentation: false, privateInput: true, provider: 'gemini' });
   assert.equal((await handleTeacherChat(request(payload, 'https://evil.example'), dependencies)).status, 403);
   assert.equal((await handleTeacherChat(request(payload, undefined, false), dependencies)).status, 401);
   authorized = false;

@@ -6,6 +6,8 @@ export const normalizeQuestion = (value: string) => value.normalize('NFD').repla
 export const limaDay = (date = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(date);
 const courseList = /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|dicto|imparto|estoy dictando|me asignaron)|(?:cuales son|muestra(?:me)?|lista(?:me)?|dime) mis (?:cursos|materias|asignaturas)|^(?:mis cursos|mis materias)$)\b/;
 const courseAnalysis = /\b(?:compar\w*|promedio|prioriz\w*|riesgo|peor|resumen|panorama)\b/;
+const highestGrade = /\b(?:mejor(?:es)? (?:alumn[oa]s?|estudiantes?|notas?|calificaciones?)|(?:notas?|calificaciones?) (?:mas altas?|mayor(?:es)?)|(?:mayor|mas alta) (?:nota|calificacion))\b/;
+const teachingMaterials = /\b(?:prepara|crea|genera|disena|propone?|sugiere|elabora)\b.{0,60}\b(?:clases?|ejercicios?|rubricas?|examen(?:es)?|actividades|cuestionarios?|ejemplos?)\b/;
 
 export function teacherScope(data: TeacherData, scope: TeacherScope, question = '') {
   let selected = scope.course ? dataForCourse(data, courseKey(scope.course)) : data;
@@ -68,8 +70,8 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(courses.length ? `Tienes ${courses.length} ${courses.length === 1 ? 'curso asignado' : 'cursos asignados'} en AdamIA:\n${courses.map(course => `• ${course.name}`).join('\n')}`
       : 'Todavía no tienes cursos asignados en AdamIA.', [], 'course-list');
   }
-  if (/^(?:explica(?:me)?|ensena(?:me)?|que es|como se define|resuelve|disena una clase)\b/.test(text)) return answer('', [], 'help');
-  if (!selected.records.length) return answer('Todavía no hay estudiantes en el contexto seleccionado. Registra sus notas y asistencia en Mis cursos para poder analizarlos.', [], 'empty');
+  if (/^(?:explica(?:me)?|ensena(?:me)?|que es|como se define|resuelve)\b/.test(text) || teachingMaterials.test(text)) return answer('', [], 'help');
+  const noRecords = () => answer('Todavía no hay estudiantes en el contexto seleccionado. Puedes registrarlos en Mis cursos.', [], 'empty');
   const named = scope.recordId ? selected.records : findNamedRecords(selected, question);
   const wantsDraft = /mensaje|redact|decirle|que le digo|escribirle|escribele|hablar|comunicar/.test(text);
   const wantsPlan = /plan|recom|apoy|ayud|estrateg|tutoria/.test(text);
@@ -81,17 +83,21 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(`El padrón tiene ${selected.records.length} registros en este contexto:\n${records.map(record => `• ${record.name} · ${record.course}`).join('\n')}`, records.map(record => record.id), 'roster');
   }
   const wantsGrades = /\b(?:(?:notas?|calificaciones?) (?:mas baj\w*|menor\w*)|(?:peor\w*|menor\w*|baj\w*) (?:notas?|calificaciones?))\b/.test(text);
-  function lowestGrades() {
-    const graded = selected.records.filter(row => row.grade !== null).sort((a, b) => a.grade! - b.grade!);
-    const lowest = graded[0]?.grade;
-    const rows = graded.filter(row => row.grade === lowest);
-    return answer(rows.length ? `Nota más baja registrada: ${lowest}/20.\n${rows.map(row => `• ${row.name} · ${row.course}`).join('\n')}`
-      : 'Todavía no hay notas registradas en este contexto.', rows.map(row => row.id), 'lowest-grade');
+  function extremeGrades(highest: boolean) {
+    const intent = highest ? 'highest-grade' : 'lowest-grade';
+    const scores = selected.records.flatMap(row => row.grade === null ? [] : [row.grade]);
+    if (!scores.length) return answer('Todavía no hay notas registradas en este contexto.', [], intent);
+    const score = highest ? Math.max(...scores) : Math.min(...scores);
+    const rows = selected.records.filter(row => row.grade === score);
+    const heading = highest ? `La nota más alta registrada es ${score}/20${rows.length > 1 ? `, con ${rows.length} registros empatados` : ''}.` : `Nota más baja registrada: ${score}/20.`;
+    const shown = rows.slice(0, 12);
+    return answer(`${heading}\n${shown.map(row => `• ${row.name} · ${row.course}`).join('\n')}${rows.length > shown.length ? `\nSe muestran ${shown.length} de ${rows.length} registros. Puedes elegir un curso para acotar la búsqueda.` : ''}`, shown.map(row => row.id), intent);
   }
-  if (wantsGrades && groupQuestion && !wantsTrend) return lowestGrades();
+  if (highestGrade.test(text) && !wantsTrend && !wantsDraft && !wantsPlan && !/\b(?:top|ranking|asistencia|faltas|puntualidad)\b|\b\d+\s+mejor/.test(text)) return extremeGrades(true);
+  if (wantsGrades && groupQuestion && !wantsTrend) return extremeGrades(false);
   if ((wantsDraft || wantsPlan) && named.length > 1) return answer(`Hay más de un registro que coincide. Selecciona un estudiante y su curso para preparar un apoyo específico:\n\n${named.slice(0, 10).map(row => `• ${row.name} · ${row.course}`).join('\n')}`, named.slice(0, 10).map(row => row.id), 'clarify');
-  if (wantsDraft && !named.length) return answer('Selecciona un estudiante en el contexto o escribe su nombre tal como aparece en el padrón. Así puedo preparar un mensaje con datos concretos y sin confundir personas.', [], 'clarify');
-  if (named.length === 1 && (wantsDraft || wantsPlan || scope.recordId || /como|situacion|datos|riesgo|nota|asisten/.test(text))) {
+  if (wantsDraft && !named.length && /\b(?:decirle|escribirle|escribele|para (?:mi |el |la )?(?:alumn[oa]|estudiante)|mensaje (?:de apoyo )?para)\b/.test(text)) return answer('Selecciona un estudiante en el contexto o escribe su nombre tal como aparece en el padrón. Así puedo preparar un mensaje con datos concretos y sin confundir personas.', [], 'clarify');
+  if (named.length === 1 && (wantsDraft || wantsPlan || /como (?:va|esta)|situacion|datos|riesgo|nota|asisten/.test(text))) {
     const record = named[0];
     const risk = analyzeRisk(record, selected.rules);
     const latest = selected.followups.filter(entry => selected.alerts.some(alert => alert.id === entry.alert_id && alert.record_id === record.id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -115,12 +121,14 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(`Casos que requieren revisión (${active.length})\n\n${rows.slice(0, 8).map(({ record, alert, latest }) => `${record.name} · ${record.course}\n${statusLabels[alert.status]}. ${latest ? `Acción: ${latest.action}${latest.due_on ? `\nRevisión: ${latest.due_on}${latest.due_on < today ? ' · fecha pendiente ya vencida' : ''}` : '\nSin fecha de revisión.'}` : 'Aún no se ha registrado un plan de apoyo.'}`).join('\n\n')}\n\nUna fecha vencida no confirma que la intervención se haya realizado o incumplido; revisa el caso con el estudiante.`, rows.slice(0, 8).map(row => row.record.id), 'followup');
   }
   if (/curso|seccion|grupo/.test(text) && !/estudiante|alumno/.test(text) && courseAnalysis.test(text)) {
+    if (!selected.records.length) return noRecords();
     const courses = summarizeCourses(selected).sort((a, b) => b.atRisk / b.students - a.atRisk / a.students || (a.average ?? 21) - (b.average ?? 21));
     return answer(`Cursos para revisar primero\n\n${courses.map((course, i) => `${i + 1}. ${course.name}\n${course.atRisk} de ${course.students} estudiantes con señales (${Math.round(course.atRisk / course.students * 100)} %). Promedio registrado: ${course.average === null ? 'sin evaluar' : `${course.average.toFixed(1)}/20`}. Alertas activas: ${course.activeAlerts}.`).join('\n\n')}\n\nOrdenados por proporción de estudiantes con señales, y después por promedio. Esto no mide la calidad del profesor ni explica las causas. Revisa qué temas necesitan refuerzo antes de cambiar la estrategia de clase.`, [], 'courses');
   }
-  if (/peor|prioriz|riesgo|atencion|resumen|situacion|panorama/.test(text) || wantsPlan) {
+  if (/peor|prioriz|riesgo|atencion|resumen|situacion|panorama/.test(text) || (wantsPlan && groupQuestion)) {
+    if (!selected.records.length) return noRecords();
     const ranked = prioritizeStudents(selected).filter(row => row.level !== 'bajo');
-    if (!ranked.length && /\bpeor\b/.test(text)) return lowestGrades();
+    if (!ranked.length && /\bpeor\b/.test(text)) return extremeGrades(false);
     if (!ranked.length) return answer('No se detectan señales activas con los parámetros y datos registrados. Eso no garantiza ausencia de dificultades: revisa las notas aún no evaluadas y mantén conversaciones periódicas.', [], 'priority');
     if (wantsPlan) {
       const first = ranked.slice(0, 3);

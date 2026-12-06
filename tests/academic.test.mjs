@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { finiteAverage, gradeSummary, projectedGrade, replaceEvaluation } from '../src/academic/calculations.ts';
+import { finiteAverage, gradeSummary, gradeTrend, projectedGrade, replaceEvaluation } from '../src/academic/calculations.ts';
 import { isInstitutionalEmail, isPublicSupabaseKey, safeReturnPath } from '../src/auth/domain.ts';
 import { normalizeProfileName } from '../src/academic/profile-name.ts';
 
@@ -48,6 +48,16 @@ test('calcula una meta con pesos parciales y fraccionarios', () => {
   assert.equal(summary.needed, 11.62);
   assert.equal(projectedGrade(grades, 11.62), 13);
   assert.equal(gradeSummary([{ score: 4, weight: 80 }], 11).needed > 20, true);
+});
+
+test('compara el promedio anterior con las notas ponderadas de la última fecha', () => {
+  const previous = { score: 8, weight: 40, assessedOn: '2026-10-10' };
+  const latest = [
+    { score: 0, weight: 20, assessedOn: '2026-10-25' },
+    { score: 16, weight: 40, assessedOn: '2026-10-25' },
+  ];
+  assert.deepEqual(gradeTrend([...latest, previous]), { before: 8, latest: 10.67, change: 2.67 });
+  assert.equal(gradeTrend(latest), null);
 });
 
 test('sustituye una sola evaluación en la proyección y conserva los pesos y las notas originales', () => {

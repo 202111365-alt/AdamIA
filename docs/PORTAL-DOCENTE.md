@@ -10,7 +10,7 @@ El mismo formulario docente admite la cuenta de prueba `docente@urp.edu.pe`. Esa
 
 En **Mis cursos → Registrar estudiante**, el docente registra el correo institucional, el curso y la sección. El curso aparece en la cuenta que verifica ese correo, incluso si se registra después. Los cambios de nombre de curso y de nota se guardan en la misma transacción que el padrón. La vista del alumno se actualiza mediante Supabase Realtime y vuelve a consultar los datos cada 30 segundos o al volver a la ventana. La nota del padrón se muestra como nota actual sobre 20. Si el docente la deja vacía, la interfaz la muestra como pendiente de registro.
 
-El alumno consulta sus cursos y notas y puede marcar favoritos o ajustar su meta del simulador. La base de datos bloquea las escrituras del alumno y del asistente sobre las asignaciones y notas. Después de la migración, la vista muestra las asignaciones del padrón. Las filas anteriores de cursos y notas personales se conservan en la base de datos junto con sus relaciones con tareas y recursos.
+El alumno consulta sus cursos, notas y evolución académica, y puede marcar favoritos. La base de datos bloquea las escrituras del alumno y del asistente sobre las asignaciones y notas. Después de la migración, la vista muestra las asignaciones del padrón. Las filas anteriores de cursos y notas personales se conservan en la base de datos junto con sus relaciones con tareas y recursos.
 
 Recorrido sugerido:
 

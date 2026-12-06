@@ -6,7 +6,7 @@ import { rankRelevant } from './relevance.ts';
 export const limaDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
 
 type Course = { id: string; name: string; units: string[]; academic_class_id?: string | null };
-type Grade = { id: string; course_id: string; title: string; score: number; weight: number };
+type Grade = { id: string; course_id: string; title: string; score: number; weight: number; assessed_on?: string };
 type Outcome = { course_id: string; course_name: string; goal: number; weight: number; contribution: number };
 type PendingTask = { course_id: string | null; title: string; due: string; priority: string; status: string };
 type Exam = { course_id: string | null; title: string; date: string; time: string };
@@ -66,7 +66,7 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   const ids = courses.map(course => course.id);
   const membership = new Map(courses.flatMap(course => course.academic_class_id ? [[course.academic_class_id, course.id] as const] : []));
   const [grades, outcomes, classTasks, classExams, attendance] = ids.length ? await Promise.all([
-    read<Grade[]>(db.from('adam_grades').select('id,course_id,title,score,weight').eq('user_id', userId).in('course_id', ids).order('assessed_on', { ascending: false }).limit(40)),
+    read<Grade[]>(db.from('adam_grades').select('id,course_id,title,score,weight,assessed_on').eq('user_id', userId).in('course_id', ids).order('assessed_on', { ascending: false }).order('id').limit(40)),
     read<Outcome[]>(db.rpc('adam_chat_outcomes', { course_ids: ids })),
     officialPosts('task', 20), officialPosts('exam', 15),
     membership.size ? read<Attendance[]>(db.rpc('adam_attendance_for_student').in('course_id', ids).limit(ids.length)) : [],

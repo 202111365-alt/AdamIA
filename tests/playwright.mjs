@@ -307,14 +307,8 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await heading(tab, 'Calificaciones');
     await tab.getByRole('row', { name: /Nota actual del docente/ }).waitFor();
     require(!(await button(tab, 'Nueva calificación').count()), 'El alumno todavía puede registrar notas');
-    await tab.getByText('Simulador de aprobación', { exact: true }).click();
-    await tab.getByLabel('Sustituir nota en la simulación').selectOption({ label: 'Nota actual del docente' });
-    await tab.getByLabel('Nota de reemplazo sobre 20').fill('10');
-    await tab.getByText('Nota simulada:',{exact:false}).getByText('10/20',{exact:true}).waitFor();
-    require(rows('adam_grades')[0].score === 16, 'La sustitución modificó la nota real');
-    await tab.getByLabel('Meta sobre 20').fill('13');
-    await Promise.all([tab.waitForResponse(response => response.url().includes('/adam_courses') && response.request().method() === 'PATCH'), button(tab,'Guardar meta').click()]);
-    require(rows('adam_courses')[0].passing_grade === 13, 'La meta no se guardó');
+    require(!(await tab.getByText('Simulador de aprobación', { exact: true }).count()), 'El simulador todavía está en Calificaciones');
+    await tab.getByRole('row', { name: /Nota actual del docente/ }).getByText('16/20', { exact: true }).waitFor();
     await tab.goto(base + '/cuenta');
     await tab.getByLabel('Nueva contraseña').fill('Clave-de-fixture-58');
     await tab.getByLabel('Repite la contraseña').fill('Clave-de-fixture-58');
@@ -333,7 +327,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.reload();
     await tab.locator('.conversation-message.user').getByText('¿Cómo estudio integrales?',{exact:true}).waitFor();
     require(rows('adam_messages').length === 1 && rows('adam_messages')[0].role === 'user', 'Se creó una respuesta ficticia');
-    checks.push('calificaciones y simulador; historial persistente sin respuestas simuladas');
+    checks.push('calificaciones oficiales de solo lectura y conversación persistente');
 
     const mobile = await newPage(phone);
     await login(mobile);

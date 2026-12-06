@@ -20,6 +20,16 @@ export function projectedGrade(grades: WeightedGrade[], estimate: number) {
   return ((summary.average ?? 0) * summary.weight + estimate * summary.remaining) / 100;
 }
 
+export function gradeTrend(grades: (WeightedGrade & { assessedOn?: string })[]) {
+  const dated = grades.filter((grade): grade is WeightedGrade & { assessedOn: string } => Boolean(grade.assessedOn));
+  const latestDate = dated.reduce((latest, grade) => grade.assessedOn > latest ? grade.assessedOn : latest, '');
+  const before = gradeSummary(dated.filter(grade => grade.assessedOn !== latestDate), 0).average;
+  const latest = gradeSummary(dated.filter(grade => grade.assessedOn === latestDate), 0).average;
+  if (before === null || latest === null) return null;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return { before: round(before), latest: round(latest), change: round(latest - before) };
+}
+
 export function replaceEvaluation<T extends WeightedGrade & { id: string }>(grades: T[], id: string, score: number): T[] {
   return grades.map(grade => grade.id === id ? { ...grade, score } : grade);
 }

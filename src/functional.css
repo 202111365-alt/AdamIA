@@ -46,8 +46,6 @@
 .data-notice { margin-bottom: 12px; }
 .data-notice .icon-button { margin-left: auto; }
 .resource-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
-.grade-row > span:first-child { flex: 1; }
-.simulation-result { display: grid; gap: 7px; margin-top: 16px; }
 .notification-row .icon-button { margin-left: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .auth-card .notice { animation: auth-entry 160ms ease-out both; }
@@ -119,5 +117,5 @@
 .grade-list :is(th, td) { padding: 10px 6px; text-align: left; border-bottom: 1px solid var(--border); }
 .grade-list small { display: block; margin-top: 3px; }
 .grade-list td { white-space: nowrap; }
-.grade-simulator > summary { cursor: pointer; font-weight: 650; padding: 8px 0; }
+.grade-progress { margin-bottom: 12px; }
 .course-posts p { white-space: pre-wrap; overflow-wrap: anywhere; }

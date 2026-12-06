@@ -34,7 +34,7 @@ flowchart LR
 
 - `adam_classes` identifica el curso y su profesor. `adam_teacher_records` contiene el padrón y la matrícula. `adam_courses` mantiene el espacio de cada alumno y sus identificadores anteriores.
 - `adam_class_posts` guarda una sola fila por publicación. Tareas, calendario y curso consultan la misma fuente. Los cambios de notas reutilizan Realtime. Las publicaciones se actualizan al volver al portal y cada ocho segundos mientras la pestaña está visible.
-- `adam_assessments` guarda fechas y pesos. `adam_save_assessment_score` valida el docente, la matrícula y la nota. `adam_grades` alimenta Calificaciones y Core. El promedio recalculado alimenta las alertas existentes. El simulador guarda únicamente la meta.
+- `adam_assessments` guarda fechas y pesos. `adam_save_assessment_score` valida el docente, la matrícula y la nota. `adam_grades` alimenta Calificaciones y Core. El promedio recalculado alimenta las alertas existentes. La evolución compara el último registro con el promedio ponderado anterior.
 - `adam_attendance_for_student` devuelve la asistencia propia. `adam_student_recommendations` conserva los mensajes compartidos explícitamente. Los comentarios internos de seguimiento siguen en el portal docente. Los avisos internos muestran exámenes y entregas próximas y anuncios recientes.
 - `coursework.tsx` usa el repositorio docente para las operaciones. `academic/repository.ts` carga datos propios y compartidos. `agent-data.ts` y `context.ts` adaptan los datos de Supabase. Core sigue siendo el **Orchestrator**, con cinco etapas y confirmación humana. `routing.ts` selecciona una estrategia de inferencia y recuperación. Los repositorios, adaptadores y la fachada `prepareCore` mantienen separadas las capas. [Arquitectura y trazas](ARQUITECTURA-MULTIAGENTE.md)
 
@@ -52,7 +52,7 @@ node --env-file=.env.local --env-file=.env.adam-chat.local --env-file=.env.adam-
 Inicia Vite, Deno y Qwen según la [guía local](ARQUITECTURA-MULTIAGENTE.md#demostración-local). Usa dos perfiles de Chrome con `/docente/acceso` y `/acceso` en `http://127.0.0.1:5173`. Usa el docente Demo y el `ALUMNO_05`.
 
 1. En **Gestión académica**, selecciona el curso de 15 matrículas y publica una tarea para mañana. Con el alumno abre **Mis tareas** y **Calendario**. Edita la fecha y comprueba la actualización. Abre el evento para mostrar su origen y los permisos de solo lectura.
-2. Publica un examen. Crea dos evaluaciones con 40 % y 60 % y asigna `08` en la primera al alumno 05. En **Calificaciones**, comprueba `8/20`, `40 %` evaluado y una evaluación pendiente. Abre el simulador para hacer una proyección sin cambiar la nota. El compañero matriculado puede ver la tarea y sus propias evaluaciones.
+2. Publica un examen. Crea dos evaluaciones con 40 % y 60 % y asigna `08` en la primera al alumno 05. En **Calificaciones**, comprueba `8/20`, `40 %` evaluado y una evaluación pendiente. El compañero matriculado puede ver la tarea y sus propias evaluaciones.
 3. Con el permiso académico del alumno, pide «Analiza mis calificaciones y crea un plan de estudio». Responde con un rango de los próximos siete días que incluya el examen. Abre **Ver ejecución de agentes**, confirma el plan y recarga la conversación y la agenda. Revisa la alerta desde el portal docente. El segundo profesor puede probar la restricción con acceso de su titular.
 
 El guion en Chrome usa el frontend local, Supabase original y las cuentas de demostración por contraseña. Requiere las migraciones aplicadas, el curso sembrado y el modelo en ejecución. [Validación real de los dos portales](../tests/live-academic-coursework.mjs)
@@ -65,7 +65,7 @@ node --env-file=.env.local --env-file=.env.adam-demo.local --env-file=.env.adam-
 | --- | ---: | --- |
 | 1 | 2–3 min | Problema, Auth, curso y 15 matrículas. Diagrama y `adam_classes`. |
 | 2 | 3 min | Publicación, edición y calendario en dos sesiones. `coursework.tsx` y RLS. |
-| 3 | 3 min | Nota, ponderación, simulador e indicador docente. `adam_save_assessment_score`. |
+| 3 | 3 min | Nota, ponderación, evolución e indicador docente. `adam_save_assessment_score`. |
 | 4 | 4–5 min | Cinco agentes, inferencias, traza persistida y confirmación. `agent-orchestrator.ts` y el visor. |
 
 ## Evidencia y límites

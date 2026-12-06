@@ -48,7 +48,7 @@ test('el mismo curso publica actividades, protege notas y prepara planes con la 
   const record = roster.find(row => row.email === 'fixture2@urp.edu.pe').id;
   const [{ id: task }] = await query("insert into adam_class_posts(academic_class_id,kind,title,due_on) values ($1,'task','Leer patrones',$2) returning id", [course, soon]);
   const [{ id: assessment }] = await query("insert into adam_assessments(academic_class_id,title,weight,assessed_on) values ($1,'Práctica 1',40,$2) returning id", [course, today]);
-  await query("insert into adam_assessments(academic_class_id,title,weight,assessed_on) values ($1,'Proyecto',60,$2)", [course, soon]);
+  const [{ id: project }] = await query("insert into adam_assessments(academic_class_id,title,weight,assessed_on) values ($1,'Proyecto',60,$2) returning id", [course, soon]);
   await assert.rejects(query("insert into adam_assessments(academic_class_id,title,weight,assessed_on) values ($1,'Otro',1,$2)", [course, today]), { code: '23514' });
   const score = value => query('select adam_save_assessment_score($1,$2,$3) as id', [assessment, record, value]);
   await assert.rejects(score(21), { code: '22023' });
@@ -86,6 +86,11 @@ test('el mismo curso publica actividades, protege notas y prepara planes con la 
   await assert.rejects(query("insert into adam_class_posts(academic_class_id,kind,title,due_on) values ($1,'task','Ajena',$2)", [course, soon]), { code: '42501' });
 
   await as('authenticated', professor);
+  const projectScore = await query('select adam_save_assessment_score($1,$2,14) as id', [project, record]);
+  assert.deepEqual(await score(9), initial);
+  assert.deepEqual(await query('select adam_save_assessment_score($1,$2,15) as id', [project, record]), projectScore);
+  assert.deepEqual(await score(9), initial);
+  assert.equal(Number((await query('select grade from adam_teacher_records where id=$1', [record]))[0].grade), 12.6);
   await query("insert into adam_class_posts(academic_class_id,kind,title,due_on,starts_at) values ($1,'exam','Examen de arquitectura',$2,'18:00')", [course, soon]);
   await query('delete from adam_class_posts where id=$1', [task]);
   await as('authenticated', student);

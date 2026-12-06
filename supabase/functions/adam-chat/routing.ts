@@ -66,9 +66,10 @@ export async function generateRouted(candidates: Provider[], instruction: string
       throw new ProviderError(502);
     } catch (error) {
       trace('failed', error instanceof DOMException && error.name === 'TimeoutError' ? 'timeout'
-        : options.signal?.aborted ? 'interrupted' : error instanceof ProviderError && error.status === 429 ? 'rate_limit' : 'provider_error');
+        : options.signal?.aborted ? 'interrupted' : error instanceof ProviderError && error.status === 429 ? 'rate_limit'
+          : error instanceof SyntaxError ? 'invalid_output' : 'provider_error');
       const recoverable = error instanceof ProviderError ? error.status === 429 || error.status >= 500
-        : error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
+        : error instanceof TypeError || error instanceof SyntaxError || (error instanceof DOMException && error.name === 'TimeoutError');
       if (delivered || options.signal?.aborted || !recoverable || index === candidates.length - 1) throw error;
     }
   }

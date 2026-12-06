@@ -1,6 +1,6 @@
 # Asistente de AdamIA
 
-## Enrutamiento de GPT-OSS y preparación para Netlify
+## Enrutamiento de GPT-OSS y publicación en Vercel
 
 El selector funciona en el servidor sin gastar una consulta en clasificar. GPT-OSS 20B atiende solicitudes breves. GPT-OSS 120B es el candidato para matemáticas, programación, varias acciones y análisis de documentos. Los modelos tienen presupuestos separados de 1400 y 3200 tokens de salida. Ante una cuota agotada o un fallo recuperable, AdamIA puede pasar al proveedor base configurado si todavía no mostró texto. El modelo base sigue siendo el local en desarrollo.
 
@@ -10,18 +10,18 @@ El análisis de datos del alumno puede calcular notas y metas y listar próximos
 
 Para probar las funciones alojadas desde Vite, usa `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. El administrador debe agregar el origen exacto, como `http://localhost:5173`, a `ADAM_APP_ORIGIN` y desplegar `adam-chat` y `adam-teacher-chat` con un proveedor configurado. Si usas desarrollo local con `VITE_ADAM_AI_LOCAL=true`, inicia el backend de desarrollo y el modelo configurado.
 
-En AdamIA están desplegadas ambas funciones para el puerto 5173 de `localhost` y `127.0.0.1`. El planificador estudiantil puede preparar propuestas sin un modelo cuando el alumno autoriza el contexto académico. La IA generativa requiere configurar un proveedor en **Edge Function Secrets**. La migración del planificador `20261204000300` ya figuraba en el historial alojado como `20261204184102`.
+El sitio publicado `https://adamia.vercel.app` tiene acceso a ambas funciones. En la comprobación del 6 de diciembre, `http://127.0.0.1:5173` recibió un 403 de la función alojada. Para ese origen se verificó el servidor local de Deno. El planificador puede preparar propuestas con reglas cuando el alumno autoriza el contexto académico. La migración del planificador `20261204000300` figura en el historial alojado como `20261204184102`. [Resultados de verificación](ARQUITECTURA-MULTIAGENTE.md#evidencia-del-6-de-diciembre-de-2026)
 
 | Proveedor | Uso previsto sin contratar un plan | Privacidad documentada |
 | --- | --- | --- |
 | **GroqCloud** | Primera opción para ambos tamaños. La tabla Free indica 30 solicitudes/min, 1000/día, 8000 tokens/min y 200 000/día para cada modelo. Verifica los límites reales de la organización. | La inferencia estándar no suele almacenarse. Groq puede registrar entradas y salidas para fiabilidad o abuso hasta 30 días, con posibles obligaciones legales. Revisa y configura los controles de datos antes de enviar información académica. [Cuotas](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |
 | **Cloudflare Workers AI** | Alternativa para 20B y 120B. Workers Free incluye 10 000 neuronas diarias y bloquea el exceso. | La inferencia estándar sin estado tiene retención cero y el contenido no se usa para entrenamiento. Hay excepciones legales y de seguridad. Batch, almacenamiento y registros o caché de AI Gateway tienen sus propias condiciones. [Cuotas](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Datos](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
 
-### Configuración para una publicación posterior
+### Configuración del sitio publicado
 
-1. `netlify.toml` prepara `npm run build`, el directorio `dist` y la redirección para las rutas de la SPA. En Netlify se configurarán `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true`. El build de Netlify desactiva la redirección a localhost. [Vite en Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+1. `vercel.json` configura la redirección para las rutas de la SPA y la caché del manifiesto y del service worker. El proyecto usa `npm run build` y `dist`. Las variables públicas son `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y `VITE_ADAM_AI_ENABLED=true`. La compilación de producción excluye el transporte que redirige a localhost. [Vite en Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 2. El backend seguirá en la función `adam-chat` de Supabase. Para usar solo inferencia alojada deja sin proveedor base local y configura `ADAM_AI_ROUTE_PROVIDER=groq` con `ADAM_AI_GROQ_API_KEY`. Para Cloudflare usa `ADAM_AI_ROUTE_PROVIDER=cloudflare`, `ADAM_AI_CLOUDFLARE_ACCOUNT_ID` y `ADAM_AI_CLOUDFLARE_API_TOKEN`. Guarda estas credenciales como secretos de la función y verifica que la cuenta permanezca gratuita. [Claves GroqCloud](https://console.groq.com/keys) · [Tokens Cloudflare](https://dash.cloudflare.com/profile/api-tokens) · [Secretos de funciones Supabase](https://supabase.com/docs/guides/functions/secrets)
-3. Añade el origen HTTPS exacto de Netlify a `ADAM_APP_ORIGIN` y a los orígenes de redirección de Supabase Auth. Habilita `ADAM_AI_CORE_ACTIONS=true` para los lotes de Core en la función alojada. El backend exige un JWT institucional y respeta el acceso por cuenta. [Autenticación de funciones](https://supabase.com/docs/guides/functions/auth-headers)
+3. Conserva `https://adamia.vercel.app` en `ADAM_APP_ORIGIN` y las rutas autorizadas en Supabase Auth. `ADAM_AI_CORE_ACTIONS=true` habilita el planificador alojado. El backend exige un JWT institucional y respeta el acceso por cuenta. [Autenticación de funciones](https://supabase.com/docs/guides/functions/auth-headers) · [Redirecciones de Auth](https://supabase.com/docs/guides/auth/redirect-urls)
 4. Antes de habilitar contexto académico, memoria o archivos en un proveedor alojado, comprueba sus controles y añade `ADAM_AI_PRIVATE_INPUT=true` y `ADAM_AI_CLOUD_PRIVATE_INPUT=true`. Cada estudiante debe conservar los permisos que elija en Configuración. El enrutador deja el contexto privado con el proveedor base autorizado si el nuevo proveedor carece de esa habilitación.
 5. GPT-OSS recibe texto. Para imágenes en el despliegue configura un proveedor visual aprobado mediante `ADAM_AI_VISION_PROVIDER`, `ADAM_AI_VISION_MODEL` y `ADAM_AI_VISION_API_KEY`; un endpoint compatible también requiere `ADAM_AI_VISION_BASE_URL` HTTPS. AdamIA combina la evidencia visual con el modelo de texto. Las claves de proveedor quedan en Supabase y el sitio futuro no requiere la computadora del estudiante.
 
@@ -51,7 +51,7 @@ El ensayo con Qwen2.5 local y Supabase real comprobó la creación conjunta de u
 
 ## Desarrollo local con Supabase alojado
 
-La etapa activa usa Vite para la interfaz, Deno para `adam-chat` y llama.cpp para la inferencia en la computadora. Supabase conserva Auth, RLS y la persistencia. La publicación de la interfaz y los proveedores externos quedan aplazados hasta terminar el desarrollo.
+El desarrollo local usa Vite para la interfaz, Deno para `adam-chat` y llama.cpp para la inferencia. Supabase conserva Auth, RLS y la persistencia. Esta modalidad permite verificar ambos subagentes con datos sintéticos y un modelo local. El despliegue actual de Vercel usa el modo presentación.
 
 1. En `.env.local`, usa la URL y la clave publicable de tu proyecto, `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=true`. Solo el chat se redirige al servidor local durante el desarrollo. Las demás consultas del SDK siguen usando Supabase.
 2. Guarda la clave de servidor `sb_secret_…` en `SUPABASE_SECRET_KEY` dentro de `.env.adam-chat.local`, que Git ignora. El backend la usa para reservar intentos y guardar respuestas. La clave publicable de `.env.local` y la sesión del estudiante se usan para leer el contexto con RLS. [Claves del proyecto](https://supabase.com/dashboard/project/ifsckqkuejbgtrjscugh/settings/api-keys)

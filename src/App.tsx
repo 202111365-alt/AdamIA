@@ -1,9 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Calendar } from './calendar';
 import { Layout } from './components';
-import { Dashboard } from './dashboard';
 
+const Dashboard = lazy(() => import('./dashboard').then(module => ({ default: module.Dashboard })));
+const Calendar = lazy(() => import('./calendar').then(module => ({ default: module.Calendar })));
 const Assistant = lazy(() => import('./assistant'));
 const Courses = lazy(() => import('./pages').then(module => ({ default: module.Courses })));
 const CourseDetail = lazy(() => import('./pages').then(module => ({ default: module.CourseDetail })));

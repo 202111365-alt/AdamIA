@@ -19,7 +19,7 @@ export const studyActivities = { practice: 'Repasar y practicar', recall: 'Pract
 type Activity = keyof typeof studyActivities;
 export type StudyBlock = Window & { courseId: string; courseName: string; activity?: Activity };
 
-const advisorInstruction = 'Eres el orientador de AdamIA. Asigna un curso y una actividad por bloque en orden. Prioriza riesgo y fechas próximas. Usa practice o recall, o mock si el alias figura en mockCourses del bloque. Incluye el curso 1 si requireFirst es true. Devuelve solo el JSON assignments.';
+const advisorInstruction = 'Eres el orientador de AdamIA. Asigna un curso y una actividad por bloque en orden. Prioriza riesgo, fechas próximas y descensos del rendimiento. Usa practice o recall, o mock si el alias figura en mockCourses del bloque. Incluye el curso 1 si requireFirst es true. Devuelve solo el JSON assignments.';
 const advisorSchema = (courseCount: number, count: number, includeMock: boolean) => ({
   type: 'object', additionalProperties: false, required: ['assignments'],
   properties: { assignments: { type: 'array', minItems: count, maxItems: count, items: {
@@ -51,18 +51,22 @@ function prioritiesFor(needs: AcademicNeeds) {
 export function findStudyBlocks(needs: AcademicNeeds, windows: Window[], calendar: CalendarEntry[]) {
   const priorities = prioritiesFor(needs);
   const blocks: StudyBlock[] = [];
-  const busy = calendar.map(event => ({ date: event.date, start: minutes(event.time) }));
+  const busy = calendar.map(event => ({
+    date: event.date, start: minutes(event.time) + Number(event.time.split(':')[2] ?? 0) / 60,
+  }));
   if (busy.some(event => !Number.isFinite(event.start))) throw new Error('Horario registrado inválido');
   for (const window of windows) {
     if (!priorities.length || blocks.length === 4) break;
     if (blocks.some(block => block.date === window.date)) continue;
-    const occupied = busy.filter(event => event.date === window.date).sort((a, b) => a.start - b.start);
+    const previousDate = addLocalDays(window.date, -1);
+    const occupied = busy.flatMap(event => event.date === window.date ? [event.start]
+      : event.date === previousDate && event.start > 1380 ? [event.start - 1440] : []).sort((a, b) => a - b);
     let start = window.start;
     let end = window.end;
     for (const event of occupied) {
-      if (event.start >= window.end) break;
-      if (event.start - start >= 25) { end = event.start; break; }
-      start = Math.max(start, event.start + 60);
+      if (event >= window.end) break;
+      if (Math.floor(event) - start >= 25) { end = Math.floor(event); break; }
+      start = Math.max(start, Math.ceil(event + 60));
     }
     if (end - start < 25) continue;
     const ranked = [...priorities].sort((a, b) => {
@@ -97,7 +101,8 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
     && (exam.date > block.date || (exam.date === block.date && minutes(exam.time) >= block.end))) ? [index + 1] : []));
   const decision = await model(advisorInstruction, {
     requireFirst, count: blocks.length,
-    courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult })),
+    courses: courses.map((course, index) => ({ course: index + 1, risk: course.difficult,
+      ...(course.trend && { trend: Math.sign(course.trend.change) }) })),
     blocks: blocks.map((block, index) => ({ minutes: block.end - block.start,
       beforeDeadline: courses.flatMap((course, index) => course.deadlines.some(date => date >= block.date) ? [index + 1] : []),
       ...(mockCourses[index].length > 0 && { mockCourses: mockCourses[index] }) })),

@@ -8,10 +8,12 @@ import { analyzeRisk, defaultRules, statusLabels, validateRecord, validateRules,
 import { findTeacherStudents, teacherRepository } from './repository';
 import { demoTeacherId, demoTeacherRepository } from './demo';
 import { demoTeacherEmail, demoTeacherRoot, signOutDemoTeacher } from './demo-access';
-import { courseHref, courseKey, dataForCourse, rosterEmail, studentHref, summarizeCourses } from './domain';
+import { courseHref, courseKey, dataForCourse, dataForRecords, isSyntheticRoster, rosterEmail, studentHref, summarizeCourses } from './domain';
 import { useTeacherTheme, type TeacherTheme } from './theme';
 import { AccentInput, accentTokens } from '../appearance';
 import TeacherAssistant, { type TeacherAssistantMessage } from './assistant';
+import { CourseActivities, StudentAssessmentHistory } from './coursework';
+import { courseColor } from '../academic/course-colors';
 import './teacher.css';
 
 const riskLabels: Record<Risk, string> = { alto: 'Riesgo alto', medio: 'Riesgo medio', bajo: 'Sin indicadores' };
@@ -110,12 +112,11 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     {error && <button className="button secondary" onClick={() => { setError(''); void refresh().catch(() => setError('No se pudo cargar el portal docente.')); }}>Reintentar</button>}
   </section></main>;
 
-  const records = data.records.filter(row => !course || row.course === course);
-  const ids = new Set(records.map(row => row.id));
-  const alerts = data.alerts.filter(row => ids.has(row.record_id));
-  const active = alerts.filter(row => row.status !== 'resuelto');
-  const courses = [...new Set(data.records.map(row => row.course))].sort();
-  const selectedData = { ...data, records, alerts, followups: data.followups.filter(row => alerts.some(alert => alert.id === row.alert_id)) };
+  const sharedRecords = data.records.filter(row => row.academic_class_id);
+  const activeData = sharedRecords.length ? dataForRecords(data, sharedRecords) : data;
+  const selectedData = course ? dataForRecords(activeData, activeData.records.filter(row => row.course === course)) : activeData;
+  const active = selectedData.alerts.filter(row => row.status !== 'resuelto');
+  const courses = [...new Set(activeData.records.map(row => row.course))].sort();
   const navItems = [
     { path: '', label: 'Inicio', icon: LayoutDashboard }, { path: '/cursos', label: 'Mis cursos', icon: BookOpen },
     { path: '/alertas', label: 'Alertas de riesgo', icon: Bell }, { path: '/seguimiento', label: 'Seguimiento', icon: ClipboardList },
@@ -141,7 +142,6 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
     <a className="skip-link" href="#teacher-content">Saltar al contenido</a>
     <aside className="teacher-sidebar">
       <Link className="brand" to={root}><span className="brand-mark"><BrandMark/></span><span><strong>ADAM <span>IA</span></strong><small>Portal docente</small></span></Link>
-      <span className="teacher-eyebrow">Gestión académica</span>
       <nav aria-label="Navegación docente">{navLinks}</nav>
       <div className="sidebar-footer teacher-institution"><div className="institution-mark">URP</div><div><strong>Universidad Ricardo Palma</strong><small>{demo ? 'Cuenta de prueba' : 'Servicios académicos'}</small></div></div>
       <button className="teacher-logout" onClick={logout}><LogOut size={17}/> Cerrar sesión</button>
@@ -168,16 +168,18 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
         {notice && <div className="teacher-success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar aviso">×</button></div>}
         <Routes>
           <Route index element={<Overview data={selectedData} root={root}/>}/>
-          <Route path="cursos" element={<TeacherCourses data={data} root={root} pending={pending} onSave={saveRecord}/>}/>
-          <Route path="cursos/:courseKey" element={<CourseStudents data={data} root={root} pending={pending} onSave={saveRecord}/>}/>
-          <Route path="cursos/:courseKey/alertas" element={<CourseStudents data={data} root={root} pending={pending} onSave={saveRecord} section="alertas"/>}/>
-          <Route path="cursos/:courseKey/seguimiento" element={<CourseStudents data={data} root={root} pending={pending} onSave={saveRecord} section="seguimiento"/>}/>
+          <Route path="cursos" element={<TeacherCourses data={activeData} root={root} pending={pending} onSave={saveRecord}/>}/>
+          <Route path="gestion" element={<Navigate to={root + '/cursos'} replace/>}/>
+          <Route path="cursos/:courseKey" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh}/>}/>
+          <Route path="cursos/:courseKey/actividades" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh} section="actividades"/>}/>
+          <Route path="cursos/:courseKey/alertas" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh} section="alertas"/>}/>
+          <Route path="cursos/:courseKey/seguimiento" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh} section="seguimiento"/>}/>
           <Route path="cursos/:courseKey/estudiantes/:id" element={<StudentDetail data={data} root={root} pending={pending} onSave={saveRecord} onFollowup={saveFollowup}/>}/>
           <Route path="estudiantes" element={<Navigate to={root + '/cursos'} replace/>}/>
           <Route path="estudiantes/:id" element={<LegacyStudentLink data={data} root={root}/>}/>
           <Route path="alertas" element={<Alerts data={selectedData} root={root}/>}/>
           <Route path="seguimiento" element={<Followups data={selectedData} root={root}/>}/>
-          <Route path="asistente" element={<TeacherAssistant data={data} root={root} demo={demo} messages={assistantMessages} setMessages={setAssistantMessages}/>}/>
+          <Route path="asistente" element={<TeacherAssistant data={activeData} root={root} demo={demo} messages={assistantMessages} setMessages={setAssistantMessages}/>}/>
           <Route path="parametros" element={<Rules rules={data.rules} pending={pending} onSave={saveRules}/>}/>
           <Route path="configuracion" element={<div className="teacher-flow">
             <Heading title="Configuración" description="Personaliza la apariencia de tu portal docente."><Link className="button secondary" to={demo ? '/cuenta?desde=demo' : '/cuenta?desde=docente'}>Cuenta y contraseña</Link></Heading>
@@ -240,12 +242,14 @@ function Overview({ data, root }: { data: TeacherData; root: string }) {
 
 type RecordInput = Omit<StudentRecord, 'teacher_id' | 'updated_at'>;
 type SaveRecord = (input: RecordInput) => Promise<boolean>;
-function RecordForm({ record, fixedCourse, pending, onSave, onCancel }: { record?: StudentRecord; fixedCourse?: string; pending: boolean; onSave: SaveRecord; onCancel: () => void }) {
+function RecordForm({ record, fixedCourse, fixedClassId, pending, onSave, onCancel }: { record?: StudentRecord; fixedCourse?: string; fixedClassId?: string | null; pending: boolean; onSave: SaveRecord; onCancel: () => void }) {
+  const academicClassId = record?.academic_class_id ?? fixedClassId;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const ok = await onSave({ id: record?.id || crypto.randomUUID(), name: String(form.get('name')).trim(), email: record?.email ?? String(form.get('email')).trim().toLowerCase(),
-      course: fixedCourse || String(form.get('course')).trim(), grade: form.get('grade') === '' ? null : Number(form.get('grade')), sessions: Number(form.get('sessions')),
+      course: fixedCourse || String(form.get('course')).trim(), academic_class_id: academicClassId,
+      grade: academicClassId ? record?.grade ?? null : form.get('grade') === '' ? null : Number(form.get('grade')), sessions: Number(form.get('sessions')),
       absences: Number(form.get('absences')), late: Number(form.get('late')) });
     if (ok) onCancel();
   }
@@ -254,7 +258,8 @@ function RecordForm({ record, fixedCourse, pending, onSave, onCancel }: { record
       <label>Nombre completo<input name="name" required maxLength={120} defaultValue={record?.name}/></label>
       <label>Correo institucional<input name="email" type="email" required maxLength={254} placeholder="estudiante@urp.edu.pe" defaultValue={record && rosterEmail(record)} readOnly={Boolean(record)}/></label>
       <label className="teacher-form-wide">Curso y sección<input name="course" required maxLength={120} placeholder="Ej. Estadística · Grupo 03" defaultValue={fixedCourse || record?.course} readOnly={Boolean(fixedCourse)}/></label>
-      <label>Nota actual (0–20)<input name="grade" type="number" min="0" max="20" step="0.01" placeholder="Sin evaluar" defaultValue={record?.grade ?? ''}/></label>
+      {academicClassId ? <label>Promedio actual<input readOnly value={record?.grade ?? 'Sin evaluar'}/></label>
+        : <label>Nota actual (0–20)<input name="grade" type="number" min="0" max="20" step="0.01" placeholder="Sin evaluar" defaultValue={record?.grade ?? ''}/></label>}
       <label>Clases dictadas<input name="sessions" type="number" required min="0" max="1000" defaultValue={record?.sessions ?? 0}/></label>
       <label>Faltas<input name="absences" type="number" required min="0" max="1000" defaultValue={record?.absences ?? 0}/></label>
       <label>Tardanzas<input name="late" type="number" required min="0" max="1000" defaultValue={record?.late ?? 0}/></label>
@@ -268,10 +273,10 @@ function TeacherCourses({ data, root, pending, onSave }: { data: TeacherData; ro
   const courses = summarizeCourses(data);
   const visible = courses.filter(course => course.name.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="teacher-flow">
-    <Heading title="Mis cursos" description="Consulta el padrón, las notas y la asistencia por curso."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
+    <Heading title="Mis cursos" description="Consulta el padrón, las notas y la asistencia por curso.">{!data.records.some(record => record.academic_class_id) && <button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button>}</Heading>
     {adding && <RecordForm pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
     <div className="teacher-courses-toolbar"><label className="teacher-search"><Search size={18}/><input aria-label="Buscar curso" value={search} placeholder="Buscar un curso o sección…" onChange={event => setSearch(event.target.value)}/></label><span>{courses.length} {courses.length === 1 ? 'curso' : 'cursos'}</span></div>
-    <div className="teacher-courses-grid">{visible.map((course, index) => <Link className={`card teacher-course-card course-color-${index % 3}`} to={courseHref(root, course.name)} key={course.key}>
+    <div className="teacher-courses-grid">{visible.map((course, index) => <Link className={`card teacher-course-card course-color-${index % 3}`} style={{ '--course-color': courseColor(course.name) } as CSSProperties} to={courseHref(root, course.name)} key={course.key}>
       <div className="teacher-course-card-top"><span className="teacher-course-symbol"><BookOpen size={26}/></span><span className="teacher-course-label">ESPACIO DEL CURSO</span></div>
       <h2>{course.name}</h2><p>Estudiantes y acompañamiento académico</p>
       <dl className="teacher-course-stats"><div><dt>Estudiantes</dt><dd>{course.students}</dd></div><div><dt>Alertas activas</dt><dd>{course.activeAlerts}</dd></div><div><dt>Promedio</dt><dd>{course.average === null ? '—' : course.average.toFixed(1)}<small>/20</small></dd></div></dl>
@@ -281,17 +286,29 @@ function TeacherCourses({ data, root, pending, onSave }: { data: TeacherData; ro
   </div>;
 }
 
-function CourseStudents({ data, root, pending, onSave, section = 'estudiantes' }: { data: TeacherData; root: string; pending: boolean; onSave: SaveRecord; section?: 'estudiantes' | 'alertas' | 'seguimiento' }) {
+function CourseStudents({ data, root, pending, onSave, refresh, section = 'estudiantes' }: {
+  data: TeacherData; root: string; pending: boolean; onSave: SaveRecord; refresh: () => Promise<void>;
+  section?: 'estudiantes' | 'actividades' | 'alertas' | 'seguimiento';
+}) {
   const { courseKey: key = '' } = useParams();
   const courseData = dataForCourse(data, key);
   const name = courseData.records[0]?.course.trim();
   if (!name) return <Empty>Este curso no está disponible. <Link className="text-link" to={root + '/cursos'}>Volver a mis cursos</Link></Empty>;
   const href = courseHref(root, name);
+  const classId = courseData.records.find(record => record.academic_class_id)?.academic_class_id;
+  if (section === 'actividades' && !classId) return <Navigate to={href} replace/>;
   return <div className="teacher-flow">
     <nav className="teacher-course-breadcrumb" aria-label="Ubicación en mis cursos"><Link className="text-link" to={root + '/cursos'}>Mis cursos</Link><span>/</span><span>{name}</span></nav>
-    <nav className="teacher-course-tabs" aria-label="Secciones del curso"><NavLink end to={href}><Users size={16}/>Estudiantes</NavLink><NavLink to={href + '/alertas'}><Bell size={16}/>Alertas del curso</NavLink><NavLink to={href + '/seguimiento'}><ClipboardList size={16}/>Seguimiento</NavLink></nav>
-    {section === 'estudiantes' ? <Students key={key} data={courseData} courseName={name} root={root} pending={pending} onSave={onSave}/>
-      : section === 'alertas' ? <Alerts key={key} data={courseData} root={root}/> : <Followups data={courseData} root={root}/>}
+    <nav className="teacher-course-tabs" aria-label="Secciones del curso"><NavLink end to={href}><Users size={16}/>Estudiantes</NavLink>
+      {classId && <NavLink to={href + '/actividades'}><ClipboardList size={16}/>Publicaciones y notas</NavLink>}
+      <NavLink to={href + '/alertas'}><Bell size={16}/>Alertas del curso</NavLink><NavLink to={href + '/seguimiento'}><ClipboardList size={16}/>Seguimiento</NavLink></nav>
+    {section === 'estudiantes' && <Students key={key} data={courseData} courseName={name} root={root} pending={pending} onSave={onSave}/>}
+    {section === 'actividades' && classId && <>
+      <Heading title={name} description="Publica tareas, exámenes y materiales. Registra las evaluaciones del curso."/>
+      <CourseActivities key={classId} course={{ id: classId, name }} records={courseData.records} root={root} refresh={refresh}/>
+    </>}
+    {section === 'alertas' && <Alerts key={key} data={courseData} root={root}/>}
+    {section === 'seguimiento' && <Followups data={courseData} root={root}/>}
   </div>;
 }
 
@@ -325,9 +342,10 @@ function Students({ data, courseName, root, pending, onSave }: { data: TeacherDa
     ? matches.has(row.id) : row.name.toLowerCase().includes(query) || rosterEmail(row).toLowerCase().includes(query)))
     && (!level || analyzeRisk(row, data.rules).level === level));
   return <div className="teacher-flow"><Heading title={courseName} description="Padrón, calificaciones y asistencia del curso."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
-    {adding && <RecordForm fixedCourse={courseName} pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
+    {adding && <RecordForm fixedCourse={courseName} fixedClassId={data.records.find(row => row.academic_class_id)?.academic_class_id}
+      pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
     <section className="card"><div className="teacher-table-toolbar"><label className="teacher-search"><Search size={18}/><input aria-label="Buscar estudiante" placeholder="Buscar por nombre o correo…" value={search} onChange={event => setSearch(event.target.value)}/></label><select aria-label="Filtrar por riesgo" value={level} onChange={event => setLevel(event.target.value)}><option value="">Todos los niveles</option><option value="alto">Riesgo alto</option><option value="medio">Riesgo medio</option><option value="bajo">Sin indicadores</option></select><span>{rows.length} registros</span></div>
-      <div className="teacher-table-wrap"><table className="teacher-table"><thead><tr><th>Estudiante</th><th>Nota</th><th>Faltas</th><th>Tardanzas</th><th>Riesgo</th><th><span className="sr-only">Detalle</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><Link className="teacher-person" to={studentHref(root, row)}><span className="teacher-initials">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{rosterEmail(row)}</small></span></Link></td><td><strong>{row.grade ?? '—'}</strong><small className="teacher-cell-note">/ 20</small></td><td>{row.absences} / {row.sessions}<small className="teacher-cell-note">{row.sessions ? Math.round(row.absences / row.sessions * 100) : 0} %</small></td><td>{row.late}</td><td><RiskBadge level={analyzeRisk(row, data.rules).level}/></td><td><Link className="text-link" to={studentHref(root, row)}>Ver ficha</Link></td></tr>)}</tbody></table></div>
+      <div className="teacher-table-wrap"><table className="teacher-table"><thead><tr><th>Estudiante</th><th>Nota</th><th>Faltas</th><th>Tardanzas</th><th>Riesgo</th><th><span className="sr-only">Detalle</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><Link className="teacher-person" to={studentHref(root, row)}><span className="teacher-initials">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{isSyntheticRoster(row.email) ? 'Registro sintético' : rosterEmail(row)}</small></span></Link></td><td><strong>{row.grade ?? '—'}</strong><small className="teacher-cell-note">/ 20</small></td><td>{row.absences} / {row.sessions}<small className="teacher-cell-note">{row.sessions ? Math.round(row.absences / row.sessions * 100) : 0} %</small></td><td>{row.late}</td><td><RiskBadge level={analyzeRisk(row, data.rules).level}/></td><td><Link className="text-link" to={studentHref(root, row)}>Ver ficha</Link></td></tr>)}</tbody></table></div>
       {!rows.length && <Empty>{data.records.length ? 'No se encontraron estudiantes con estos filtros.' : 'Registra el primer estudiante para comenzar el análisis.'}</Empty>}</section>
   </div>;
 }
@@ -367,6 +385,7 @@ function StudentDetail({ data, root, pending, onSave, onFollowup }: { data: Teac
     <Heading title={record.name} description={`${rosterEmail(record)} · ${record.course}`}><button className="button secondary" onClick={() => setEditing(!editing)}>Actualizar datos</button></Heading>
     {editing && <RecordForm key={record.id} record={record} pending={pending} onSave={onSave} onCancel={() => setEditing(false)}/>}
     <div className="teacher-detail-metrics">{[['Nota actual', record.grade === null ? 'Sin evaluar' : `${record.grade} / 20`], ['Faltas', `${record.absences} de ${record.sessions} clases`], ['Tardanzas', record.late], ['Asistencia puntual', `${Math.max(0, record.sessions - record.absences - record.late)} clases`]].map(([label, value]) => <div className="card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+    {record.academic_class_id && <StudentAssessmentHistory key={record.id} classId={record.academic_class_id} recordId={record.id}/>}
     <section className="card teacher-analysis"><div><span className="teacher-eyebrow">ANÁLISIS ACTUAL</span><h2>Señales que orientan tu apoyo</h2><p>Actualizado: {dateTime(record.updated_at)}</p></div><RiskBadge level={risk.level}/>
       <ul>{risk.reasons.length ? risk.reasons.map(reason => <li key={reason}>{reason}</li>) : <li>No se detectaron señales con los datos disponibles.{record.grade === null && ' Todavía no se ha registrado una nota.'}</li>}</ul>
       {alert && <div className="teacher-analysis-status">Estado de atención <StatusBadge status={alert.status}/>{alert.status === 'resuelto' && risk.level !== 'bajo' && <p>El docente cerró el caso; los indicadores académicos todavía muestran riesgo.</p>}</div>}

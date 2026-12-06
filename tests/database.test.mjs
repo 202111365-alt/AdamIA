@@ -152,12 +152,12 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   assert.equal(await decide(gradeDraft, true), 'stale');
   assert.equal(Number((await db.query('select score from public.adam_grades where id = $1', [grade])).rows[0].score), 16);
 
-  const coreBatch = async actions => {
+  const coreBatch = async (actions, study_schedule) => {
     await as('authenticated', identities.first);
     const message = (await db.query('select public.adam_add_message($1, $2) as entry', [thread, 'Lote de prueba'])).rows[0].entry;
     await as('service_role');
     assert.equal((await db.query('select public.adam_claim_ai($1,$2) as result', [identities.first, message.messageId])).rows[0].result, 'claimed');
-    assert.equal(await finishChat(message.messageId, { kind: 'core.batch', actions }), true);
+    assert.equal(await finishChat(message.messageId, { kind: 'core.batch', actions, study_schedule }), true);
     await as('authenticated', identities.first);
     return (await db.query("select id from public.adam_chat_proposals where kind = 'core.batch' and status = 'pending'")).rows[0].id;
   };
@@ -195,6 +195,17 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
   await db.query("update public.adam_tasks set priority = 'Baja' where id = $1", [coreTask]);
   assert.equal(await decide(staleBatch, true), 'stale');
   assert.equal((await db.query("select id from public.adam_memories where title = 'Revertir Core'")).rows.length, 0);
+
+  await db.query('update public.adam_preferences set chat_academic = true');
+  const { previous_day, plan_day } = (await db.query(`select
+    ((now() at time zone 'America/Lima')::date + 1)::text as previous_day,
+    ((now() at time zone 'America/Lima')::date + 2)::text as plan_day`)).rows[0];
+  const overnight = await coreBatch([createCore('event', {
+    course_id: course, title: 'Bloque nocturno', type: 'Estudio', date: plan_day, time: '00:30',
+  })], [{ date: plan_day, start: '00:30', end: '01:00' }]);
+  await db.query(`insert into public.adam_events(course_id,title,date,time,type) values ($1,'Clase nocturna',$2,'23:30:30','Clase')`, [course, previous_day]);
+  assert.equal(await decide(overnight, true), 'stale');
+  assert.equal((await db.query("select id from public.adam_events where title = 'Bloque nocturno'")).rows.length, 0);
 
   await as('authenticated', identities.second);
   for (const table of ['preferences', 'courses', 'tasks', 'events', 'resources', 'grades', 'study_sessions', 'reminders', 'threads', 'messages', 'memories']) {

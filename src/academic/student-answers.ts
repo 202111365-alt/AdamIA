@@ -61,13 +61,18 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
   }
   const scope = selected || named.length ? new Set(courses.map(course => course.id)) : null;
   const courseLabel = (id?: string) => data.courses.find(course => course.id === id)?.name;
+  const assignments = (data.classPosts ?? []).flatMap(post => {
+    const course = data.courses.find(item => item.academicClassId === post.academic_class_id);
+    return course && post.kind === 'task' && post.due_on ? [{ title: post.title, courseId: course.id, due: post.due_on, priority: null }] : [];
+  });
+  const pendingTasks = [...data.tasks.filter(task => task.status !== 'Completada'), ...assignments];
   const items: string[] = [];
 
   function studyAdvice(entry?: (typeof ranked)[number]) {
     if (!entry) return 'Empieza por revisar qué evaluación viene primero y pide a tu docente los criterios de la próxima entrega.';
     const { course, score } = entry;
     const unit = course.units?.[0];
-    const task = data.tasks.filter(item => item.courseId === course.id && item.status !== 'Completada' && item.due >= today)
+    const task = pendingTasks.filter(item => item.courseId === course.id && item.due >= today)
       .sort((a, b) => a.due.localeCompare(b.due))[0];
     const exam = data.events.filter(item => item.courseId === course.id && item.type === 'Examen' && item.date >= today)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -106,11 +111,12 @@ export function studentDataAnswer(data: AppData, question: string, selectedCours
 
   if (tasks) {
     const priority = { Alta: 0, Media: 1, Baja: 2 };
-    const pending = data.tasks.filter(task => task.status !== 'Completada' && (!scope || scope.has(task.courseId)))
-      .sort((a, b) => a.due.localeCompare(b.due) || priority[a.priority] - priority[b.priority]);
+    const order = (task: typeof pendingTasks[number]) => task.priority === null ? 1 : priority[task.priority];
+    const pending = pendingTasks.filter(task => !scope || scope.has(task.courseId))
+      .sort((a, b) => a.due.localeCompare(b.due) || order(a) - order(b));
     items.push(pending.length ? [
       `Empieza por ${pending[0].title}. ${pending[0].due < today ? 'Su fecha de entrega ya pasó.' : `Se entrega el ${dateLabel(pending[0].due)}.`}`,
-      ...pending.slice(0, 5).map((task, index) => `${index + 1}. ${task.title}${courseLabel(task.courseId) ? ` · ${courseLabel(task.courseId)}` : ''} · ${dateLabel(task.due)}${task.due < today ? ' (vencida)' : ''} · prioridad ${task.priority.toLowerCase()}.`),
+      ...pending.slice(0, 5).map((task, index) => `${index + 1}. ${task.title}${courseLabel(task.courseId) ? ` · ${courseLabel(task.courseId)}` : ''} · ${dateLabel(task.due)}${task.due < today ? ' (vencida)' : ''} · ${task.priority === null ? 'asignada por el docente' : `prioridad ${task.priority.toLowerCase()}`}.`),
       pending.length > 5 ? `Mostrando 5 de ${pending.length} tareas pendientes.` : '',
     ].filter(Boolean).join('\n') : 'No tienes tareas pendientes en el contexto seleccionado.');
   }

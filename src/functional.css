@@ -46,8 +46,6 @@
 .data-notice { margin-bottom: 12px; }
 .data-notice .icon-button { margin-left: auto; }
 .resource-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
-.grade-row > span:first-child { flex: 1; }
-.simulation-result { display: grid; gap: 7px; margin-top: 16px; }
 .notification-row .icon-button { margin-left: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .auth-card .notice { animation: auth-entry 160ms ease-out both; }
@@ -64,6 +62,12 @@
 .conversation-message.user { background: var(--accent-soft); margin-left: min(6vw, 42px); }
 .conversation-message.assistant { background: var(--surface-raised); margin-right: min(6vw, 42px); }
 .conversation-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.agent-execution { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.agent-execution summary { width: fit-content; max-width: 100%; color: var(--accent-text); font-size: 13px; font-weight: 650; cursor: pointer; }
+.agent-execution-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.agent-execution code { overflow-wrap: anywhere; }
+.agent-execution-steps { display: grid; gap: 10px; padding-inline-start: 20px; margin-block: 10px 0; font-size: 13px; }
+.agent-execution-steps small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .assistant-status { font-size: 12px; color: var(--muted); padding: 0 0 8px; }
 .assistant-utilities { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 8px; }
 .assistant-drop { position: relative; min-width: 0; }
@@ -106,3 +110,16 @@
 @media (max-width: 345px) {
   .assistant-page .page-heading h1 { font-size: 29px; }
 }
+.grade-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin: 12px 0 20px; }
+.grade-overview dt, .grade-list small { color: var(--muted); font-size: 12px; }
+.grade-overview dd { margin: 4px 0 0; font-weight: 650; }
+.grade-list { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.grade-list :is(th, td) { padding: 10px 6px; text-align: left; border-bottom: 1px solid var(--border); }
+.grade-list small { display: block; margin-top: 3px; }
+.grade-list td { white-space: nowrap; }
+.grade-progress { margin-bottom: 12px; }
+@media (max-width: 520px) {
+  .grades-picker { display: grid; width: 100%; }
+  .grades-picker select { min-width: 0; }
+}
+.course-posts p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -14,9 +14,15 @@ export function academicDataPort(db: SupabaseClient, owner: string): AcademicDat
     async snapshot({ courseId, question }) {
       return (await academicContext(db, owner, courseId, question)).facts;
     },
-    calendar(start, end) {
-      return read<CalendarEntry[]>(db.from('adam_events').select('date,time').eq('user_id', owner)
-        .gte('date', start).lte('date', end).order('date').order('time').order('id').limit(501));
+    async calendar(start, end) {
+      const [personal, official] = await Promise.all([
+        read<CalendarEntry[]>(db.from('adam_events').select('date,time').eq('user_id', owner)
+          .gte('date', start).lte('date', end).order('date').order('time').order('id').limit(501)),
+        db.rpc('adam_student_exam_calendar', { first_day: start, last_day: end }).order('event_date').order('event_time').limit(501),
+      ]);
+      if (official.error && official.error.code !== 'PGRST202') throw official.error;
+      const exams = (official.data ?? []) as { event_date: string; event_time: string }[];
+      return [...personal, ...exams.map(exam => ({ date: exam.event_date, time: exam.event_time }))].slice(0, 501);
     },
   };
 }

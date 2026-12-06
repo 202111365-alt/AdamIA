@@ -132,7 +132,7 @@ function Workspace() {
             <kbd className="search-shortcut" aria-hidden="true">Ctrl K</kbd>
           </div>
           <button className="icon-button theme-button" disabled={pending} aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
-          <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
+          <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length || alerts.upcoming.length || alerts.announcements.length) && <i/>}</button>
           <SessionMenu initials={initials}/>
         </div>
       </header>
@@ -288,9 +288,9 @@ export function SectionHead({ icon: Icon, title, detail, action }: { icon?: Luci
   </div>{action}</div>;
 }
 
-export function ProgressBar({ value, label = 'Avance' }: { value: number; label?: string }) {
+export function ProgressBar({ value, label = 'Avance', color }: { value: number; label?: string; color?: string }) {
   const percentage = Math.max(0, Math.min(100, value));
-  return <div className="progress-track" role="progressbar" aria-label={label} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percentage}%` }}/></div>;
+  return <div className="progress-track" role="progressbar" aria-label={label} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percentage}%`, backgroundColor: color }}/></div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -359,7 +359,17 @@ function Notifications({ alerts, onClose }: { alerts: ReturnType<typeof useAcade
       {alerts.deliveries.map(task => <Link key={task.id} className="row notification-row" to={`/tareas?tarea=${task.id}`} onClick={onClose}>
         <span className="notice-row-icon" aria-hidden="true"><CalendarDays size={17}/></span><span><strong>{task.title}</strong><small>{statusOf(task) === 'Vencida' ? 'Vencida' : 'Próxima entrega'} · {formatDate(task.due)}</small></span><ArrowRight size={17}/>
       </Link>)}
-      {!alerts.deliveries.length && !alerts.reminders.length && <Empty>No tienes avisos pendientes.</Empty>}
+      {alerts.upcoming.map(event => <Link key={event.id} className="row notification-row"
+        to={event.type === 'Tarea' ? `/tareas?asignada=${event.id}` : `/calendario?fecha=${event.date}`} onClick={onClose}>
+        <span className="notice-row-icon" aria-hidden="true"><CalendarDays size={17}/></span><span><strong>{event.title}</strong><small>{event.type} del docente · {formatDate(event.date)}</small></span><ArrowRight size={17}/>
+      </Link>)}
+      {alerts.announcements.map(post => {
+        const course = data.courses.find(item => item.academicClassId === post.academic_class_id);
+        return course && <Link key={post.id} className="row notification-row" to={`/cursos/${course.id}`} onClick={onClose}>
+          <span className="notice-row-icon" aria-hidden="true"><Bell size={17}/></span><span><strong>{post.title}</strong><small>Anuncio docente · {course.name}</small></span><ArrowRight size={17}/>
+        </Link>;
+      })}
+      {!alerts.deliveries.length && !alerts.reminders.length && !alerts.upcoming.length && !alerts.announcements.length && <Empty>No tienes avisos pendientes.</Empty>}
     </> : <Empty>Los avisos están desactivados en tu perfil.</Empty>}
     <Link className="button secondary" to="/configuracion" onClick={onClose}>Preferencias</Link>
   </Modal>;

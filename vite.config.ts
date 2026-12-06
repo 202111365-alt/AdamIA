@@ -8,8 +8,23 @@ export default defineConfig(({ mode }) => {
   if (key && !isPublicSupabaseKey(key)) {
     throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY debe ser una clave publicable o anon. No se generó el bundle.');
   }
-  if (Object.keys(env).some(name => /^VITE_.*(?:SERVICE_ROLE|SECRET|AI_API_KEY|OPENAI_API_KEY)/i.test(name))) {
+  if (Object.keys(env).some(name => /^VITE_.*(?:SERVICE_ROLE|SECRET|API_KEY|PRIVATE_KEY|PASSWORD|TOKEN)/i.test(name))) {
     throw new Error('Quita las variables privadas con prefijo VITE_ antes de compilar.');
   }
-  return { plugins: [react()] };
+  if (process.env.VERCEL === '1' && env.VITE_SUPABASE_URL) {
+    const url = new URL(env.VITE_SUPABASE_URL);
+    if (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+      throw new Error('VITE_SUPABASE_URL debe ser el origen HTTPS del proyecto publicado.');
+    }
+  }
+  return {
+    plugins: [react()],
+    build: {
+      rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'three-core', test: /[\\/]three[\\/]build[\\/]three\.core\.js$/, includeDependenciesRecursively: false },
+        { name: 'three-renderer', test: /[\\/]three[\\/]build[\\/]three\.module\.js$/, includeDependenciesRecursively: false },
+      ] } } },
+    },
+  };
 });

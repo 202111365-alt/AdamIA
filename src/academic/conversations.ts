@@ -3,7 +3,7 @@ import { readPages, readResult } from '../supabase-data';
 import type { Message, Thread } from '../types';
 
 type ThreadRow = { id: string; title: string; created_at: string; adam_messages?: { created_at: string }[] };
-type MessageRow = { id: string; thread_id: string; role: Message['role']; content: string; created_at: string };
+type MessageRow = { id: string; thread_id: string; role: Message['role']; content: string; created_at: string; agent_execution?: Message['agentExecution'] | null };
 export type SavedMessage = { threadId: string; messageId: string };
 
 function db() {
@@ -22,9 +22,17 @@ export async function listThreads(): Promise<Thread[]> {
 }
 
 export async function listMessages(threadId: string): Promise<Message[]> {
-  const rows = await readPages<MessageRow>((from, to) => db().from('adam_messages').select('id,thread_id,role,content,created_at')
+  const columns = 'id,thread_id,role,content,created_at';
+  const load = (select: string) => readPages<MessageRow>((from, to) => db().from('adam_messages').select(select)
     .eq('thread_id', threadId).order('created_at').order('id').range(from, to));
-  return rows.map(({ id, thread_id, role, content, created_at }) => ({ id, threadId: thread_id, role, content, createdAt: created_at }));
+  const rows = await load(`${columns},agent_execution`).catch((error: { code?: string; message?: string }) => {
+    if (error.code !== '42703' || !error.message?.includes('agent_execution')) throw error;
+    return load(columns);
+  });
+  return rows.map(({ id, thread_id, role, content, created_at, agent_execution }) => ({
+    id, threadId: thread_id, role, content, createdAt: created_at,
+    ...(role === 'assistant' && agent_execution && { agentExecution: agent_execution }),
+  }));
 }
 
 export function addMessage(threadId: string | null, content: string) {

@@ -11,6 +11,8 @@ Configura el proyecto con `.env.example` y sigue las [instrucciones de Supabase 
 
 Con Node.js 24, ejecuta `npx playwright install chromium` y `npm run test:browser` para verificar ambos portales en un navegador con datos de prueba.
 
+La [arquitectura multiagente](docs/ARQUITECTURA-MULTIAGENTE.md) reúne el flujo de diagnóstico y planificación, el recorrido de demostración, las mediciones y el estado de Vercel. Para usar el proveedor de IA local sigue la [configuración de Deno y del modelo](docs/ASISTENTE-IA.md#desarrollo-local-con-supabase-alojado).
+
 La [documentación de la interfaz](docs/interfaz.md) describe la navegación, las preferencias de apariencia, el mapa de cursos y las comprobaciones de esta rama.
 
 El portal docente usa Supabase para asignar cursos y actualizar las notas que consulta cada estudiante. Ambos portales admiten acceso con contraseña o con un código por correo. [Activar el portal docente y las asignaciones](docs/PORTAL-DOCENTE.md).

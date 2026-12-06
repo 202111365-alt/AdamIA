@@ -22,7 +22,9 @@ export type ChatProposal = { id: string; message_id: string; thread_id: string; 
 );
 
 export async function chatCapabilities() {
-  const result = await supabase?.functions.invoke<ChatCapabilities>('adam-chat', { method: 'GET' });
+  const result = await supabase?.functions.invoke<ChatCapabilities>('adam-chat', {
+    method: 'GET', signal: AbortSignal.timeout(6000),
+  });
   return result && !result.error ? result.data : null;
 }
 

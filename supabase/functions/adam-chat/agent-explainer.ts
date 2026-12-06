@@ -22,7 +22,7 @@ const explainerSchema = (options: Focus[][]) => ({
 });
 
 function explanationCourses(needs: AcademicNeeds) {
-  const relevant = needs.courses.filter(course => course.difficult || course.deadlines.length);
+  const relevant = needs.courses.filter(course => course.difficult || course.deadlines.length || course.trend?.change);
   return (relevant.length ? relevant : needs.courses).slice(0, 5);
 }
 
@@ -58,7 +58,9 @@ export function explainAcademicNeeds(snapshot: AcademicSnapshot, needs: Academic
     const outcome = course.outcome;
     const note = outcome?.promedioEvaluado == null ? 'sin notas registradas' :
       `${outcome.promedioEvaluado}/20 con ${outcome.pesoEvaluado} % evaluado, meta ${outcome.meta}/20. ${outcome.resumenMeta}`;
-    return `• ${course.name} · ${note}${course.difficult ? ' Prioridad académica.' : ''}${focus ? ` ${guidance[focus]}` : ''}`;
+    const absences = course.attendance ? ` Faltas registradas: ${course.attendance.absences} de ${course.attendance.sessions} clases.` : '';
+    const trend = course.trend ? ` Último registro: ${course.trend.latest}/20 frente a ${course.trend.before}/20 de promedio anterior.` : '';
+    return `• ${course.name} · ${note}${trend}${absences}${course.difficult ? ' Prioridad académica.' : ''}${focus ? ` ${guidance[focus]}` : ''}`;
   });
   return [
     courses.length ? 'Diagnóstico según tus datos académicos registrados' : 'Todavía no tienes cursos registrados para analizar.',
@@ -81,6 +83,7 @@ export async function runExplainer(snapshot: AcademicSnapshot, needs: AcademicNe
   }
   const decision = await model(explainerInstruction, { count: courses.length, courses: courses.map((course, index) => ({
     course: index + 1, risk: course.difficult, deadlines: course.deadlines.length, focus: options[index],
+    ...(course.trend && { trend: Math.sign(course.trend.change) }),
   })) }, explainerSchema(options));
   const selection = parseExplanation(decision.output, options);
   return { answer: explainAcademicNeeds(snapshot, needs, selection ?? undefined),

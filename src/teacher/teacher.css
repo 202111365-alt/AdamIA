@@ -15,6 +15,7 @@
 .teacher-course-symbol {display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:13px;color:var(--accent-text);background:var(--accent-soft)}
 .course-color-1 .teacher-course-symbol {color:var(--cyan);background:var(--cyan-bg)}
 .course-color-2 .teacher-course-symbol {color:var(--violet);background:var(--violet-bg)}
+.teacher-course-card[style*="--course-color"] .teacher-course-symbol {color:var(--course-color);background:color-mix(in srgb,var(--course-color) 15%,var(--surface))}
 .teacher-course-label {font-size:10px;letter-spacing:.08em;color:var(--subtle)}
 .teacher-course-card h2 {font-size:25px;line-height:1.2;overflow-wrap:anywhere}
 .teacher-course-card > p {color:var(--muted);font-size:13px;line-height:1.6}

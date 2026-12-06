@@ -36,5 +36,4 @@ export interface AppData {
   recommendations?: import('./academic/shared-coursework').Recommendation[];
   studyHours: number;
   weekly: number[];
-  gradeHistory: { label: string; value: number }[];
 }

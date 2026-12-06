@@ -101,4 +101,25 @@ test('el mismo curso publica actividades, protege notas y prepara planes con la 
     JSON.stringify([{ date: soon, start, end }])]))[0].available;
   assert.equal(await valid('18:00', '18:45'), false);
   assert.equal(await valid('19:00', '19:45'), true);
+
+  await as('authenticated', professor);
+  const [{ id: synthetic }] = await query(`insert into adam_teacher_records(academic_class_id,name,email,course) values
+    ($1,'Registro sintético','adamia.fixture.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@urp.edu.pe','Arquitectura demo') returning id`, [course]);
+  const [{ id: unverified }] = await query(`insert into adam_teacher_records(academic_class_id,name,email,course) values
+    ($1,'Registro por verificar','por-verificar@urp.edu.pe','Arquitectura demo') returning id`, [course]);
+  const syntheticScore = value => query('select adam_save_assessment_score($1,$2,$3) as id', [assessment, synthetic, value]);
+  const syntheticInitial = await syntheticScore(15);
+  assert.deepEqual(await syntheticScore(9), syntheticInitial);
+  assert.equal(Number((await query('select score from adam_scores_for_teacher($1) where record_id=$2', [course, synthetic]))[0].score), 9);
+  assert.equal(Number((await query('select grade from adam_teacher_records where id=$1', [synthetic]))[0].grade), 9);
+  assert.equal((await query('select level from adam_teacher_alerts where record_id=$1', [synthetic]))[0].level, 'medio');
+  await assert.rejects(query('select adam_save_assessment_score($1,$2,12)', [assessment, unverified]), { code: '22023' });
+  await assert.rejects(query('select * from adam_private.roster_assessment_scores'), { code: '42501' });
+
+  await as('authenticated', other);
+  assert.deepEqual(await query('select * from adam_scores_for_teacher($1)', [course]), []);
+  await assert.rejects(syntheticScore(20), { code: '42501' });
+  await as('authenticated', student);
+  assert.deepEqual(await query('select * from adam_scores_for_teacher($1)', [course]), []);
+  assert.equal((await query('select score from adam_grades where course_id=$1', [studentCourse])).length, 2);
 });

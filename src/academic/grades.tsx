@@ -27,16 +27,16 @@ export default function Grades() {
   return <div className="flow">
     <Title title="Calificaciones" sub="Consulta las notas registradas por tus docentes."/>
     {!course ? <Card><Empty>Aún no tienes cursos asignados.</Empty><Link className="button" to="/cursos">Ir a mis cursos</Link></Card> : <>
-      <div className="toolbar"><label className="inline-select" htmlFor="grades-course"><span>Curso</span>
-        <select id="grades-course" value={course.id} onChange={event => setParams({ curso: event.target.value })}>
+      <div className="toolbar"><div className="inline-select grades-picker"><label htmlFor="grades-course">Curso</label>
+        <select id="grades-course" title={course.name} value={course.id} onChange={event => setParams({ curso: event.target.value })}>
           {data.courses.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-        </select></label></div>
+        </select></div></div>
       <Card>
         <SectionHead title="Evaluaciones del curso"/>
         <dl className="grade-overview">
           <div><dt>Promedio acumulado</dt><dd>{result.average === null ? '—' : `${decimal.format(result.average)}/20`}</dd></div>
-          <div><dt>Peso evaluado</dt><dd>{decimal.format(100 - result.remaining)} %</dd></div>
-          <div><dt>Nota necesaria para {decimal.format(goal)}/20</dt><dd>{required === null ? 'Curso evaluado' : required > 20 ? 'Meta fuera de alcance' : `${decimal.format(required)}/20`}</dd></div>
+          <div><dt>Peso evaluado</dt><dd>{decimal.format(result.weight)} %</dd></div>
+          <div><dt>Evaluaciones pendientes</dt><dd>{pending.length}</dd></div>
           <div><dt>Estado académico</dt><dd>{status}</dd></div>
         </dl>
         {trend && <p className="grade-progress">

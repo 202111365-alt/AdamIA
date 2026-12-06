@@ -1,14 +1,52 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Card, Empty, Modal, SectionHead, Title } from '../components';
+import { Link } from 'react-router-dom';
+import { Card, Empty, Modal, SectionHead } from '../components';
 import { dateKey, formatDate } from '../dates';
+import { gradeTrend } from '../academic/calculations';
 import { postLabels, type ClassPost, type PostKind, type PublicationDraft } from '../academic/shared-coursework';
 import { studentHref, type StudentRecord } from './domain';
-import { addAssessment, addTeachingClass, deletePublication, enrollStudent, listTeachingClasses, loadClasswork,
+import { addAssessment, deletePublication, enrollStudent, loadClasswork, loadClassAssessments,
   savePublication, saveScore, shareRecommendation, type Classwork, type TeachingClass } from './coursework-repository';
 
 type Change = (operation: () => Promise<unknown>, message: string, reloadPortal?: boolean) => Promise<boolean>;
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
+const formatScore = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
+
+export function StudentAssessmentHistory({ classId, recordId }: { classId: string; recordId: string }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof loadClassAssessments>> | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadClassAssessments(classId, recordId).then(result => { if (active) setData(result); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [classId, recordId]);
+
+  const scores = new Map(data?.scores.map(row => [row.assessment_id, row.score]));
+  const trend = gradeTrend((data?.assessments ?? []).flatMap(assessment => {
+    const score = scores.get(assessment.id);
+    return score === undefined ? [] : [{ score: Number(score), weight: Number(assessment.weight), assessedOn: assessment.assessed_on }];
+  }));
+  return <Card>
+    <SectionHead title="Historial de evaluaciones"/>
+    {error ? <p role="alert">No se pudo consultar el historial de evaluaciones.</p>
+      : !data ? <p role="status">Cargando evaluaciones…</p>
+      : !data.assessments.length ? <Empty>El curso aún no tiene evaluaciones.</Empty>
+      : <>
+        {trend && <p>Promedio anterior {formatScore.format(trend.before)}/20 · Último registro {formatScore.format(trend.latest)}/20</p>}
+        <table className="grade-list">
+          <thead><tr><th scope="col">Evaluación</th><th scope="col">Nota</th><th scope="col">Peso</th></tr></thead>
+          <tbody>{data.assessments.map(assessment => {
+            const score = scores.get(assessment.id);
+            return <tr key={assessment.id}>
+              <th scope="row">{assessment.title}<small>{formatDate(assessment.assessed_on)}</small></th>
+              <td>{score === undefined ? 'Pendiente' : `${formatScore.format(score)}/20`}</td><td>{formatScore.format(assessment.weight)} %</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </>}
+  </Card>;
+}
 
 function saveError(reason: unknown) {
   const issue = reason as { code?: string; message?: string } | undefined;
@@ -19,57 +57,7 @@ function saveError(reason: unknown) {
   return 'No se pudo guardar el cambio. Revisa los datos y la conexión.';
 }
 
-export default function TeacherCoursework({ teacherId, root, records, refresh }: {
-  teacherId: string; root: string; records: StudentRecord[]; refresh: () => Promise<void>;
-}) {
-  const [classes, setClasses] = useState<TeachingClass[] | null>(null);
-  const [params, setParams] = useSearchParams();
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const course = classes?.find(item => item.id === params.get('curso')) ?? classes?.[0];
-
-  useEffect(() => {
-    let active = true;
-    void listTeachingClasses(teacherId).then(result => { if (active) setClasses(result); })
-      .catch(() => { if (active) setError('No se pudieron cargar los cursos compartidos.'); });
-    return () => { active = false; };
-  }, [teacherId]);
-
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const name = text(new FormData(form), 'name');
-    if (!name || saving) return;
-    setSaving(true); setError('');
-    try {
-      const created = await addTeachingClass(name);
-      setClasses(current => [...(current ?? []), created]);
-      setParams({ curso: created.id });
-      form.reset();
-    } catch (reason) { setError(saveError(reason)); }
-    finally { setSaving(false); }
-  }
-
-  return <div className="teacher-flow">
-    <Title title="Gestión académica" sub="Publica actividades y registra calificaciones en tus cursos."/>
-    {error && <p className="notice" role="alert">{error}</p>}
-    {classes && <Card>
-      <div className="toolbar">{course && <label className="inline-select">Curso compartido
-        <select value={course.id} onChange={event => setParams({ curso: event.target.value })}>{classes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-      </label>}</div>
-      <details open={!course}><summary>Crear curso compartido</summary>
-        <form className="functional-form" onSubmit={create}>
-          <label>Nombre y sección del curso<input name="name" required maxLength={120}/></label>
-          <button className="button" disabled={saving}>Crear curso</button>
-        </form>
-      </details>
-    </Card>}
-    {course && <Coursework key={course.id} {...{ course, root, refresh }} records={records.filter(record => record.academic_class_id === course.id)}/>}
-    {!classes && !error && <p role="status">Cargando cursos compartidos…</p>}
-  </div>;
-}
-
-function Coursework({ course, root, records, refresh }: { course: TeachingClass; root: string; records: StudentRecord[]; refresh: () => Promise<void> }) {
+export function CourseActivities({ course, root, records, refresh }: { course: TeachingClass; root: string; records: StudentRecord[]; refresh: () => Promise<void> }) {
   const [data, setData] = useState<Classwork | null>(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');

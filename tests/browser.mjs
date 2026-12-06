@@ -35,7 +35,7 @@ try {
   await checkRecovery(browser, app);
   console.log('Perfil y recuperación verificados en ambos portales.');
   await checkCoursework(browser, app);
-  console.log('Interfaz con API de prueba: tarea docente publicada, editada y eliminada, calendario de solo lectura y nota ponderada.');
+  console.log('Interfaz con API de prueba: cursos activos, registro desde el curso y actualización del gráfico y las calificaciones.');
 } finally {
   await browser?.close();
   if (server) await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));

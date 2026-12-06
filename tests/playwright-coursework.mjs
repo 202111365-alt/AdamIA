@@ -10,15 +10,25 @@ export default async function checkCoursework(browser, app) {
   const courseId = crypto.randomUUID();
   const enrollmentId = crypto.randomUUID();
   const assessmentId = crypto.randomUUID();
-  const className = 'Arquitectura compartida QA';
+  const className = 'Arquitectura y Evolución de Software';
   const today = limaDay();
-  const posts = [], grades = [];
+  const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
+  const mathCourseId = crypto.randomUUID();
+  const mathClassId = crypto.randomUUID();
   const teacher = { id: teacherId, email: 'profesor-qa@urp.edu.pe' };
   const student = { id: studentId, email: 'estudiante-qa@urp.edu.pe' };
   const assessment = { id: assessmentId, academic_class_id: classId, title: 'Práctica de patrones', weight: 40, assessed_on: today };
-  const pendingAssessment = { id: crypto.randomUUID(), academic_class_id: classId, title: 'Proyecto de arquitectura', weight: 60, assessed_on: today };
+  const pendingAssessment = { id: crypto.randomUUID(), academic_class_id: classId, title: 'Proyecto de arquitectura', weight: 60, assessed_on: tomorrow };
+  const post = { id: crypto.randomUUID(), academic_class_id: classId, kind: 'task', title: 'Tarea de patrones QA',
+    description: 'Identifica dos patrones y justifica su uso.', due_on: today, starts_at: null, url: null, created_at: new Date().toISOString() };
+  const grade = { id: crypto.randomUUID(), user_id: studentId, course_id: courseId, assessment_id: assessmentId,
+    score: 8, weight: 40, title: assessment.title, assessed_on: today };
+  const grades = [grade, { id: crypto.randomUUID(), user_id: studentId, course_id: mathCourseId,
+    title: 'Control de grafos', score: 3, weight: 5, assessed_on: today }];
   const records = [{ id: enrollmentId, teacher_id: teacherId, academic_class_id: classId, course: className,
-    name: 'Alumno QA', email: student.email, grade: null, sessions: 8, absences: 2, late: 1 }];
+    name: 'Alumno QA', email: student.email, grade: 8, sessions: 8, absences: 2, late: 1 },
+  { id: crypto.randomUUID(), teacher_id: teacherId, academic_class_id: null, course: 'Taller de Proyectos 2',
+    name: 'Alumno QA', email: student.email, grade: 15, sessions: 8, absences: 1, late: 0 }];
   const contexts = [];
   const errors = [];
 
@@ -49,39 +59,23 @@ export default async function checkCoursework(browser, app) {
       if (table === 'adam_preferences') return read([{ name: 'Alumno QA', theme: 'light', notifications: true,
         passing_grade: 11, chat_academic: true }]);
       if (table === 'adam_courses') return read(belongsToTeacher ? [] : [{ id: courseId, user_id: studentId, academic_class_id: classId,
-        name: className, teacher: teacher.email, units: [], favorite: false, description: '' }]);
+        name: className, teacher: teacher.email, units: [], favorite: false, description: '' },
+      { id: mathCourseId, user_id: studentId, academic_class_id: mathClassId, name: 'Matemática Discreta',
+        teacher: teacher.email, units: [], favorite: false, description: '' }]);
       if (table === 'adam_attendance_for_student') return read([{ course_id: courseId, sessions: 8, absences: 2, late: 1 }]);
-      if (table === 'adam_class_posts') {
-        const id = url.searchParams.get('id')?.slice(3);
-        if (method !== 'GET' && !belongsToTeacher) return read([], 403);
-        if (method === 'POST') {
-          const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...req.postDataJSON() };
-          posts.push(row);
-          return read({ id: row.id }, 201);
-        }
-        if (method === 'PATCH') {
-          Object.assign(posts.find(row => row.id === id), req.postDataJSON());
-          return read({ id });
-        }
-        if (method === 'DELETE') {
-          posts.splice(posts.findIndex(row => row.id === id), 1);
-          return read({ id });
-        }
-        return read(posts);
-      }
+      if (table === 'adam_class_posts') return read([post]);
       if (table === 'adam_assessments') return read([assessment, pendingAssessment]);
-      if (table === 'adam_scores_for_teacher') return read(grades.map(row => ({ record_id: enrollmentId, assessment_id: assessmentId, score: row.score })));
-      if (table === 'adam_grades') return read(belongsToTeacher ? [] : grades);
+      if (table === 'adam_scores_for_teacher') return read(grades.filter(item => item.course_id === courseId)
+        .map(item => ({ record_id: enrollmentId, assessment_id: item.assessment_id, score: item.score })));
       if (table === 'adam_save_assessment_score') {
-        const sent = req.postDataJSON();
-        assert.equal(sent.requested_assessment, assessmentId);
-        assert.equal(sent.requested_record, enrollmentId);
-        const row = { id: assessmentId, user_id: studentId, course_id: courseId, assessment_id: assessmentId,
-          score: sent.requested_score, weight: 40, title: assessment.title, assessed_on: today };
-        grades.splice(0, grades.length, row);
-        records[0].grade = sent.requested_score;
-        return read(row.id);
+        const { requested_assessment, requested_record, requested_score } = req.postDataJSON();
+        assert.equal(requested_assessment, pendingAssessment.id);
+        assert.equal(requested_record, enrollmentId);
+        grades.push({ id: crypto.randomUUID(), user_id: studentId, course_id: courseId, assessment_id: pendingAssessment.id,
+          title: pendingAssessment.title, score: requested_score, weight: pendingAssessment.weight, assessed_on: tomorrow });
+        return read(grades.at(-1).id);
       }
+      if (table === 'adam_grades') return read(belongsToTeacher ? [] : grades);
       return read([]);
     });
     const page = await context.newPage();
@@ -95,12 +89,23 @@ export default async function checkCoursework(browser, app) {
 
   try {
     const doc = await signIn(teacher, '/docente/acceso');
-    await doc.getByRole('link', { name: 'Gestión académica', exact: true }).click();
-    await doc.getByRole('button', { name: 'Nueva publicación' }).click();
-    await doc.getByLabel('Título de publicación').fill('Tarea de patrones QA');
-    await doc.getByLabel('Descripción').fill('Identifica dos patrones y justifica su uso.');
-    await doc.getByRole('button', { name: 'Publicar', exact: true }).click();
-    await doc.getByText('Publicación creada.', { exact: true }).waitFor();
+    await doc.getByRole('navigation', { name: 'Navegación docente', exact: true }).getByRole('link', { name: 'Mis cursos' }).waitFor();
+    await doc.goto(app + `/docente/gestion?curso=${classId}`);
+    await doc.waitForURL(app + '/docente/cursos');
+    await doc.getByRole('heading', { name: 'Mis cursos', exact: true }).waitFor();
+    assert.equal(await doc.getByText('Gestión académica', { exact: true }).count(), 0);
+    assert.equal(await doc.getByText('Taller de Proyectos 2', { exact: true }).count(), 0);
+    await doc.getByRole('link', { name: new RegExp(className) }).click();
+    const activities = await doc.getByRole('link', { name: 'Publicaciones y notas', exact: true }).getAttribute('href');
+    await doc.getByRole('link', { name: 'Ver ficha', exact: true }).click();
+    await doc.getByRole('heading', { name: 'Historial de evaluaciones' }).waitFor();
+    await doc.getByRole('row', { name: /Práctica de patrones/ }).getByText('8/20', { exact: true }).waitFor();
+    await doc.setViewportSize({ width: 390, height: 880 });
+    await doc.getByRole('button', { name: 'Abrir navegación' }).click();
+    const nav = doc.getByRole('dialog', { name: 'Navegación docente' });
+    await nav.getByRole('link', { name: 'Mis cursos', exact: true }).waitFor();
+    assert.equal(await nav.getByRole('link', { name: 'Gestión académica', exact: true }).count(), 0);
+    await doc.screenshot({ path: '.playwright-mcp/adamia-docente-sin-gestion-390.png' });
     const alum = await signIn(student, '/tareas');
     await alum.getByText('Tarea de patrones QA', { exact: true }).waitFor();
     await alum.getByText('Identifica dos patrones y justifica su uso.', { exact: true }).waitFor();
@@ -109,19 +114,7 @@ export default async function checkCoursework(browser, app) {
     const event = alum.getByRole('dialog', { name: 'Tarea de patrones QA' });
     await event.getByText(/Publicación docente/).waitFor();
     assert.equal(await event.getByRole('button', { name: 'Eliminar evento' }).count(), 0);
-    await doc.getByRole('button', { name: 'Editar Tarea de patrones QA', exact: true }).click();
-    await doc.getByLabel('Título de publicación').fill('Tarea revisada QA');
-    await doc.getByRole('button', { name: 'Guardar publicación', exact: true }).click();
-    await doc.getByText('Publicación actualizada.', { exact: true }).waitFor();
-    await alum.goto(app + '/tareas');
-    await alum.getByText('Tarea revisada QA', { exact: true }).waitFor();
-
-    await doc.getByLabel('Alumno a calificar').selectOption(enrollmentId);
-    await doc.getByLabel('Evaluación', { exact: true }).selectOption(assessmentId);
-    await doc.getByLabel('Nota sobre 20').fill('8');
-    await doc.getByRole('button', { name: 'Guardar calificación' }).click();
-    await doc.getByText('Calificación guardada.', { exact: true }).waitFor();
-    await alum.goto(app + '/notas');
+    await alum.goto(app + `/notas?curso=${courseId}`);
     const row = alum.getByRole('row', { name: /Práctica de patrones/ });
     await row.getByText('8/20', { exact: true }).waitFor();
     await row.getByText('40 %', { exact: true }).waitFor();
@@ -131,12 +124,28 @@ export default async function checkCoursework(browser, app) {
       assert.ok(await alum.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await alum.screenshot({ path: `.playwright-mcp/adamia-calificaciones-${width}.png` });
     }
-    await doc.getByRole('button', { name: 'Eliminar Tarea revisada QA', exact: true }).click();
-    await doc.getByRole('button', { name: 'Eliminar publicación', exact: true }).click();
-    await doc.getByText('Publicación eliminada.', { exact: true }).waitFor();
-    await alum.goto(app + `/calendario?fecha=${today}`);
-    await alum.getByRole('heading', { name: 'Calendario académico' }).waitFor();
-    assert.equal(await alum.getByRole('button', { name: /Tarea revisada QA/ }).count(), 0);
+    await alum.goto(app + '/progreso');
+    const mathFilter = alum.getByRole('checkbox', { name: 'Matemática Discreta', exact: true });
+    await mathFilter.uncheck();
+    const plotted = alum.locator('.grade-chart .recharts-line-dot');
+    await plotted.first().waitFor();
+    assert.equal(await plotted.count(), 1);
+    await doc.goto(app + activities);
+    await doc.getByRole('heading', { name: 'Publicaciones del curso' }).waitFor();
+    await doc.getByLabel('Alumno a calificar').selectOption(enrollmentId);
+    await doc.getByLabel('Evaluación', { exact: true }).selectOption(pendingAssessment.id);
+    await doc.getByLabel('Nota sobre 20').fill('16');
+    await doc.getByRole('button', { name: 'Guardar calificación' }).click();
+    await doc.getByText('Calificación guardada.', { exact: true }).waitFor();
+    await alum.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await plotted.nth(1).waitFor();
+    assert.equal(await plotted.count(), 2);
+    await mathFilter.check();
+    await plotted.nth(2).waitFor();
+    await alum.screenshot({ path: '.playwright-mcp/adamia-progreso-por-curso-390.png', animations: 'disabled' });
+    await alum.goto(app + `/notas?curso=${courseId}`);
+    await alum.getByRole('row', { name: /Proyecto de arquitectura/ }).getByText('16/20', { exact: true }).waitFor();
+    await alum.locator('.grade-overview').getByText('12.8/20', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 }

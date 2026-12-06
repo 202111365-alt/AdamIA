@@ -12,6 +12,13 @@ const weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const monthFormat = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' });
 const eventSource = (event: EventItem) => event.academicPost ? 'Docente' : event.source === 'assistant' ? 'AdamIA' : 'Personal';
 
+function overlappingEvent(event: EventItem, events: EventItem[]) {
+  if (event.type === 'Tarea') return undefined;
+  const starts = Date.parse(`${event.date}T${event.time}Z`);
+  return events.find(other => other.id !== event.id && other.type !== 'Tarea'
+    && Math.abs(Date.parse(`${other.date}T${other.time}Z`) - starts) < 60 * 60 * 1000);
+}
+
 function readRouteDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const result = asDate(value);
@@ -42,6 +49,7 @@ export function Calendar() {
   const rangeStart = view === 'Semana' ? dateKey(weekStart) : selected;
   const rangeEnd = view === 'Semana' ? dateKey(addDays(weekStart, 6)) : selected;
   const sortedEvents = [...data.events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const selectedEvent = modal?.academicPost ? data.events.find(event => event.id === modal.id) : modal;
   const agenda = sortedEvents.filter(event => event.date >= rangeStart && event.date <= rangeEnd);
   const changePeriod = (delta: number) => {
     setCursor(view === 'Mes' ? new Date(year, month + delta, 1) : addDays(cursor, delta * (view === 'Semana' ? 7 : 1)));
@@ -79,7 +87,7 @@ export function Calendar() {
         </button>) : <Empty>No hay eventos para este período.</Empty>}
       </div>
     </Card>
-    {modal !== undefined && <EventModal event={modal} selected={selected} onClose={() => setModal(undefined)}/>}
+    {selectedEvent !== undefined && <EventModal event={selectedEvent} selected={selected} onClose={() => setModal(undefined)}/>}
   </div>;
 }
 
@@ -87,10 +95,12 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
   const { data, saveEvent, deleteEvent, pending } = useData();
   const [draft, setDraft] = useState<EventItem>(() => event || { id: crypto.randomUUID(), title: '', date: selected, time: '09:00', type: 'Clase' });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const conflict = overlappingEvent(event?.academicPost ? event : draft, data.events);
   if (event?.academicPost) return <Modal title={event.title} onClose={onClose}>
     <p>{event.type} · Publicación docente · {formatLongDate(asDate(event.date))}{event.type === 'Examen' && ` · ${event.time}`}</p>
     <p>{data.courses.find(course => course.id === event.courseId)?.name}</p>
     {event.academicPost.description && <p>{event.academicPost.description}</p>}
+    {conflict && <p className="notice" role="status">Este examen coincide con «{conflict.title}».</p>}
     {event.type === 'Tarea' && <Link className="button" to={`/tareas?asignada=${event.id}`} onClick={onClose}>Ver tarea asignada</Link>}
   </Modal>;
   if (event?.taskId) return <Modal title={event.title} onClose={onClose}>
@@ -105,7 +115,7 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
   </Modal>;
   return <Modal title={event ? 'Editar evento' : 'Agregar evento'} onClose={onClose}>
     {event && <p>{eventSource(event)}</p>}
-    <form onSubmit={async form => { form.preventDefault(); if (draft.title.trim() && await saveEvent({ ...draft, title: draft.title.trim() })) onClose(); }}>
+    <form onSubmit={async form => { form.preventDefault(); if (!conflict && draft.title.trim() && await saveEvent({ ...draft, title: draft.title.trim() })) onClose(); }}>
       <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={input => setDraft({ ...draft, title: input.target.value })}/></label>
       <div className="form-grid">
         <label>Fecha<input required type="date" value={draft.date} onChange={input => setDraft({ ...draft, date: input.target.value })}/></label>
@@ -113,8 +123,9 @@ function EventModal({ event, selected, onClose }: { event: EventItem | null; sel
         <label>Tipo<select value={draft.type} onChange={input => setDraft({ ...draft, type: input.target.value as EventItem['type'] })}>{eventTypes.map(type => <option key={type}>{type}</option>)}</select></label>
         <label>Curso<select value={draft.courseId || ''} onChange={input => setDraft({ ...draft, courseId: input.target.value || undefined })}><option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
       </div>
+      {conflict && <p className="notice" role="status">Este horario coincide con «{conflict.title}». Elige otra hora para guardar.</p>}
       <div className="actions modal-actions">{event && <button type="button" className="icon-button danger" aria-label="Eliminar evento" onClick={() => setConfirmDelete(true)}><Trash2 size={17}/></button>}
-        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim()}>Guardar evento</button></div>
+        <button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim() || Boolean(conflict)}>Guardar evento</button></div>
     </form>
   </Modal>;
 }

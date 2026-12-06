@@ -118,4 +118,8 @@
 .grade-list small { display: block; margin-top: 3px; }
 .grade-list td { white-space: nowrap; }
 .grade-progress { margin-bottom: 12px; }
+@media (max-width: 520px) {
+  .grades-picker { display: grid; width: 100%; }
+  .grades-picker select { min-width: 0; }
+}
 .course-posts p { white-space: pre-wrap; overflow-wrap: anywhere; }

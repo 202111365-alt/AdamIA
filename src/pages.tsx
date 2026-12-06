@@ -13,7 +13,6 @@ import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { StudyMemoryEditor } from './academic/study-memory';
-import { postLabels } from './academic/shared-coursework';
 import { useAuth } from './auth/session';
 import { statusOf, useData } from './store';
 import type { AppData, Priority, Resource, Status, Task } from './types';
@@ -55,7 +54,7 @@ export function Courses() {
     {courses.length ? <div className={grid ? 'collection course-grid' : 'collection course-grid list-view'}>{courses.map(course => <Link className="card course-tile" key={course.id} to={`/cursos/${course.id}`}>
       <div className="tile-top"><span className="course-symbol" style={{ color: course.color }}><BookOpen size={22}/></span>{course.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
       <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
-      <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name}/></div>
+      <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name} color={course.color}/></div>
       <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
     </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Aún no tienes cursos asignados.'}</Empty></Card>}
   </div>;
@@ -69,6 +68,9 @@ export function CourseDetail() {
   const tasks = data.tasks.filter(task => task.courseId === course.id);
   const resources = data.resources.filter(resource => resource.courseId === course.id);
   const posts = (data.classPosts ?? []).filter(post => post.academic_class_id === course.academicClassId);
+  const assigned = posts.filter(post => post.kind === 'task');
+  const materials = posts.filter(post => post.kind === 'material');
+  const announcements = posts.filter(post => post.kind === 'announcement');
   const attendance = data.attendance?.find(row => row.course_id === course.id);
   const recommendations = (data.recommendations ?? []).filter(row => row.course_id === course.id);
 
@@ -77,30 +79,34 @@ export function CourseDetail() {
       <button className="button secondary" disabled={pending} aria-pressed={course.favorite} onClick={() => void toggleCourseFavorite(course.id, !course.favorite)}><Star size={16}/> Favorito</button></div>
     <section className="course-banner">
       <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
-      <div className="course-score"><strong>{course.progress}%</strong><span>del curso completado</span><ProgressBar value={course.progress}/></div>
+      <div className="course-score"><strong>{course.progress}%</strong><span>{course.academicClassId ? 'del peso evaluado' : 'del curso completado'}</span><ProgressBar value={course.progress} color={course.color}/></div>
     </section>
     <div className="split">
       <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.length ? course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>) : <Empty>Aún no hay unidades.</Empty>}</Card>
-      <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p>
+      <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div>
+        {assigned.length > 0 && <p>{assigned.length} {assigned.length === 1 ? 'tarea asignada' : 'tareas asignadas'}</p>}
+        {tasks.length > 0 && <p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas personales completadas</p>}
         {attendance && attendance.sessions > 0 && <p>Asistencia: {Math.round((attendance.sessions - attendance.absences) * 100 / attendance.sessions)} % · {attendance.absences} faltas · {attendance.late} tardanzas</p>}
         <div className="actions"><Link className="button secondary" to={`/notas?curso=${course.id}`}>Ver calificaciones</Link>
           <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></div></Card>
     </div>
     <div className="split">
       <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
-        {posts.filter(post => post.kind === 'task').map(post => <Link className="row related-row" key={post.id} to={`/tareas?asignada=${post.id}`}><strong>{post.title}</strong><span className="pill neutral">Docente</span></Link>)}
+        {assigned.map(post => <Link className="row related-row" key={post.id} to={`/tareas?asignada=${post.id}`}><strong>{post.title}</strong><span className="pill neutral">Docente</span></Link>)}
         {tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?tarea=${task.id}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>)}
-        {!tasks.length && !posts.some(post => post.kind === 'task') && <Empty>Aún no hay tareas.</Empty>}
+        {!tasks.length && !assigned.length && <Empty>Aún no hay tareas.</Empty>}
       </Card>
       <Card><SectionHead icon={Library} title="Materiales del curso"/>
-        {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
+        {resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>)}
+        {materials.map(post => <article className="row" key={post.id}><div><strong>{post.title}</strong><small>Docente</small>
+          {post.description && <p>{post.description}</p>}{post.url && <a className="text-link" href={post.url} target="_blank" rel="noreferrer">Abrir material <ExternalLink size={14}/></a>}</div></article>)}
+        {!resources.length && !materials.length && <Empty>Aún no hay materiales.</Empty>}
       </Card>
     </div>
-    {posts.some(post => post.kind === 'announcement' || post.kind === 'material') && <Card className="course-posts">
-      <SectionHead title="Anuncios y materiales del docente"/>
-      {posts.filter(post => post.kind === 'announcement' || post.kind === 'material').map(post => <article className="row" key={post.id}>
-        <div><strong>{post.title}</strong><small>{postLabels[post.kind]}</small>{post.description && <p>{post.description}</p>}
-          {post.url && <a className="text-link" href={post.url} target="_blank" rel="noreferrer">Abrir material <ExternalLink size={14}/></a>}</div>
+    {announcements.length > 0 && <Card className="course-posts">
+      <SectionHead title="Anuncios del docente"/>
+      {announcements.map(post => <article className="row" key={post.id}>
+        <div><strong>{post.title}</strong>{post.description && <p>{post.description}</p>}</div>
       </article>)}
     </Card>}
     {recommendations.length > 0 && <Card className="course-posts"><SectionHead title="Recomendaciones para ti"/>

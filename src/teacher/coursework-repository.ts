@@ -11,25 +11,25 @@ function db() {
   return supabase;
 }
 
-export function listTeachingClasses(teacherId: string) {
-  return readPages<TeachingClass>((from, to) => db().from('adam_classes').select('id,name')
-    .eq('teacher_id', teacherId).order('name').order('id').range(from, to));
-}
-
-export function addTeachingClass(name: string) {
-  return readResult<TeachingClass>(db().from('adam_classes').insert({ name }).select('id,name').single());
-}
-
 export async function loadClasswork(id: string): Promise<Classwork> {
-  const [posts, assessments, scores] = await Promise.all([
+  const [posts, evaluations] = await Promise.all([
     readPages<ClassPost>((from, to) => db().from('adam_class_posts').select(classPostColumns)
       .eq('academic_class_id', id).order('created_at', { ascending: false }).order('id').range(from, to)),
-    readPages<Assessment>((from, to) => db().from('adam_assessments').select(assessmentColumns)
-      .eq('academic_class_id', id).order('assessed_on').order('id').range(from, to)),
-    readPages<AssessmentScore>((from, to) => db().rpc('adam_scores_for_teacher', { requested_class: id })
-      .order('record_id').order('assessment_id').range(from, to)),
+    loadClassAssessments(id),
   ]);
-  return { posts, assessments, scores };
+  return { posts, ...evaluations };
+}
+
+export async function loadClassAssessments(classId: string, recordId?: string) {
+  const [assessments, scores] = await Promise.all([
+    readPages<Assessment>((from, to) => db().from('adam_assessments').select(assessmentColumns)
+      .eq('academic_class_id', classId).order('assessed_on').order('id').range(from, to)),
+    readPages<AssessmentScore>((from, to) => {
+      const query = db().rpc('adam_scores_for_teacher', { requested_class: classId });
+      return (recordId ? query.eq('record_id', recordId) : query).order('record_id').order('assessment_id').range(from, to);
+    }),
+  ]);
+  return { assessments, scores };
 }
 
 export async function savePublication(id: string, values: PublicationDraft, existing?: string) {

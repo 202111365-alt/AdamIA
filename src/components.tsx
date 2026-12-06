@@ -288,9 +288,9 @@ export function SectionHead({ icon: Icon, title, detail, action }: { icon?: Luci
   </div>{action}</div>;
 }
 
-export function ProgressBar({ value, label = 'Avance' }: { value: number; label?: string }) {
+export function ProgressBar({ value, label = 'Avance', color }: { value: number; label?: string; color?: string }) {
   const percentage = Math.max(0, Math.min(100, value));
-  return <div className="progress-track" role="progressbar" aria-label={label} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percentage}%` }}/></div>;
+  return <div className="progress-track" role="progressbar" aria-label={label} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percentage}%`, backgroundColor: color }}/></div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {

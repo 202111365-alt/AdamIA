@@ -1,96 +1,63 @@
-import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+﻿import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 
-const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
-const synthesised = Array.from({ length: 11 }, (_, index) => String(index + 5).padStart(2, '0'));
-const accessFile = '.env.adam-sustentacion.local';
-const demoMarker = 'sustentacion-adamia';
-const className = 'Demo · Arquitectura y Evolución de Software';
-const env = process.env;
-const teacherEmail = env.ADAM_DEMO_DOCENTE;
-const secondaryTeacher = env.ADAM_DEMO_SEGUNDO_DOCENTE;
-const currentStudents = (env.ADAM_DEMO_ALUMNOS_EXISTENTES ?? '').split(',').map(email => email.trim().toLowerCase());
-const emailsToKeep = [teacherEmail, secondaryTeacher, ...currentStudents];
-assert.equal(env.VITE_SUPABASE_URL, project, 'Selecciona el proyecto original de AdamIA.');
-assert.ok(process.argv.includes('--aplicar') && env.ADAM_DEMO_APROBADA === 'true', 'Se requiere autorización para preparar la matrícula de demostración.');
-assert.ok(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY, 'Falta la credencial de servidor local.');
-assert.ok(currentStudents.length === 4 && new Set(emailsToKeep).size === 6
-  && emailsToKeep.every(email => email && /^[^@\s]+@urp\.edu\.pe$/.test(email)), 'Configura las seis cuentas verificadas en el padrón local.');
-const admin = createClient(project, env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+export const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
 
-function checked(result, operation) {
-  if (result.error) throw new Error(`${operation} · ${result.error.code || result.error.status || 'fallo'}`);
-  return result.data;
+export function read({ data, error }, label) {
+  if (error) throw new Error(`${label} · ${error.code || error.status || error.name || 'fallo'}`);
+  return data;
 }
 
-const classes = checked(await admin.from('adam_classes').select('id').limit(1), 'Comprobar migración de cursos');
-assert.ok(Array.isArray(classes));
-const users = new Map();
-for (let page = 1; ; page++) {
-  const listing = checked(await admin.auth.admin.listUsers({ page, perPage: 100 }), 'Consultar cuentas existentes');
-  for (const user of listing.users) if (user.email) users.set(user.email.toLowerCase(), user);
-  if (listing.users.length < 100 || page >= listing.lastPage) break;
+export async function demoAccounts() {
+  const env = parseEnv(await readFile('.env.local', 'utf8'));
+  assert.equal(env.VITE_SUPABASE_URL, project, 'Configura el Supabase original de AdamIA.');
+  const open = async (file, group) => {
+    const values = parseEnv(await readFile(file, 'utf8'));
+    const login = async (role, teacher) => {
+      const email = values[role + '_CORREO'];
+      const password = values[role + '_CONTRASENA'];
+      assert.ok(email?.startsWith(`adamia.${group}.`) && email.endsWith('@urp.edu.pe') && password,
+        'Configura las credenciales locales de una cuenta sintética existente.');
+      const db = createClient(project, env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { user } = read(await db.auth.signInWithPassword({ email, password }), `Acceso ${group} ${role}`);
+      assert.ok(user.email_confirmed_at, 'La cuenta de demostración debe estar verificada.');
+      const authorization = read(await db.from('adam_teachers').select('user_id').eq('user_id', user.id), 'Consultar rol');
+      assert.equal(authorization.length === 1, teacher, 'El rol de la cuenta no coincide con el archivo privado.');
+      return { db, user, email, password };
+    };
+    return await Promise.all([login('DOCENTE', true), login('ESTUDIANTE', false)]);
+  };
+  const [[teacher, student], [secondTeacher, peer]] = await Promise.all([
+    open('.env.adam-demo.local', 'demo'), open('.env.adam-demo-expo.local', 'expo'),
+  ]);
+  assert.equal(new Set([teacher, student, secondTeacher, peer].map(account => account.user.id)).size, 4);
+  return { teacher, student, secondTeacher, peer };
 }
 
-const membership = checked(await admin.from('adam_teachers').select('user_id'), 'Consultar roles docentes');
-const teacherIds = new Set(membership.map(row => row.user_id));
-for (const email of [teacherEmail, secondaryTeacher]) {
-  const user = users.get(email);
-  assert.ok(user?.email_confirmed_at && teacherIds.has(user.id), `Rol docente pendiente en ${email}`);
-}
-for (const email of currentStudents) {
-  const user = users.get(email);
-  assert.ok(user?.email_confirmed_at && !teacherIds.has(user.id), 'Una de las cuentas estudiantiles del padrón local no está verificada.');
+export async function activeEnrollments(account) {
+  const courses = read(await account.db.from('adam_courses').select('id,name,academic_class_id,teacher_record_id')
+    .eq('user_id', account.user.id).eq('assignment_active', true), 'Leer las matrículas activas');
+  assert.ok(courses.length >= 3 && courses.length <= 6, 'Cada estudiante de demostración debe tener de 3 a 6 matrículas.');
+  return courses;
 }
 
-let demoSecrets;
-try { demoSecrets = await readFile(accessFile, 'utf8'); }
-catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-  assert.ok(!synthesised.some(i => users.has(`adamia.demo.sustentacion.${i}@urp.edu.pe`)),
-    'Falta el archivo de claves de las cuentas sintéticas existentes. Recupera ese archivo antes de repetir la siembra.');
-  const lines = ['# Accesos sintéticos de sustentación. Usar inicio de sesión por contraseña.'];
-  for (const i of synthesised) {
-    lines.push(`ALUMNO_${i}_CORREO=adamia.demo.sustentacion.${i}@urp.edu.pe`,
-      `ALUMNO_${i}_CONTRASENA=${randomBytes(24).toString('base64url')}!aA9`);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { teacher, student, secondTeacher, peer } = await demoAccounts();
+  for (const [label, doc, alum] of [['Demo', teacher, student], ['Expo', secondTeacher, peer]]) {
+    const classes = read(await doc.db.from('adam_classes').select('id').eq('teacher_id', doc.user.id), 'Leer cursos docentes');
+    const courses = await activeEnrollments(alum);
+    const totals = await Promise.all([
+      alum.db.from('adam_grades').select('id', { count: 'exact', head: true }).in('course_id', courses.map(course => course.id)),
+      alum.db.from('adam_class_posts').select('kind').in('academic_class_id', courses.flatMap(course => course.academic_class_id ? [course.academic_class_id] : [])),
+      alum.db.rpc('adam_attendance_for_student'), alum.db.rpc('adam_recommendations_for_student'),
+    ]);
+    const [, posts, attendance, recommendations] = totals.map((result, index) => read(result, `Consultar historial ${index + 1}`));
+    assert.ok(classes.length > 0 && totals[0].count > 0 && attendance.some(row => row.sessions > 0) && recommendations.length > 0);
+    assert.deepEqual([...new Set(posts.map(post => post.kind))].sort(), ['announcement', 'exam', 'material', 'task']);
+    console.log(`${label}: docente y estudiante verificados, ${classes.length} cursos propios, ${courses.length} matrículas, ${totals[0].count} notas, asistencia, recomendaciones y cuatro tipos de publicación.`);
   }
-  demoSecrets = lines.join('\n') + '\n';
-  await writeFile(accessFile, demoSecrets, { flag: 'wx', mode: 0o600 });
 }
-const values = new Map(demoSecrets.split(/\r?\n/).filter(line => /^[A-Z_0-9]+=/.test(line)).map(line => {
-  const separator = line.indexOf('=');
-  return [line.slice(0, separator), line.slice(separator + 1)];
-}));
-
-const roster = currentStudents.map((email, index) => ({ email, name: `Estudiante Demo ${String(index + 1).padStart(2, '0')}` }));
-for (const i of synthesised) {
-  const email = `adamia.demo.sustentacion.${i}@urp.edu.pe`;
-  const password = values.get(`ALUMNO_${i}_CONTRASENA`);
-  assert.ok(values.get(`ALUMNO_${i}_CORREO`) === email && password?.length >= 24, 'Revisa el archivo local de cuentas sintéticas.');
-  let user = users.get(email);
-  const name = `Estudiante Demo ${i}`;
-  if (user) {
-    assert.ok(user.email_confirmed_at && user.app_metadata?.adamia_demo === demoMarker && !teacherIds.has(user.id), 'Un correo sintético coincide con una cuenta ajena a esta demostración.');
-  } else {
-    ({ user } = checked(await admin.auth.admin.createUser({ email, password, email_confirm: true,
-      user_metadata: { full_name: name }, app_metadata: { adamia_demo: demoMarker } }), 'Crear cuenta sintética'));
-  }
-  checked(await admin.from('adam_preferences').upsert({ user_id: user.id, name, chat_academic: true }, { ignoreDuplicates: true }), 'Preparar perfil sintético');
-  roster.push({ email, name });
-}
-
-const owner = users.get(teacherEmail).id;
-let demoClass = checked(await admin.from('adam_classes').select('id').eq('teacher_id', owner).eq('name', className).maybeSingle(), 'Consultar curso Demo');
-if (!demoClass) demoClass = checked(await admin.from('adam_classes').insert({ teacher_id: owner, name: className }).select('id').single(), 'Crear curso Demo');
-
-const existing = checked(await admin.from('adam_teacher_records').select('email').eq('academic_class_id', demoClass.id), 'Consultar matrículas Demo');
-const emails = new Set(existing.map(row => row.email));
-assert.ok(existing.every(row => roster.some(person => person.email === row.email)), 'El curso Demo contiene matrículas ajenas a esta siembra.');
-const missing = roster.filter(row => !emails.has(row.email));
-if (missing.length) checked(await admin.from('adam_teacher_records').insert(missing.map(row => ({ ...row, teacher_id: owner,
-  course: className, academic_class_id: demoClass.id }))), 'Matricular estudiantes Demo');
-const linked = checked(await admin.from('adam_courses').select('id').eq('academic_class_id', demoClass.id).eq('assignment_active', true), 'Verificar matrículas activas');
-assert.equal(linked.length, 15);
-console.log('Curso Demo verificado con 15 matrículas. Las dos autorizaciones docentes se conservaron.');

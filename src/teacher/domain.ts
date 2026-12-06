@@ -21,11 +21,15 @@ export const statusLabels: Record<CaseStatus, string> = { pendiente: 'Pendiente'
 
 export const courseKey = (name: string) => name.trim().toLowerCase();
 export const rosterEmail = (record: Pick<StudentRecord, 'email' | 'display_email'>) => record.display_email ?? record.email;
+export const isSyntheticRoster = (email: string) => /^adamia\.fixture\.[0-9a-f]{31,33}@urp\.edu\.pe$/i.test(email);
 export const courseHref = (root: string, name: string) => `${root}/cursos/${encodeURIComponent(courseKey(name))}`;
 export const studentHref = (root: string, record: { id: string; course: string }) => `${courseHref(root, record.course)}/estudiantes/${encodeURIComponent(record.id)}`;
 
 export function dataForCourse(data: TeacherData, key: string): TeacherData {
-  const records = data.records.filter(record => courseKey(record.course) === key);
+  return dataForRecords(data, data.records.filter(record => courseKey(record.course) === key));
+}
+
+export function dataForRecords(data: TeacherData, records: StudentRecord[]): TeacherData {
   const recordIds = new Set(records.map(record => record.id));
   const alerts = data.alerts.filter(alert => recordIds.has(alert.record_id));
   const alertIds = new Set(alerts.map(alert => alert.id));

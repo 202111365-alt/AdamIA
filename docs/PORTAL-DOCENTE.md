@@ -2,7 +2,7 @@
 
 ## Acceder a los portales
 
-El flujo de **Gestión académica**, las migraciones pendientes y el recorrido con 15 matrículas se describen en la [guía de integración](INTEGRACION-ACADEMICA.md).
+La [guía de integración](INTEGRACION-ACADEMICA.md) describe la consulta de cursos, calificaciones y publicaciones en los dos portales.
 
 El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para crear o cambiar una contraseña, abre **Configuración → Cuenta y contraseña** en el portal del alumno o el avatar del portal docente. Desde ambos accesos, **¿Olvidaste tu contraseña?** envía un código al correo de una cuenta existente. Usa la plantilla institucional de código de Supabase Auth.
 

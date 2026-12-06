@@ -1,8 +1,9 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
 import { readPages, readResult as result } from '../supabase-data';
-import { addDays, asDate, dateKey } from '../dates';
+import { addDays, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
+import { courseColor } from './course-colors';
 import { normalizeProfileName } from './profile-name';
 import { assessmentColumns, classPostColumns, type Assessment, type Attendance, type ClassPost, type Recommendation } from './shared-coursework';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
@@ -114,24 +115,19 @@ export function academicData(user: User, rows: AcademicRows): AppData {
   }));
   const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade, academic_class_id }) => {
     const courseTasks = tasks.filter(task => task.courseId === id);
+    const results = gradeSummary(grades.filter(grade => grade.courseId === id), 0);
     return {
-      id, name, teacher, color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
+      id, name, teacher, color: courseColor(name) ?? color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
       passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
-      progress: courseTasks.length ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
-      grade: gradeSummary(grades.filter(grade => grade.courseId === id), 0).average,
+      progress: academic_class_id ? Math.round(results.weight) : courseTasks.length
+        ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
+      grade: results.average,
     };
   });
   const minutesByDay = new Map<string, number>();
   for (const study of studySessions) minutesByDay.set(study.date, (minutesByDay.get(study.date) || 0) + study.minutes);
   const today = new Date();
   const weekly = studySessions.length ? Array.from({ length: 7 }, (_, day) => minutesByDay.get(dateKey(addDays(today, day - 6))) || 0) : [];
-  const scoresByDay = new Map<string, Grade[]>();
-  for (const grade of grades) {
-    const scores = scoresByDay.get(grade.assessedOn) || [];
-    scores.push(grade);
-    scoresByDay.set(grade.assessedOn, scores);
-  }
-  const formatDay = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
   const academicEvents = rows.classPosts.flatMap((post): EventItem[] => {
     const course = courses.find(item => item.academicClassId === post.academic_class_id);
     return course && post.due_on && (post.kind === 'task' || post.kind === 'exam') ? [{
@@ -144,9 +140,6 @@ export function academicData(user: User, rows: AcademicRows): AppData {
     profile, courses, tasks, grades, studySessions, weekly,
     classPosts: rows.classPosts, assessments: rows.assessments, attendance: rows.attendance, recommendations: rows.recommendations,
     studyHours: Math.round(studySessions.reduce((sum, study) => sum + study.minutes, 0) / 6) / 10,
-    gradeHistory: [...scoresByDay].map(([date, scores]) => ({
-      label: formatDay.format(asDate(date)), value: Math.round((gradeSummary(scores, 0).average ?? 0) * 100) / 100,
-    })),
     events: [...academicEvents, ...eventRows.map(({ id, title, date, time, type, course_id, task_id }) => ({
       id, title, date, time: time.slice(0, 5), type, courseId: course_id || undefined, taskId: task_id || undefined,
       source: assistantEventIds.has(id) ? 'assistant' as const : undefined,

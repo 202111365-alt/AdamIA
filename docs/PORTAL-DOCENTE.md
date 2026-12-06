@@ -2,6 +2,8 @@
 
 ## Acceder a los portales
 
+El flujo de **Gestión académica**, las migraciones pendientes y el recorrido con 15 matrículas se describen en la [guía de integración](INTEGRACION-ACADEMICA.md).
+
 El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para crear o cambiar una contraseña, abre **Configuración → Cuenta y contraseña** en el portal del alumno o el avatar del portal docente. Desde ambos accesos, **¿Olvidaste tu contraseña?** envía un código al correo de una cuenta existente. Usa la plantilla institucional de código de Supabase Auth.
 
 El mismo formulario docente admite la cuenta de prueba `docente@urp.edu.pe`. Esa cuenta usa una sesión del navegador y abre un padrón ficticio con cambios guardados localmente. El asistente de prueba usa el análisis de datos del portal.

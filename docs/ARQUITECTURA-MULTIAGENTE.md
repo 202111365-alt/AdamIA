@@ -1,5 +1,7 @@
 # Arquitectura multiagente de AdamIA
 
+La [integración académica](INTEGRACION-ACADEMICA.md) documenta cómo las publicaciones, evaluaciones y matrículas docentes alimentan a los agentes y al calendario del alumno.
+
 AdamIA conserva los portales estudiantil y docente. El flujo de diagnóstico y planificación parte de `/asistente` y usa React, Supabase Auth, PostgreSQL y una función Edge de Supabase. El runtime local de Deno ejecuta el mismo controlador de chat y se conecta a un proveedor compatible con OpenAI.
 
 ## Del mensaje al calendario

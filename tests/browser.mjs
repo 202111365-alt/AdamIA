@@ -7,6 +7,7 @@ import { build, preview } from 'vite';
 import checkPortal from './playwright.mjs';
 import checkAssistant from './playwright-chat.mjs';
 import checkRecovery from './playwright-recovery.mjs';
+import checkCoursework from './playwright-coursework.mjs';
 
 const tempRoot = await realpath(tmpdir());
 const outDir = await mkdtemp(join(tempRoot, 'adamia-browser-'));
@@ -33,6 +34,8 @@ try {
   console.log(assistant);
   await checkRecovery(browser, app);
   console.log('Perfil y recuperación verificados en ambos portales.');
+  await checkCoursework(browser, app);
+  console.log('Interfaz con API de prueba: tarea docente publicada, editada y eliminada, calendario de solo lectura y nota ponderada.');
 } finally {
   await browser?.close();
   if (server) await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));

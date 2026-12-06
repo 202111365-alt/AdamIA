@@ -52,6 +52,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
     if (path === '/functions/v1/adam-chat') return reply({ available: false });
+    if (path === '/rest/v1/rpc/adam_assistant_calendar_ids') return reply([]);
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
     if (method === 'GET' && ['adam_messages', 'adam_threads'].includes(table)) {
@@ -304,8 +305,9 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
       title: 'Nota actual del docente', score: 16, weight: 100, assessed_on: '2026-12-05' });
     await tab.goto(base + '/notas?curso=' + courseId);
     await heading(tab, 'Calificaciones');
-    await tab.getByText('Nota actual del docente', { exact: true }).first().waitFor();
+    await tab.getByRole('row', { name: /Nota actual del docente/ }).waitFor();
     require(!(await button(tab, 'Nueva calificación').count()), 'El alumno todavía puede registrar notas');
+    await tab.getByText('Simulador de aprobación', { exact: true }).click();
     await tab.getByLabel('Sustituir nota en la simulación').selectOption({ label: 'Nota actual del docente' });
     await tab.getByLabel('Nota de reemplazo sobre 20').fill('10');
     await tab.getByText('Nota simulada:',{exact:false}).getByText('10/20',{exact:true}).waitFor();

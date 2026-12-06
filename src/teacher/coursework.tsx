@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, Empty, Modal, SectionHead } from '../components';
 import { dateKey, formatDate } from '../dates';
@@ -12,15 +12,31 @@ type Change = (operation: () => Promise<unknown>, message: string, reloadPortal?
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const formatScore = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
 
-export function StudentAssessmentHistory({ classId, recordId }: { classId: string; recordId: string }) {
+export function StudentAssessmentHistory({ classId, recordId, pending = false, onSaveScore }: {
+  classId: string; recordId: string; pending?: boolean;
+  onSaveScore?: (assessmentId: string, recordId: string, score: number) => Promise<boolean>;
+}) {
   const [data, setData] = useState<Awaited<ReturnType<typeof loadClassAssessments>> | null>(null);
   const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [editingAssessment, setEditingAssessment] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void loadClassAssessments(classId, recordId).then(result => { if (active) setData(result); })
       .catch(() => { if (active) setError(true); });
     return () => { active = false; };
-  }, [classId, recordId]);
+  }, [classId, recordId, revision]);
+
+  async function submitScore(event: FormEvent<HTMLFormElement>, assessmentId: string) {
+    event.preventDefault();
+    if (!onSaveScore) return;
+    const fields = new FormData(event.currentTarget);
+    const score = Number(fields.get('score'));
+    if (await onSaveScore(assessmentId, recordId, score)) {
+      setEditingAssessment(null);
+      setRevision(value => value + 1);
+    }
+  }
 
   const scores = new Map(data?.scores.map(row => [row.assessment_id, row.score]));
   const trend = gradeTrend((data?.assessments ?? []).flatMap(assessment => {
@@ -29,19 +45,38 @@ export function StudentAssessmentHistory({ classId, recordId }: { classId: strin
   }));
   return <Card>
     <SectionHead title="Historial de evaluaciones"/>
+    {onSaveScore && <p className="teacher-subtitle">Puedes cambiar cada calificación desde aquí. El promedio se actualiza automáticamente.</p>}
     {error ? <p role="alert">No se pudo consultar el historial de evaluaciones.</p>
       : !data ? <p role="status">Cargando evaluaciones…</p>
       : !data.assessments.length ? <Empty>El curso aún no tiene evaluaciones.</Empty>
       : <>
         {trend && <p>Promedio anterior {formatScore.format(trend.before)}/20 · Último registro {formatScore.format(trend.latest)}/20</p>}
         <table className="grade-list">
-          <thead><tr><th scope="col">Evaluación</th><th scope="col">Nota</th><th scope="col">Peso</th></tr></thead>
+          <thead><tr><th scope="col">Evaluación</th><th scope="col">Nota</th><th scope="col">Peso</th>{onSaveScore && <th scope="col">Acción</th>}</tr></thead>
           <tbody>{data.assessments.map(assessment => {
             const score = scores.get(assessment.id);
-            return <tr key={assessment.id}>
-              <th scope="row">{assessment.title}<small>{formatDate(assessment.assessed_on)}</small></th>
-              <td>{score === undefined ? 'Pendiente' : `${formatScore.format(score)}/20`}</td><td>{formatScore.format(assessment.weight)} %</td>
-            </tr>;
+            const editing = editingAssessment === assessment.id;
+            return <Fragment key={assessment.id}>
+              <tr>
+                <th scope="row">{assessment.title}<small>{formatDate(assessment.assessed_on)}</small></th>
+                <td>{score === undefined ? 'Pendiente' : `${formatScore.format(score)}/20`}</td>
+                <td>{formatScore.format(assessment.weight)} %</td>
+                {onSaveScore && <td><button type="button" className="text-link" disabled={pending}
+                  aria-label={`${score === undefined ? 'Registrar' : 'Cambiar'} nota de ${assessment.title}`} onClick={() => setEditingAssessment(editing ? null : assessment.id)}>
+                  {editing ? 'Cancelar' : score === undefined ? 'Registrar nota' : 'Cambiar nota'}
+                </button></td>}
+              </tr>
+              {editing && <tr><td colSpan={onSaveScore ? 4 : 3}>
+                <form className="teacher-grade-editor" onSubmit={event => void submitScore(event, assessment.id)}>
+                  <label htmlFor={`teacher-score-${assessment.id}`}>Nueva nota (0–20)
+                    <input id={`teacher-score-${assessment.id}`} name="score" type="number" required min="0" max="20" step="0.01"
+                      defaultValue={score ?? ''} disabled={pending}/>
+                  </label>
+                  <button className="button" disabled={pending}>Guardar nota</button>
+                  <button type="button" className="button secondary" disabled={pending} onClick={() => setEditingAssessment(null)}>Cancelar</button>
+                </form>
+              </td></tr>}
+            </Fragment>;
           })}</tbody>
         </table>
       </>}

@@ -74,7 +74,7 @@ export default function Assistant() {
   const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
   const recoveredAnswer = lastMessage?.role === 'user' && !lastMessage.content.includes(attachmentMarker)
     && !dataAnswers[lastMessage.id] && !canUsePlanner(lastMessage.content)
-    ? studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) : null;
+    ? (studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) ?? '') : '';
   const canRetryLast = lastMessage?.role === 'user' && !dataAnswers[lastMessage.id] && !recoveredAnswer;
   const orderedThreads = [...threads].sort((a, b) =>
     (histories[b.id]?.at(-1)?.createdAt ?? b.lastActivityAt ?? b.createdAt)

@@ -132,7 +132,7 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
   }
   if (/peor|prioriz|riesgo|atencion|resumen|situacion|panorama/.test(text) || wantsPlan) {
     const ranked = prioritizeStudents(selected).filter(row => row.level !== 'bajo');
-    if (!ranked.length && /\bpeor\b/.test(text)) return lowestGrades();
+    if (!ranked.length && /\bpeor\b/.test(text)) return lowGradeStudents();
     if (!ranked.length) return answer('No se detectan señales activas con los parámetros y datos registrados. Eso no garantiza ausencia de dificultades: revisa las notas aún no evaluadas y mantén conversaciones periódicas.', [], 'priority');
     if (wantsPlan) {
       const first = ranked.slice(0, 3);

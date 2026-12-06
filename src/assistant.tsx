@@ -6,6 +6,7 @@ import { formatDate } from './dates';
 import { chatCapabilities, decideChatProposal, listChatProposals, requestChat, type ChatCapabilities, type ChatProposal } from './academic/chat';
 import { attachmentProblem } from './academic/attachments';
 import { ChatComposer } from './academic/chat-composer';
+import { MathText } from './academic/math-text';
 import { studentDataAnswer } from './academic/student-answers';
 import { academicIntent, availabilityQuestion, isAvailabilityReply } from './academic/agent-request';
 import { AgentExecutionDetails } from './academic/agent-execution-details';
@@ -73,7 +74,7 @@ export default function Assistant() {
   const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
   const recoveredAnswer = lastMessage?.role === 'user' && !lastMessage.content.includes(attachmentMarker)
     && !dataAnswers[lastMessage.id] && !canUsePlanner(lastMessage.content)
-    ? studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) : null;
+    ? (studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) ?? '') : '';
   const canRetryLast = lastMessage?.role === 'user' && !dataAnswers[lastMessage.id] && !recoveredAnswer;
   const orderedThreads = [...threads].sort((a, b) =>
     (histories[b.id]?.at(-1)?.createdAt ?? b.lastActivityAt ?? b.createdAt)
@@ -319,7 +320,7 @@ export default function Assistant() {
         }}>
         {history.map(item => <Fragment key={item.id}>
           <article className={`conversation-message ${item.role}`}>
-          <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
+          <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p><MathText text={item.content}/></p>
           {item.agentExecution && <AgentExecutionDetails execution={item.agentExecution}/>}
           {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
             <ProposalDetails proposal={proposal}/>
@@ -330,11 +331,11 @@ export default function Assistant() {
           </div>)}
           </article>
           {(dataAnswers[item.id] || (item.id === lastMessage?.id && recoveredAnswer)) && <article className="conversation-message assistant">
-            <strong>ADAM IA · Análisis de datos</strong><p>{dataAnswers[item.id] || recoveredAnswer}</p>
+            <strong>ADAM IA · Análisis de datos</strong><p><MathText text={dataAnswers[item.id] || recoveredAnswer}/></p>
           </article>}
         </Fragment>)}
         {partialAnswer && history.at(-1)?.role === 'user' && <article className="conversation-message assistant" aria-busy="true">
-          <strong>ADAM IA</strong><p>{partialAnswer}</p>
+          <strong>ADAM IA</strong><p><MathText text={partialAnswer}/></p>
         </article>}
       </div> : <div className="assistant-content">
         <div className="assistant-welcome">

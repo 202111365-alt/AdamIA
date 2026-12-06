@@ -27,6 +27,10 @@ test('asistente docente prioriza por evidencia, respeta cero y no supone riesgo 
   assert.match(answer.text, /8\/20/);
   assert.match(answer.text, /0\/20/);
   assert.doesNotMatch(answer.text, /Mateo/);
+  const withoutRisk = teacherDataAnswer({ ...data, records: [data.records[3]], alerts: [] }, '¿Quién está peor?');
+  assert.equal(withoutRisk.intent, 'lowest-grade');
+  assert.deepEqual(withoutRisk.recordIds, [ids[3]]);
+  assert.match(withoutRisk.text, /18\/20/);
   assert.equal(teacherDataAnswer({ ...data, records: [], alerts: [] }, 'riesgo').intent, 'empty');
 });
 

@@ -68,6 +68,9 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     return answer(courses.length ? `Tienes ${courses.length} ${courses.length === 1 ? 'curso asignado' : 'cursos asignados'} en AdamIA:\n${courses.map(course => `• ${course.name}`).join('\n')}`
       : 'Todavía no tienes cursos asignados en AdamIA.', [], 'course-list');
   }
+  if (/^(?:hola(?: como estas)?|buenas(?: tardes| noches)?|buenos dias|que tal|como estas)$/.test(text)) {
+    return answer('¡Hola! Puedo ayudarte a revisar estudiantes, notas, alertas y seguimientos del padrón.', [], 'greeting');
+  }
   if (/^(?:explica(?:me)?|ensena(?:me)?|que es|como se define|resuelve|disena una clase)\b/.test(text)) return answer('', [], 'help');
   if (!selected.records.length) return answer('Todavía no hay estudiantes en el contexto seleccionado. Registra sus notas y asistencia en Mis cursos para poder analizarlos.', [], 'empty');
   const named = scope.recordId ? selected.records : findNamedRecords(selected, question);
@@ -75,20 +78,29 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
   const wantsPlan = /plan|recom|apoy|ayud|estrateg|tutoria/.test(text);
   const wantsTrend = /\b(?:evolucion (?:de (?:las? |los? )?|del )?(?:nota|rendimiento|asistencia)\w*|mejoraron?|empeoraron?|mejorado|empeorado|esta(?:n)? (?:mejorando|empeorando)|antes|semana pasada)\b/.test(text);
   const wantsFollowup = /seguimiento|revision|pendiente|compromiso/.test(text);
-  const groupQuestion = /\b(?:estudiantes|alumnos|grupo)\b/.test(text);
+  const groupQuestion = /\b(?:estudiantes?|alumnos?|alumnas?|grupo)\b/.test(text);
   if (/\b(?:que|cuales) (?:estudiantes|alumnos) (?:tengo|estan inscritos|estan matriculados)\b/.test(text)) {
     const records = selected.records.slice(0, 12);
     return answer(`El padrón tiene ${selected.records.length} registros en este contexto:\n${records.map(record => `• ${record.name} · ${record.course}`).join('\n')}`, records.map(record => record.id), 'roster');
   }
   const wantsGrades = /\b(?:(?:notas?|calificaciones?) (?:mas baj\w*|menor\w*)|(?:peor\w*|menor\w*|baj\w*) (?:notas?|calificaciones?))\b/.test(text);
-  function lowestGrades() {
+  const asksForLowStudents = groupQuestion && /\bbaj(?:o|a|os|as)\b/.test(text) && !/\briesgo\b/.test(text);
+  function lowGradeStudents() {
+    const threshold = selected.rules.min_grade;
     const graded = selected.records.filter(row => row.grade !== null).sort((a, b) => a.grade! - b.grade!);
-    const lowest = graded[0]?.grade;
+    if (!graded.length) return answer('Todavía no hay notas registradas en este contexto.', [], 'lowest-grade');
+    const below = graded.filter(row => row.grade! < threshold);
+    if (below.length) {
+      const visible = below.slice(0, 12);
+      return answer(`Estudiantes con nota por debajo del mínimo configurado (${threshold}/20): ${below.length}\n${visible.map(row => `• ${row.name} · ${row.course} · ${row.grade}/20`).join('\n')}${below.length > visible.length ? `\nSe muestran ${visible.length} de ${below.length} registros.` : ''}`,
+        visible.map(row => row.id), 'low-grade');
+    }
+    const lowest = graded[0].grade!;
     const rows = graded.filter(row => row.grade === lowest);
-    return answer(rows.length ? `Nota más baja registrada: ${lowest}/20.\n${rows.map(row => `• ${row.name} · ${row.course}`).join('\n')}`
-      : 'Todavía no hay notas registradas en este contexto.', rows.map(row => row.id), 'lowest-grade');
+    return answer(`No hay notas por debajo del mínimo configurado (${threshold}/20). La nota más baja registrada es ${lowest}/20:\n${rows.map(row => `• ${row.name} · ${row.course}`).join('\n')}`,
+      rows.map(row => row.id), 'lowest-grade');
   }
-  if (wantsGrades && groupQuestion && !wantsTrend) return lowestGrades();
+  if ((wantsGrades || asksForLowStudents) && groupQuestion && !wantsTrend) return lowGradeStudents();
   if ((wantsDraft || wantsPlan) && named.length > 1) return answer(`Hay más de un registro que coincide. Selecciona un estudiante y su curso para preparar un apoyo específico:\n\n${named.slice(0, 10).map(row => `• ${row.name} · ${row.course}`).join('\n')}`, named.slice(0, 10).map(row => row.id), 'clarify');
   if (wantsDraft && !named.length) return answer('Selecciona un estudiante en el contexto o escribe su nombre tal como aparece en el padrón. Así puedo preparar un mensaje con datos concretos y sin confundir personas.', [], 'clarify');
   if (named.length === 1 && (wantsDraft || wantsPlan || scope.recordId || /como|situacion|datos|riesgo|nota|asisten/.test(text))) {
@@ -120,7 +132,7 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
   }
   if (/peor|prioriz|riesgo|atencion|resumen|situacion|panorama/.test(text) || wantsPlan) {
     const ranked = prioritizeStudents(selected).filter(row => row.level !== 'bajo');
-    if (!ranked.length && /\bpeor\b/.test(text)) return lowestGrades();
+    if (!ranked.length && /\bpeor\b/.test(text)) return lowGradeStudents();
     if (!ranked.length) return answer('No se detectan señales activas con los parámetros y datos registrados. Eso no garantiza ausencia de dificultades: revisa las notas aún no evaluadas y mantén conversaciones periódicas.', [], 'priority');
     if (wantsPlan) {
       const first = ranked.slice(0, 3);

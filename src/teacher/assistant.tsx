@@ -9,7 +9,7 @@ export type TeacherAssistantMessage = {
   id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; scopeKey: string; scope?: TeacherScope; createdAt: string;
 };
 type Props = { data: TeacherData; root: string; demo: boolean; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
-const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade']);
+const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade', 'top-students']);
 
 export default function TeacherAssistant({ data, root, demo, messages, setMessages }: Props) {
   const [draft, setDraft] = useState('');

@@ -7,6 +7,7 @@ export const limaDay = (date = new Date()) => new Intl.DateTimeFormat('sv-SE', {
 const courseList = /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|dicto|imparto|estoy dictando|me asignaron)|(?:cuales son|muestra(?:me)?|lista(?:me)?|dime) mis (?:cursos|materias|asignaturas)|^(?:mis cursos|mis materias)$)\b/;
 const courseAnalysis = /\b(?:compar\w*|promedio|prioriz\w*|riesgo|peor|resumen|panorama)\b/;
 const highestGrade = /\b(?:mejor(?:es)? (?:alumn[oa]s?|estudiantes?|notas?|calificaciones?)|(?:notas?|calificaciones?) (?:mas altas?|mayor(?:es)?)|(?:mayor|mas alta) (?:nota|calificacion))\b/;
+const topStudentRanking = /\b(?:top(?:\s+\d+)?|ranking(?:\s+(?:de\s+)?\d+)?|\d+\s+mejores?|mejores?\s+(?:alumn[oa]s?|estudiantes?))\b/;
 const teachingMaterials = /\b(?:prepara|crea|genera|disena|propone?|sugiere|elabora)\b.{0,60}\b(?:clases?|ejercicios?|rubricas?|examen(?:es)?|actividades|cuestionarios?|ejemplos?)\b/;
 
 export function teacherScope(data: TeacherData, scope: TeacherScope, question = '') {
@@ -92,6 +93,33 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
     const heading = highest ? `La nota más alta registrada es ${score}/20${rows.length > 1 ? `, con ${rows.length} registros empatados` : ''}.` : `Nota más baja registrada: ${score}/20.`;
     const shown = rows.slice(0, 12);
     return answer(`${heading}\n${shown.map(row => `• ${row.name} · ${row.course}`).join('\n')}${rows.length > shown.length ? `\nSe muestran ${shown.length} de ${rows.length} registros. Puedes elegir un curso para acotar la búsqueda.` : ''}`, shown.map(row => row.id), intent);
+  }
+  if (topStudentRanking.test(text) && /\b(?:estudiantes?|alumn[oa]s?|notas?|calificaciones?)\b/.test(text)) {
+    const requested = /\btop\s+(\d{1,2})\b|\branking(?:\s+de)?\s+(\d{1,2})\b|\b(\d{1,2})\s+(?:mejores?|estudiantes?|alumn[oa]s?)\b/.exec(text);
+    const count = Math.min(50, Math.max(1, Number(requested?.[1] || requested?.[2] || requested?.[3] || 10)));
+    const byStudent = new Map<string, StudentRecord[]>();
+    for (const record of selected.records) {
+      if (record.grade === null || !Number.isFinite(record.grade)) continue;
+      const key = record.email.trim().toLocaleLowerCase('es');
+      byStudent.set(key, [...(byStudent.get(key) || []), record]);
+    }
+    const ranked = [...byStudent.values()].map(records => ({
+      records,
+      name: records[0].name,
+      average: records.reduce((sum, record) => sum + Number(record.grade), 0) / records.length,
+    })).sort((a, b) => b.average - a.average || a.name.localeCompare(b.name, 'es'));
+    if (!ranked.length) return answer('No hay notas registradas para ordenar en este contexto.', [], 'top-students');
+    const shown = ranked.slice(0, count);
+    const format = (score: number) => new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 }).format(score);
+    const lines = shown.map((student, index) => {
+      const grades = student.records.slice().sort((a, b) => a.course.localeCompare(b.course, 'es'))
+        .map(record => `${record.course}: ${format(Number(record.grade))}/20`).join(' · ');
+      return `${index + 1}. ${student.name} — promedio simple ${format(student.average)}/20 · ${grades}`;
+    });
+    const ungraded = selected.records.filter(record => record.grade === null).length;
+    const courseLabel = summarizeCourses(selected).length === 1 ? 'el curso' : 'todos los cursos';
+    return answer(`Los ${shown.length} mejores estudiantes por promedio simple de sus notas registradas en ${courseLabel} (sin ponderación por créditos). Se compararon ${ranked.length} estudiantes con nota; se omitieron ${ungraded} registros sin nota.\n\n${lines.join('\n')}`,
+      shown.map(student => student.records.slice().sort((a, b) => Number(b.grade) - Number(a.grade))[0].id), 'top-students');
   }
   if (highestGrade.test(text) && !wantsTrend && !wantsDraft && !wantsPlan && !/\b(?:top|ranking|asistencia|faltas|puntualidad)\b|\b\d+\s+mejor/.test(text)) return extremeGrades(true);
   if (wantsGrades && groupQuestion && !wantsTrend) return extremeGrades(false);

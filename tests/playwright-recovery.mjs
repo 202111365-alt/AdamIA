@@ -135,6 +135,7 @@ export default async function checkRecovery(browser, app) {
         await page.locator('.teacher-app[data-theme="light"]:not([data-custom-accent])').waitFor();
         assert.equal(await page.getByLabel('Tema', { exact: true }).inputValue(), 'light');
       }
+      if (!teacher) await page.getByRole('button', { name: 'Opciones de sesión', exact: true }).click();
       await page.getByRole('link', { name: teacher ? 'Perfil y contraseña docente' : 'Mi perfil', exact: true }).click();
       if (!teacher) await page.getByRole('link', { name: 'Cuenta y contraseña', exact: true }).click();
       await page.getByLabel('Nueva contraseña').fill('Clave-perfil-128');

@@ -89,14 +89,17 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
   const value = useMemo<Store | null>(() => {
     if (!data) return null;
 
-    const write = async (fields: readonly AcademicField[], operation: () => Promise<unknown>) => {
+    const write = async (fields: readonly AcademicField[], operation: () => Promise<unknown>, onRefreshFailure?: () => void) => {
       operations.current++;
       setPending(true);
       setError('');
       try {
         await operation();
         const loaded = await refresh(fields);
-        if (!loaded && mounted.current) setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
+        if (!loaded && mounted.current) {
+          onRefreshFailure?.();
+          setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
+        }
         return true;
       } catch (reason) {
         const message = typeof reason === 'object' && reason && 'message' in reason ? String(reason.message) : '';
@@ -124,7 +127,12 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       deleteStudy: id => write(['study'], () => academicRepository.deleteStudy(id)),
       saveReminder: reminder => write(['reminders'], () => academicRepository.saveReminder(reminder)),
       dismissReminder: id => write(['reminders'], () => academicRepository.dismissReminder(id)),
-      updateProfile: profile => write(['preference'], () => academicRepository.updateProfile(user.id, profile)),
+      updateProfile: profile => write(['preference'], () => academicRepository.updateProfile(user.id, profile), () => {
+        const name = profile.name;
+        if (name !== undefined) {
+          setData(current => current && { ...current, profile: { ...current.profile, name } });
+        }
+      }),
     };
   }, [data, error, pending, refresh, user.id]);
 

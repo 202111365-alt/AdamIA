@@ -11,6 +11,7 @@ import { formatDate } from './dates';
 import { useAppearance } from './appearance';
 import { useAcademicAlerts } from './academic/alerts';
 import { normalizeProfileName } from './academic/profile-name';
+import { useAuth } from './auth/session';
 import { BrandMark } from './brand';
 
 export { BrandMark } from './brand';
@@ -132,7 +133,7 @@ function Workspace() {
           </div>
           <button className="icon-button theme-button" disabled={pending} aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} onClick={() => updateProfile({ theme: isDark ? 'light' : 'dark' })}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>
           <button className="icon-button notification-button" aria-label="Ver avisos académicos" aria-haspopup="dialog" onClick={() => setNotifications(true)}><Bell size={18}/>{data.profile.notifications && Boolean(alerts.deliveries.length || alerts.reminders.length) && <i/>}</button>
-          <Link className="avatar" to="/configuracion" aria-label="Mi perfil">{initials}</Link>
+          <SessionMenu initials={initials}/>
         </div>
       </header>
       <main id="contenido" className="page" ref={main} tabIndex={-1}>
@@ -194,23 +195,88 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
   </dialog>;
 }
 
+function SessionMenu({ initials }: { initials: string }) {
+  const { signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const avatar = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const titleId = useId();
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (!open) return;
+    cancel.current?.focus({ preventScroll: true });
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [open]);
+
+  function closeMenu() {
+    setOpen(false);
+    avatar.current?.focus({ preventScroll: true });
+  }
+
+  async function confirmSignOut() {
+    setSigningOut(true);
+    setFailed(false);
+    if (await signOut().catch(() => false)) return;
+    setFailed(true);
+    setSigningOut(false);
+  }
+
+  return <div className="session-menu" ref={menu}
+    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        closeMenu();
+      }
+    }}>
+    <button type="button" ref={avatar} className="avatar" aria-label="Opciones de sesión" title="Opciones de sesión"
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => {
+        setFailed(false);
+        setOpen(!open);
+      }}>{initials}</button>
+    {open && <m.div className="session-panel" id={panelId} role="dialog" aria-labelledby={titleId}
+      initial={reducedMotion ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reducedMotion ? 0 : .14, ease: enterEase }}>
+      <h2 id={titleId}>¿Deseas cerrar sesión?</h2>
+      {failed && <div className="notice" role="alert">No se pudo cerrar la sesión. Inténtalo de nuevo.</div>}
+      <div className="actions">
+        <button type="button" ref={cancel} className="button secondary" disabled={signingOut} onClick={closeMenu}>Cancelar</button>
+        <button type="button" className="button danger-button" disabled={signingOut} onClick={confirmSignOut}>
+          {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
+        </button>
+      </div>
+      {!signingOut && <Link className="text-link session-profile" to="/configuracion" onClick={() => setOpen(false)}>Mi perfil</Link>}
+    </m.div>}
+  </div>;
+}
+
 function WelcomeProfile() {
   const { data, updateProfile, pending } = useData();
+  const navigate = useNavigate();
   const [value, setValue] = useState('');
   const name = normalizeProfileName(value);
   return <Modal title="¿Cómo quieres que te llamemos?" className="welcome-profile">
     <p>Elige el nombre o apodo que verás en AdamIA. Puedes cambiarlo después en Mi perfil.</p>
-    <form className="functional-form" onSubmit={event => {
+    <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
-      if (name && !pending) void updateProfile({ name, theme: data.profile.theme });
+      if (!name || pending) return;
+      if (await updateProfile({ name, theme: data.profile.theme })) navigate('/dashboard', { replace: true });
     }}>
       <label htmlFor="welcome-name">Nombre o apodo</label>
       <input id="welcome-name" value={value} autoComplete="nickname" required maxLength={120}
         onChange={event => setValue(event.target.value)}/>
-      <div className="actions">
-        <button className="button" disabled={!name || pending}>{pending ? 'Guardando…' : 'Guardar y continuar'}<ArrowRight size={16}/></button>
-        <Link className="text-link" to="/cuenta">Gestionar sesión</Link>
-      </div>
+      <button type="submit" className="button" disabled={!name || pending}>
+        {pending ? 'Guardando…' : 'Aceptar'}<ArrowRight size={16} aria-hidden="true"/>
+      </button>
     </form>
   </Modal>;
 }

@@ -185,7 +185,7 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
   const teacher = crypto.randomUUID();
   const student = crypto.randomUUID();
   await db.query(`insert into auth.users values
-    ($1, '202411192@urp.edu.pe', now(), null), ($2, '202411190@urp.edu.pe', null, null)`, [teacher, student]);
+    ($1, '202411192@urp.edu.pe', null, null), ($2, '202411190@urp.edu.pe', null, null)`, [teacher, student]);
   const seed = await readFile(new URL('../supabase/fixtures/padron-sebastian-madrid.sql', import.meta.url), 'utf8');
   await db.exec(seed);
 
@@ -198,6 +198,14 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
     { course: 'Taller de Proyectos 2', students: 3 },
   ];
   assert.deepEqual(await rosterCount(), expectedRoster);
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [teacher]);
+  await db.exec('set role authenticated');
+  assert.equal((await db.query('select adam_private.teacher_id() as id')).rows[0].id, null);
+  await db.exec('reset role');
+  await db.query('update auth.users set email_confirmed_at = now() where id = $1', [teacher]);
+  await db.exec('set role authenticated');
+  assert.equal((await db.query('select adam_private.teacher_id() as id')).rows[0].id, teacher);
+  await db.exec('reset role');
   assert.equal((await db.query('select name from public.adam_preferences where user_id = $1', [student])).rows[0].name, 'Sebastian Madrid');
   assert.equal((await db.query('select id from public.adam_courses where user_id = $1', [student])).rows.length, 0);
   await db.query('update auth.users set email_confirmed_at = now() where id = $1', [student]);

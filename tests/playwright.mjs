@@ -2,7 +2,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   const browser = page.context().browser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const project = 'https://ifsckqkuejbgtrjscugh.supabase.co';
+  const project = process.env.ADAM_TEST_SUPABASE_URL || 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const alerts = [], checks = [];
   const collections = new Map();
   const userId = 'cc85c746-6f89-4da0-94bb-410f0f5ce34c';
@@ -17,6 +17,8 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   let otpRequests = 0;
   let invalidOtp = false;
   let savedPassword = '';
+  let chatUnavailable = true;
+  let chatReads = 0;
   const stamp = () => new Date().toISOString();
   const rows = name => { if (!collections.has(name)) collections.set(name, []); return collections.get(name); };
   const unwrap = request => request.postData() ? request.postDataJSON() : {};
@@ -49,8 +51,13 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
       return email === institution && password === savedPassword ? reply(session) : reply({}, 400);
     }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
+    if (path === '/functions/v1/adam-chat') return reply({ available: false });
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
+    if (method === 'GET' && ['adam_messages', 'adam_threads'].includes(table)) {
+      chatReads++;
+      if (chatUnavailable) return reply({ message: 'Fixture: chat unavailable' }, 503);
+    }
     if (table.startsWith('rpc/')) {
       const payload = unwrap(request);
       if (table.endsWith('adam_add_message')) {
@@ -99,6 +106,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
 
   const newPage = async (ctx) => {
     await ctx.route(project + '/**', mock);
+    await ctx.routeWebSocket(project.replace(/^https:/, 'wss:') + '/**', () => {});
     const tab = await ctx.newPage();
     tab.setDefaultTimeout(7500);
     tab.on('pageerror', error => alerts.push(error.message));
@@ -148,6 +156,8 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await heading(tab, 'Mis tareas');
     await tab.goto(base + '/dashboard');
     await heading(tab, 'Hola, Antonio.');
+    require(chatReads === 0, 'Abrir Inicio consultó el historial del asistente');
+    chatUnavailable = false;
     require(await welcome.count() === 0, 'Se repitió la ventana del apodo');
     require(await tab.getByRole('button', {name:'Mapa de cursos'}).count() === 0, 'El panel cargó cursos ficticios');
     checks.push('ruta privada, dominio institucional y acceso por código enviado por correo');
@@ -278,8 +288,6 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await button(tab, 'Iniciar sesión').click();
     await heading(tab, 'Hola, Anto Pérez.');
     await tab.goto(base + '/asistente');
-    await button(tab,'Ayúdame a priorizar tareas').click();
-    require((await tab.getByLabel('Tu pregunta').inputValue()).includes('priorizar tareas'), 'La sugerencia no prepara la consulta');
     await tab.getByLabel('Tu pregunta').fill('¿Cómo estudio integrales?');
     await button(tab,'Guardar consulta').click();
     await tab.waitForURL(/chat=/);
@@ -315,7 +323,6 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
         await tab.goto(base + path);
         await heading(tab, title);
         require(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desborde en ' + path + ' a ' + width);
-        if (path === '/notas' && width !== 320) await tab.screenshot({path:`.playwright-mcp/auditoria-notas-${width}.png`});
       }
     }
     await button(tab, 'Abrir navegación').click();
@@ -341,9 +348,8 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByRole('dialog',{name:'Eliminar conversación'}).getByRole('button',{name:'Eliminar conversación'}).click();
     await tab.getByText('¿Qué quieres estudiar?',{exact:true}).waitFor();
     await tab.goto(base + '/cursos/' + courseId);
-    await button(tab,'Eliminar curso').click();
-    await tab.getByRole('dialog',{name:'Eliminar curso'}).getByRole('button',{name:'Eliminar curso'}).click();
-    await heading(tab, 'Mis cursos');
+    await heading(tab, 'Cálculo QA');
+    require(!(await button(tab, 'Eliminar curso').count()), 'El alumno todavía puede eliminar cursos');
     checks.push('menú móvil, registro y edición de estudio y confirmaciones de eliminación');
     await tab.goto(base + '/configuracion');
     await tab.getByText('Cómo instalar en el celular', { exact: true }).click();

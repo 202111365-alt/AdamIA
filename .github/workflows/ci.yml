@@ -1,0 +1,25 @@
+name: Verificación
+
+on: [push, pull_request]
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - name: Tipos de las funciones de Supabase
+        run: >-
+          npx --yes deno@2.9.6 check --no-lock --node-modules-dir=none
+          --config supabase/functions/adam-chat/deno.json
+          supabase/functions/adam-chat/index.ts
+          supabase/functions/adam-teacher-chat/index.ts
+          supabase/functions/adam-qr/index.ts

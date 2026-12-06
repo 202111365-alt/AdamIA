@@ -1,7 +1,9 @@
-import { generate, ProviderError, resolveProvider, type Attachment, type GenerationOptions, type Provider, type Turn } from './provider.ts';
+import { generate, ProviderError, resolveProvider, type Attachment, type GenerationOptions, type GenerationUsage, type Provider, type Turn } from './provider.ts';
+import type { ModelAttempt, ModelIssue } from '../../../src/academic/agent-execution.ts';
 
 type Env = (name: string) => string | undefined;
 type RequestProfile = { text: string; actions?: boolean; files?: number; privateInput?: boolean; images?: boolean };
+type RoutedOptions = GenerationOptions & { onAttempt?: (attempt: ModelAttempt) => void };
 
 export function modelTier({ text, actions, files = 0 }: RequestProfile) {
   const normalized = text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -38,18 +40,33 @@ export function modelCandidates(localOrDefault: Provider | null, hosted: ReturnT
 }
 
 export async function generateRouted(candidates: Provider[], instruction: string, turns: Turn[], attachments?: Attachment[], timeout?: number,
-  structured: boolean | Record<string, unknown> = false, options: GenerationOptions = {}) {
+  structured: boolean | Record<string, unknown> = false, options: RoutedOptions = {}) {
   let delivered = false;
   const streaming = options.onDelta ? {
     ...options,
     onDelta: (value: string) => { delivered = true; options.onDelta?.(value); },
   } : options;
   for (const [index, provider] of candidates.entries()) {
+    options.signal?.throwIfAborted();
+    let started: number | undefined;
+    let usage: GenerationUsage | undefined;
+    const trace = (status: ModelAttempt['status'], issue?: ModelIssue) => {
+      if (started === undefined) return;
+      options.onAttempt?.({ provider: provider.kind, model: usage?.model ?? provider.model,
+        durationMs: Math.round((performance.now() - started) * 100) / 100, tokens: usage?.tokens ?? null, status, ...(issue && { issue }) });
+    };
+    const generation: GenerationOptions = options.onAttempt ? {
+      ...streaming,
+      send: (input, init) => { started = performance.now(); return (options.send || fetch)(input, init); },
+      onUsage: result => { usage = result; options.onUsage?.(result); },
+    } : streaming;
     try {
-      const answer = await generate(provider, instruction, turns, attachments, timeout, structured, streaming);
-      if (answer) return answer;
+      const answer = await generate(provider, instruction, turns, attachments, timeout, structured, generation);
+      if (answer) { trace('completed'); return answer; }
       throw new ProviderError(502);
     } catch (error) {
+      trace('failed', error instanceof DOMException && error.name === 'TimeoutError' ? 'timeout'
+        : options.signal?.aborted ? 'interrupted' : error instanceof ProviderError && error.status === 429 ? 'rate_limit' : 'provider_error');
       const recoverable = error instanceof ProviderError ? error.status === 429 || error.status >= 500
         : error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
       if (delivered || options.signal?.aborted || !recoverable || index === candidates.length - 1) throw error;

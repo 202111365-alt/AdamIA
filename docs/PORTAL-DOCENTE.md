@@ -2,7 +2,7 @@
 
 ## Acceder a los portales
 
-El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para configurar una contraseña, entra con un código y abre **Configuración → Gestionar sesión** en el portal del alumno, o abre la cuenta desde el avatar docente.
+El alumnado entra por `/acceso` y los profesores por `/docente/acceso`. Ambos usan su correo institucional y una contraseña de Supabase Auth, o un código enviado por correo. Para crear o cambiar una contraseña, abre **Configuración → Cuenta y contraseña** en el portal del alumno o el avatar del portal docente. Desde ambos accesos, **¿Olvidaste tu contraseña?** envía un código al correo de una cuenta existente. Usa la plantilla institucional de código de Supabase Auth.
 
 El mismo formulario docente admite la cuenta de prueba `docente@urp.edu.pe`. Esa cuenta usa una sesión del navegador y abre un padrón ficticio con cambios guardados localmente. El asistente de prueba usa el análisis de datos del portal.
 
@@ -76,6 +76,8 @@ Cambiar los motivos o el nivel de riesgo reabre el caso como pendiente. Si la no
 
 ## Activar los datos reales en Supabase
 
+En AdamIA, la sincronización está aplicada como `20261205000100` y la publicación de Realtime incluye los cursos asignados. El historial alojado ya registraba el portal docente como `20261204185320` y la cuota docente como `20261204185324`. Verifica esas equivalencias antes de gestionar las migraciones con la CLI.
+
 1. Aplica las migraciones pendientes en orden en el proyecto compartido. La integración requiere `20261204000100_adam_portal_docente.sql`, `20261204000200_adam_docente_ia_limites.sql` y `20261205000100_adam_asignaciones.sql`. Usa el SQL Editor con acceso al proyecto o el flujo de migraciones del equipo con acceso a Postgres.
 2. Configura la URL y la clave publicable del proyecto en las variables de Vite. Si se comparte una clave secreta, rótala desde **Project Settings → API Keys**.
 3. El profesor verifica su correo institucional. Para habilitar el rol de la cuenta solicitada, el administrador ejecuta el siguiente SQL:
@@ -96,9 +98,11 @@ No incluir claves secretas en el frontend. La tabla de autorización no admite e
 ## Cargar el padrón inicial de Sebastian Madrid
 
 1. Aplica las migraciones pendientes, incluida `20261205000100_adam_asignaciones.sql`.
-2. En **Authentication → Users**, asegúrate de que exista la cuenta docente `202411192@urp.edu.pe` con el correo verificado. Si todavía no existe `202411190@urp.edu.pe`, crea la cuenta con la contraseña inicial acordada. Si la cuenta de Sebastian ya existe, su titular puede configurar la contraseña desde **Gestionar sesión** después de entrar con un código de correo.
+2. En **Authentication → Users**, asegúrate de que existan `202411192@urp.edu.pe` y `202411190@urp.edu.pe`. Puedes cargar el padrón antes de verificar al docente. Para acceder al portal institucional, cada titular verifica su correo. Después puede crear su contraseña en **Gestionar sesión**.
 3. Ejecuta [padron-sebastian-madrid.sql](../supabase/fixtures/padron-sebastian-madrid.sql) en el SQL Editor del proyecto. El script habilita al profesor y carga los tres cursos a su cargo. Cada curso incluye a Sebastian y dos compañeros de ejemplo. Los compañeros son registros del padrón, sin cuentas de acceso.
 4. Tras verificar el correo del alumno, abre **Mis cursos** y **Calificaciones** con la cuenta de Sebastian. Las notas iniciales son **16/20** en Matemática Discreta, **17/20** en Taller de Proyectos 2 y **18/20** en Arquitectura y Evolución de Software. Puedes ejecutar la carga otra vez sin duplicar registros ni reemplazar notas existentes.
+
+El padrón ya está cargado en AdamIA. La cuenta real `202411192@urp.edu.pe` debe verificar su correo desde **Ingresar con un código por correo**. La contraseña de la cuenta ficticia pertenece al modo de prueba del navegador.
 
 ## Permisos y límites de esta entrega
 

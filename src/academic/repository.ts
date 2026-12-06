@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
+import { readPages, readResult as result } from '../supabase-data';
 import { addDays, asDate, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
 import { normalizeProfileName } from './profile-name';
@@ -15,30 +16,10 @@ type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string
 type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
 type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_id: string; assessed_on: string }>;
 type ReminderRow = Row<{ id: string; task_id: string; remind_at: string; dismissed_at: string | null }>;
-type ThreadRow = Row<{ id: string; title: string; created_at: string }>;
-type MessageRow = Row<{ id: string; thread_id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
-export interface SavedMessage { threadId: string; messageId: string }
 
 function client() {
   if (!supabase) throw new Error('Supabase no está configurado.');
   return supabase;
-}
-
-async function result<T>(request: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>) {
-  const { data, error } = await request;
-  if (error) throw error;
-  return data as T;
-}
-
-const pageSize = 500;
-
-async function allRows<T>(request: (from: number, to: number) => Parameters<typeof result<T[]>>[0]) {
-  const rows: T[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await result<T[]>(request(offset, offset + pageSize - 1));
-    rows.push(...page);
-    if (page.length < pageSize) return rows;
-  }
 }
 
 async function changed(request: Parameters<typeof result<Record<string, unknown>>>[0]) {
@@ -49,31 +30,49 @@ const remove = (table: string, id: string) => changed(client().from(table).delet
 
 function defaultProfile(user: User): Profile {
   return {
-    name: '', email: user.email || '', semester: '', theme: 'dark', notifications: true,
+    name: '', email: user.email || '', semester: '', theme: 'light', notifications: true,
     sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: false, chatHistory: false, chatStudyMemory: false,
   };
 }
 
-export async function loadAcademicData(user: User): Promise<AppData> {
+type AcademicRows = {
+  preference: PreferenceRow | null;
+  courses: CourseRow[];
+  tasks: TaskRow[];
+  events: EventRow[];
+  resources: ResourceRow[];
+  grades: GradeRow[];
+  study: StudySession[];
+  reminders: ReminderRow[];
+};
+export type AcademicField = keyof AcademicRows;
+
+export async function loadAcademicRows(user: User, previous?: AcademicRows, fields?: readonly AcademicField[]): Promise<AcademicRows> {
   const db = client();
   const owned = (table: string) => db.from(table).select('*').eq('user_id', user.id);
-  const list = <T,>(table: string, orders: [column: string, ascending?: boolean][]) => allRows<T>((from, to) => {
+  const list = <T,>(table: string, orders: [column: string, ascending?: boolean][]) => readPages<T>((from, to) => {
     const query = owned(table);
     for (const [column, ascending = true] of orders) query.order(column, { ascending });
     return query.order('id').range(from, to);
   });
-  const [preference, courseRows, taskRows, eventRows, resourceRows, gradeRows, studySessions, reminderRows, threadRows, messageRows] = await Promise.all([
-    result<PreferenceRow | null>(owned('adam_preferences').maybeSingle()),
-    list<CourseRow>('adam_courses', [['created_at', false]]),
-    list<TaskRow>('adam_tasks', [['due']]),
-    list<EventRow>('adam_events', [['date'], ['time']]),
-    list<ResourceRow>('adam_resources', [['created_at', false]]),
-    list<GradeRow>('adam_grades', [['assessed_on']]),
-    list<StudySession>('adam_study_sessions', [['date']]),
-    list<ReminderRow>('adam_reminders', [['remind_at']]),
-    list<ThreadRow>('adam_threads', [['created_at', false]]),
-    list<MessageRow>('adam_messages', [['created_at']]),
+  const read = <K extends AcademicField>(field: K, load: () => Promise<AcademicRows[K]>) =>
+    previous && fields && !fields.includes(field) ? previous[field] : load();
+  const [preference, courses, tasks, events, resources, grades, study, reminders] = await Promise.all([
+    read('preference', () => result<PreferenceRow | null>(owned('adam_preferences').maybeSingle())),
+    read('courses', () => list<CourseRow>('adam_courses', [['created_at', false]])),
+    read('tasks', () => list<TaskRow>('adam_tasks', [['due']])),
+    read('events', () => list<EventRow>('adam_events', [['date'], ['time']])),
+    read('resources', () => list<ResourceRow>('adam_resources', [['created_at', false]])),
+    read('grades', () => list<GradeRow>('adam_grades', [['assessed_on']])),
+    read('study', () => list<StudySession>('adam_study_sessions', [['date']])),
+    read('reminders', () => list<ReminderRow>('adam_reminders', [['remind_at']])),
   ]);
+  return { preference, courses, tasks, events, resources, grades, study, reminders };
+}
+
+export function academicData(user: User, rows: AcademicRows): AppData {
+  const { preference, courses: courseRows, tasks: taskRows, events: eventRows, resources: resourceRows,
+    grades: gradeRows, study: studySessions, reminders: reminderRows } = rows;
   const profile = defaultProfile(user);
   if (preference) {
     Object.assign(profile, {
@@ -124,8 +123,6 @@ export async function loadAcademicData(user: User): Promise<AppData> {
     reminders: reminderRows.map(({ id, task_id, remind_at, dismissed_at }) => ({
       id, taskId: task_id, remindAt: remind_at, dismissedAt: dismissed_at || undefined,
     })),
-    threads: threadRows.map(({ id, title, created_at }) => ({ id, title, createdAt: created_at })),
-    messages: messageRows.map(({ id, thread_id, role, content, created_at }) => ({ id, threadId: thread_id, role, content, createdAt: created_at })),
   };
 }
 
@@ -154,7 +151,4 @@ export const academicRepository = {
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
       chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
     }, { defaultToNull: false })),
-  saveMessage: (threadId: string | null, content: string) =>
-    result<SavedMessage>(client().rpc('adam_add_message', { requested_thread: threadId, message_text: content })),
-  deleteThread: (id: string) => remove('adam_threads', id),
 };

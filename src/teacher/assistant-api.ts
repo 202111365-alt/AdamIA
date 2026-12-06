@@ -26,7 +26,7 @@ async function invoke<T>(method: 'GET' | 'POST', body?: unknown, signal?: AbortS
   return result.data;
 }
 export async function teacherAICapabilities(signal: AbortSignal) {
-  try { return await invoke<{ available: boolean; privateInput: boolean }>('GET', undefined, signal); }
+  try { return await invoke<{ available: boolean; privateInput: boolean; presentation?: boolean }>('GET', undefined, signal); }
   catch { return null; }
 }
 export async function askTeacherAI(question: string, scope: TeacherScope, history: { role: 'user' | 'assistant'; content: string }[], signal: AbortSignal) {

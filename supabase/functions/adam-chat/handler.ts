@@ -8,6 +8,12 @@ import { analyzeAttachments } from './documents.ts';
 import { coreInstruction, coreSchema, groundCorePlan, parseCorePlan, prepareCore, wantsCore } from './core.ts';
 import { generateRouted, hostedModels, modelCandidates } from './routing.ts';
 import { progressiveResponse } from './progress.ts';
+import { publicStudyQuestion } from '../../../src/academic/presentation-prompts.ts';
+import { academicIntent, availabilityQuestion, isAvailabilityReply } from '../../../src/academic/agent-request.ts';
+import type { AgentExecution } from '../../../src/academic/agent-execution.ts';
+import { academicDataPort } from './agent-data.ts';
+import { coordinateAcademicAgents } from './agent-orchestrator.ts';
+import { createAgentModel } from './agent-inference.ts';
 
 function publicKey() {
   try {
@@ -22,6 +28,7 @@ export async function handleAdamChat(request: Request, local = false) {
   if (!cors) return json({ error: 'Origen no autorizado.' }, 403);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   const env = (name: string) => Deno.env.get(name);
+  const presentation = env('ADAM_AI_PRESENTATION') === 'true';
   const defaultProvider = resolveProvider(env);
   const hosted = hostedModels(env);
   const visionKind = local ? env('ADAM_AI_VISION_BASE_URL') && 'compatible' : env('ADAM_AI_VISION_PROVIDER');
@@ -38,19 +45,22 @@ export async function handleAdamChat(request: Request, local = false) {
   const anonKey = publicKey();
   const configured = Boolean(url && adminKey && anonKey && (defaultProvider || hosted));
   const available = configured && (!local || request.method !== 'GET' || Boolean(hosted) || await modelAvailable(defaultProvider));
-  const privateInput = available && env('ADAM_AI_PRIVATE_INPUT') === 'true' && Boolean(defaultProvider || hosted?.privateInput);
+  const privateInput = !presentation && available && env('ADAM_AI_PRIVATE_INPUT') === 'true' && Boolean(defaultProvider || hosted?.privateInput);
   const coreEnabled = local || env('ADAM_AI_CORE_ACTIONS') === 'true';
+  const academicAgents = Boolean(url && adminKey && anonKey && coreEnabled);
   const images = privateInput && (vision ? !local || request.method !== 'GET' || await modelAvailable(vision) : defaultProvider?.images === true);
   const media = { pdf: privateInput, pdfTextOnly: privateInput && (Boolean(hosted) || defaultProvider?.kind !== 'gemini'), images, documents: privateInput };
   if (request.method === 'GET') {
     const localStatus = local ? !adminKey ? 'credentials' : available ? 'ready' : 'model' : undefined;
-    return json({ available, privateInput, coreActions: coreEnabled && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
+    return json({ available, privateInput, academicAgents, presentation, coreActions: coreEnabled && privateInput, studyMemory: Boolean(url && anonKey), localStatus, ...media }, 200, cors);
   }
   if (request.method !== 'POST') return json({ error: 'Método no permitido.' }, 405, cors);
 
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) return json({ error: 'Sesión requerida.' }, 401, cors);
-  if (!url || !adminKey || !anonKey || (!defaultProvider && !hosted)) return json({ error: 'Proveedor de IA sin configurar. El historial permanece disponible.' }, 503, cors);
+  if (!url || !adminKey || !anonKey || (!academicAgents && !defaultProvider && !hosted)) {
+    return json({ error: 'Proveedor de IA sin configurar. El historial permanece disponible.' }, 503, cors);
+  }
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
   const admin = createClient(url, adminKey, options);
   const db = createClient(url, anonKey, { ...options, global: { headers: { Authorization: `Bearer ${token}` } } });
@@ -87,6 +97,15 @@ export async function handleAdamChat(request: Request, local = false) {
     if (!source) return json({ error: 'Mensaje no disponible.' }, 404, cors);
     const metadata = files.length ? source.content.lastIndexOf('\n\nArchivos adjuntos:\n') : -1;
     const question = metadata >= 0 ? source.content.slice(0, metadata) : source.content;
+    const publicQuestion = presentation ? publicStudyQuestion(question, user.user_metadata?.full_name) : undefined;
+    let agentMode = academicAgents && !files.length ? academicIntent(question) : null;
+    if (!agentMode && academicAgents && !files.length && prefs?.chat_academic && isAvailabilityReply(question)) {
+      const previous = await read<{ content: string; agent_execution: AgentExecution | null } | null>(
+        db.from('adam_messages').select('content,agent_execution').eq('thread_id', source.thread_id)
+          .eq('user_id', user.id).eq('role', 'assistant').lt('created_at', source.created_at)
+          .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle());
+      if (previous?.agent_execution?.status === 'needs_input' && previous.content.includes(availabilityQuestion)) agentMode = 'plan';
+    }
     const academic = privateInput && prefs?.chat_academic === true;
     const memory = privateInput && prefs?.chat_history === true;
     const shareStudyMemory = privateInput && prefs?.chat_study_memory === true;
@@ -95,11 +114,12 @@ export async function handleAdamChat(request: Request, local = false) {
     const canUseCoreEntity = (entity: string) => entity === 'memory' ? shareStudyMemory : academic;
     const allowProposals = !coreEnabled && academic && accountRequest
       && /\b(?:crea|crear|agrega|agregar|añade|añadir|registra|registrar)\b[\s\S]*\b(?:una |la |mi )?tarea\b/i.test(question);
-    const privateContext = academic || memory || shareStudyMemory || files.length > 0;
+    const privateContext = academic || memory || shareStudyMemory || files.length > 0 || Boolean(agentMode && prefs?.chat_academic);
     const route = modelCandidates(defaultProvider, hosted, { text: question, actions: core, files: files.length,
       privateInput: privateContext, images: !vision && files.some(file => file.mimeType.startsWith('image/')) });
     const provider = route[0];
-    if (!provider) return json({ error: 'No hay un modelo habilitado para esta consulta y sus permisos.' }, 503, cors);
+    if (presentation && !agentMode && !publicQuestion) return json({ error: 'Para una consulta general, quita los datos personales o académicos de la pregunta.' }, 400, cors);
+    if (!agentMode && !provider) return json({ error: 'No hay un modelo habilitado para esta consulta y sus permisos.' }, 503, cors);
 
     const claim = await read<string>(admin.rpc('adam_claim_ai', { account: user.id, request_message: messageId }));
     if (claim === 'rate_limited') return json({ error: 'Alcanzaste el límite de consultas. Vuelve a intentarlo más tarde.' }, 429, cors);
@@ -109,11 +129,26 @@ export async function handleAdamChat(request: Request, local = false) {
         .eq('user_id', user.id).select('id').maybeSingle());
       if (!marked) return json({ error: 'Mensaje no disponible.' }, 404, cors);
     }
-    const finish = async (answer: string, proposal: unknown) => {
-      const saved = await read<boolean>(admin.rpc('adam_finish_chat', { account: user.id, request_message: messageId,
-        assistant_text: answer, private_context: privateContext, proposed: proposal }));
+    const finish = async (answer: string, proposal: unknown, trace?: AgentExecution) => {
+      const saved = await read<boolean>(admin.rpc(trace ? 'adam_finish_agent_chat' : 'adam_finish_chat', {
+        account: user.id, request_message: messageId, assistant_text: answer, private_context: privateContext,
+        proposed: proposal, ...(trace ? { execution: trace } : {}),
+      }));
       return saved ? json({ saved: true }, 200, cors) : json({ error: 'No se pudo guardar la respuesta.' }, 502, cors);
     };
+    if (publicQuestion && !agentMode) {
+      const output = await generateRouted(route, chatInstruction(false, false), [{ role: 'user', content: publicQuestion }],
+        undefined, 35_000, false, { signal: request.signal });
+      return await finish(output, null);
+    }
+    if (agentMode) {
+      if (!prefs?.chat_academic) return await finish('Para usar el planificador, habilita el contexto académico en Configuración → Privacidad.', null);
+      const model = academic ? createAgentModel(modelCandidates(defaultProvider, hosted, { text: '', privateInput: true }), { signal: request.signal }) : undefined;
+      const result = await coordinateAcademicAgents({ mode: agentMode, question, courseId: selectedCourse }, {
+        data: academicDataPort(db, user.id), prepare: intents => prepareCore(db, user.id, intents, selectedCourse), model,
+      });
+      return await finish(result.answer, result.proposal, result.trace);
+    }
     if (core) {
       if (!academic && !shareStudyMemory) return await finish('Para consultar o preparar acciones sobre tus datos, habilita el permiso correspondiente en Configuración → Privacidad.', null);
       const followUp = /\b(?:ese|esa|este|esta|dicho|dicha|mismo|misma|anterior|ultimo|ultima)\b|\b(?:completal[ao]|borral[ao]|eliminal[ao]|cambial[ao]|hazlo)\b|^(?:y\s+)?(?:cambia|actualiza|modifica)\s+su\b/i

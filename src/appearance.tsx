@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useData } from './store';
 
-const DEFAULT_ACCENT = '#dcf991';
+const DEFAULT_ACCENT = '#23624f';
 const colorPattern = /^#[0-9a-f]{6}$/i;
 
 interface Appearance {
@@ -54,8 +54,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const tokens = {
       '--student-accent': color,
       '--student-ink': contrast(color, '#000000') >= contrast(color, '#ffffff') ? '#000000' : '#ffffff',
-      '--student-accent-dark': readableAccent(color, '#242627'),
-      '--student-accent-light': readableAccent(color, '#e8efda'),
+      '--student-accent-dark': readableAccent(color, '#244437'),
+      '--student-accent-light': readableAccent(color, '#e6f0e9'),
     };
     Object.entries(tokens).forEach(([key, value]) => root.style.setProperty(key, value));
     root.dataset.customAccent = 'true';

@@ -1,5 +1,5 @@
 export default async function checkAssistant(page, app = 'http://127.0.0.1:5173') {
-  const db = 'https://ifsckqkuejbgtrjscugh.supabase.co';
+  const db = process.env.ADAM_TEST_SUPABASE_URL || 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const browser = page.context().browser();
   const device = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const tab = await device.newPage();
@@ -79,6 +79,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     return reply([]);
   };
   await device.route(db + '/**', handleRoute);
+  await device.routeWebSocket(db.replace(/^https:/, 'wss:') + '/**', () => {});
   await device.route('http://127.0.0.1:54323/functions/v1/adam-chat', handleRoute);
 
   try {

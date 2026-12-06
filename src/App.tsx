@@ -3,14 +3,19 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Calendar } from './calendar';
 import { Layout } from './components';
 import { Dashboard } from './dashboard';
-import { Assistant, CourseDetail, Courses, Resources, Settings, Tasks } from './pages';
 
+const Assistant = lazy(() => import('./assistant'));
+const Courses = lazy(() => import('./pages').then(module => ({ default: module.Courses })));
+const CourseDetail = lazy(() => import('./pages').then(module => ({ default: module.CourseDetail })));
+const Tasks = lazy(() => import('./pages').then(module => ({ default: module.Tasks })));
+const Resources = lazy(() => import('./pages').then(module => ({ default: module.Resources })));
+const Settings = lazy(() => import('./pages').then(module => ({ default: module.Settings })));
 const Progress = lazy(() => import('./progress'));
 const Grades = lazy(() => import('./academic/grades'));
 
 export default function App() {
   return <Routes>
-    <Route element={<Layout/>}>
+    <Route element={<Suspense fallback={<p className="page" role="status">Cargando espacio académico…</p>}><Layout/></Suspense>}>
       <Route path="/dashboard" element={<Dashboard/>}/>
       <Route path="/asistente" element={<Assistant/>}/>
       <Route path="/cursos" element={<Courses/>}/>

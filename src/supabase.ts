@@ -10,3 +10,12 @@ export const supabase = key && isPublicSupabaseKey(key) ? createClient(url, key,
   auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   ...(localAssistant && { global: { fetch: localChatFetch(url) } }),
 }) : null;
+
+export function createRecoveryClient() {
+  return key && isPublicSupabaseKey(key) ? createClient(url, key, {
+    auth: {
+      flowType: 'pkce', persistSession: false, autoRefreshToken: false,
+      detectSessionInUrl: false, storageKey: 'adamia-password-recovery',
+    },
+  }) : null;
+}

@@ -1,5 +1,6 @@
 -- Ejecutar desde el SQL Editor después de aplicar las migraciones del proyecto.
--- Authentication debe contener las dos cuentas indicadas. El docente debe estar verificado.
+-- Authentication debe contener las dos cuentas indicadas.
+-- Se puede cargar antes de verificar al docente. El acceso sigue requiriendo el correo verificado.
 begin;
 
 do $$
@@ -16,10 +17,9 @@ begin
 
   select id into teacher_account from auth.users
     where lower(email) = '202411192@urp.edu.pe'
-      and email_confirmed_at is not null
       and (banned_until is null or banned_until <= now());
   if teacher_account is null then
-    raise exception 'La cuenta docente 202411192@urp.edu.pe debe estar activa y verificada en Authentication.';
+    raise exception 'La cuenta docente 202411192@urp.edu.pe debe existir y estar habilitada en Authentication.';
   end if;
 
   select id into student_account from auth.users where lower(email) = '202411190@urp.edu.pe';

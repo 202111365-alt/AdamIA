@@ -10,6 +10,8 @@ El análisis de datos del alumno puede calcular notas y metas y listar próximos
 
 Para probar las funciones alojadas desde Vite, usa `VITE_ADAM_AI_ENABLED=true` y `VITE_ADAM_AI_LOCAL=false`. El administrador debe agregar el origen exacto, como `http://localhost:5173`, a `ADAM_APP_ORIGIN` y desplegar `adam-chat` y `adam-teacher-chat` con un proveedor configurado. Si usas desarrollo local con `VITE_ADAM_AI_LOCAL=true`, inicia el backend de desarrollo y el modelo configurado.
 
+En AdamIA están desplegadas ambas funciones para el puerto 5173 de `localhost` y `127.0.0.1`. El planificador estudiantil puede preparar propuestas sin un modelo cuando el alumno autoriza el contexto académico. La IA generativa requiere configurar un proveedor en **Edge Function Secrets**. La migración del planificador `20261204000300` ya figuraba en el historial alojado como `20261204184102`.
+
 | Proveedor | Uso previsto sin contratar un plan | Privacidad documentada |
 | --- | --- | --- |
 | **GroqCloud** | Primera opción para ambos tamaños. La tabla Free indica 30 solicitudes/min, 1000/día, 8000 tokens/min y 200 000/día para cada modelo. Verifica los límites reales de la organización. | La inferencia estándar no suele almacenarse. Groq puede registrar entradas y salidas para fiabilidad o abuso hasta 30 días, con posibles obligaciones legales. Revisa y configura los controles de datos antes de enviar información académica. [Cuotas](https://console.groq.com/docs/rate-limits) · [Datos](https://console.groq.com/docs/your-data) |

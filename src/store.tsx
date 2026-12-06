@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { academicRepository, loadAcademicData, type SavedMessage } from './academic/repository';
+import { academicData, academicRepository, loadAcademicRows, type AcademicField } from './academic/repository';
 import { supabase } from './supabase';
 import type { AppData, EventItem, Profile, Reminder, Resource, StudySession, Task } from './types';
 
@@ -23,8 +23,6 @@ interface Store {
   saveReminder: (reminder: Pick<Reminder, 'taskId' | 'remindAt'>) => Mutation;
   dismissReminder: (id: string) => Mutation;
   updateProfile: (profile: Partial<Profile>) => Mutation;
-  saveMessage: (threadId: string | null, content: string) => Promise<SavedMessage | null>;
-  deleteThread: (id: string) => Mutation;
   refresh: () => Promise<boolean>;
 }
 
@@ -35,18 +33,26 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const operations = useRef(0);
-  const revision = useRef(0);
+  const rows = useRef<Awaited<ReturnType<typeof loadAcademicRows>> | undefined>(undefined);
+  const refreshQueue = useRef(Promise.resolve());
   const mounted = useRef(false);
-  const refresh = useCallback(async () => {
-    const version = ++revision.current;
-    try {
-      const fresh = await loadAcademicData(user);
-      if (mounted.current && revision.current === version) setData(fresh);
-      return true;
-    } catch {
-      if (mounted.current && revision.current === version) setError('No se pudieron cargar los datos académicos. Revisa la conexión e inténtalo de nuevo.');
-      return false;
-    }
+  const refresh = useCallback((fields?: readonly AcademicField[]) => {
+    const next = refreshQueue.current.then(async () => {
+      if (!mounted.current) return false;
+      try {
+        const fresh = await loadAcademicRows(user, rows.current, fields);
+        if (mounted.current) {
+          rows.current = fresh;
+          setData(academicData(user, fresh));
+        }
+        return true;
+      } catch {
+        if (mounted.current) setError('No se pudieron cargar los datos académicos. Revisa la conexión e inténtalo de nuevo.');
+        return false;
+      }
+    });
+    refreshQueue.current = next.then(() => undefined);
+    return next;
   }, [user]);
 
   useEffect(() => {
@@ -54,16 +60,25 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     void refresh();
     const onFocus = () => { if (!operations.current) void refresh(); };
     window.addEventListener('focus', onFocus);
-    const timer = window.setInterval(onFocus, 30000);
+    const syncGrades = () => { if (rows.current) void refresh(['courses', 'grades']); };
+    const timer = window.setInterval(syncGrades, 30000);
+    let scheduled: number | undefined;
+    const onAcademicChange = () => {
+      window.clearTimeout(scheduled);
+      scheduled = window.setTimeout(syncGrades, 100);
+    };
+    const ownerFilter = `user_id=eq.${user.id}`;
     const channel = supabase?.channel(`academic-assignments:${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter: `user_id=eq.${user.id}` }, onFocus)
-      .subscribe(status => { if (status === 'SUBSCRIBED') onFocus(); });
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter: ownerFilter }, onAcademicChange)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'adam_grades', filter: ownerFilter }, onAcademicChange)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'adam_grades', filter: ownerFilter }, onAcademicChange)
+      .subscribe(status => { if (status === 'SUBSCRIBED') syncGrades(); });
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
+      window.clearTimeout(scheduled);
       if (channel) void supabase?.removeChannel(channel);
       mounted.current = false;
-      revision.current++;
     };
   }, [refresh, user.id]);
 
@@ -74,49 +89,42 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
   const value = useMemo<Store | null>(() => {
     if (!data) return null;
 
-    const persist = async <T,>(operation: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
+    const write = async (fields: readonly AcademicField[], operation: () => Promise<unknown>) => {
       operations.current++;
       setPending(true);
       setError('');
       try {
-        const stored = await operation();
-        const loaded = await refresh();
+        await operation();
+        const loaded = await refresh(fields);
         if (!loaded && mounted.current) setError('El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Reintentar para cargar los datos.');
-        return { ok: true, value: stored };
+        return true;
       } catch (reason) {
         const message = typeof reason === 'object' && reason && 'message' in reason ? String(reason.message) : '';
         const detail = message.includes('ADAM_PESO_MAXIMO') ? 'El peso total de las evaluaciones del curso no puede superar el 100 %.'
           : message === 'ADAM_REGISTRO_NO_DISPONIBLE' ? 'Este registro ya no está disponible. Actualiza la vista e inténtalo de nuevo.'
           : 'No se pudo guardar el cambio. Revisa la conexión e inténtalo de nuevo.';
         if (mounted.current) setError(detail);
-        return { ok: false };
+        return false;
       } finally {
         operations.current--;
         if (mounted.current) setPending(operations.current > 0);
       }
     };
-    const write = async (operation: () => Promise<unknown>) => (await persist(operation)).ok;
-
     return {
       data, error, pending, clearError: () => setError(''), refresh,
-      toggleCourseFavorite: (id, favorite) => write(() => academicRepository.toggleCourseFavorite(id, favorite)),
-      saveCourseGoal: (id, goal) => write(() => academicRepository.saveCourseGoal(id, goal)),
-      saveTask: task => write(() => academicRepository.saveTask(task)),
-      deleteTask: id => write(() => academicRepository.deleteTask(id)),
-      saveEvent: event => write(() => academicRepository.saveEvent(event)),
-      deleteEvent: id => write(() => academicRepository.deleteEvent(id)),
-      saveResource: resource => write(() => academicRepository.saveResource(resource)),
-      deleteResource: id => write(() => academicRepository.deleteResource(id)),
-      saveStudy: study => write(() => academicRepository.saveStudy(study)),
-      deleteStudy: id => write(() => academicRepository.deleteStudy(id)),
-      saveReminder: reminder => write(() => academicRepository.saveReminder(reminder)),
-      dismissReminder: id => write(() => academicRepository.dismissReminder(id)),
-      updateProfile: profile => write(() => academicRepository.updateProfile(user.id, profile)),
-      saveMessage: async (threadId, content) => {
-        const result = await persist(() => academicRepository.saveMessage(threadId, content));
-        return result.ok ? result.value : null;
-      },
-      deleteThread: id => write(() => academicRepository.deleteThread(id)),
+      toggleCourseFavorite: (id, favorite) => write(['courses'], () => academicRepository.toggleCourseFavorite(id, favorite)),
+      saveCourseGoal: (id, goal) => write(['courses'], () => academicRepository.saveCourseGoal(id, goal)),
+      saveTask: task => write(['tasks', 'events'], () => academicRepository.saveTask(task)),
+      deleteTask: id => write(['tasks', 'events', 'reminders'], () => academicRepository.deleteTask(id)),
+      saveEvent: event => write(['events'], () => academicRepository.saveEvent(event)),
+      deleteEvent: id => write(['events'], () => academicRepository.deleteEvent(id)),
+      saveResource: resource => write(['resources'], () => academicRepository.saveResource(resource)),
+      deleteResource: id => write(['resources'], () => academicRepository.deleteResource(id)),
+      saveStudy: study => write(['study'], () => academicRepository.saveStudy(study)),
+      deleteStudy: id => write(['study'], () => academicRepository.deleteStudy(id)),
+      saveReminder: reminder => write(['reminders'], () => academicRepository.saveReminder(reminder)),
+      dismissReminder: id => write(['reminders'], () => academicRepository.dismissReminder(id)),
+      updateProfile: profile => write(['preference'], () => academicRepository.updateProfile(user.id, profile)),
     };
   }, [data, error, pending, refresh, user.id]);
 

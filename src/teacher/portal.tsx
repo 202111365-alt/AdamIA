@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Activity, Bell, BookOpen, CheckCircle2, ClipboardList, GraduationCap, LayoutDashboard, LogOut, Moon, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Sun, Users } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, BookOpen, CheckCircle2, ClipboardList, LayoutDashboard, LogOut, Menu, Moon, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Sun, Users } from 'lucide-react';
 import { useAuth } from '../auth/session';
+import { BrandMark, Modal, SectionHead } from '../components';
+import { CampusPanel } from '../campus';
 import { analyzeRisk, defaultRules, statusLabels, validateRecord, validateRules, type CaseStatus, type Risk, type RiskRules, type StudentRecord, type TeacherAlert, type TeacherData } from './domain';
-import { teacherRepository } from './repository';
+import { findTeacherStudents, teacherRepository } from './repository';
 import { demoTeacherId, demoTeacherRepository } from './demo';
 import { demoTeacherEmail, demoTeacherRoot, signOutDemoTeacher } from './demo-access';
 import { courseHref, courseKey, dataForCourse, studentHref, summarizeCourses } from './domain';
@@ -31,6 +33,7 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
   const busy = useRef(false);
   const mounted = useRef(false);
   const [course, setCourse] = useState('');
+  const [menu, setMenu] = useState(false);
   const [assistantMessages, setAssistantMessages] = useState<TeacherAssistantMessage[]>([]);
   const navigate = useNavigate();
   const root = demo ? demoTeacherRoot : '/docente';
@@ -113,36 +116,48 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
   const courses = [...new Set(data.records.map(row => row.course))].sort();
   const selectedData = { ...data, records, alerts, followups: data.followups.filter(row => alerts.some(alert => alert.id === row.alert_id)) };
   const navItems = [
-    { path: '', label: 'Resumen', icon: LayoutDashboard }, { path: '/cursos', label: 'Mis cursos', icon: BookOpen },
-    { path: '/asistente', label: 'Asistente IA', icon: Sparkles },
+    { path: '', label: 'Inicio', icon: LayoutDashboard }, { path: '/cursos', label: 'Mis cursos', icon: BookOpen },
     { path: '/alertas', label: 'Alertas de riesgo', icon: Bell }, { path: '/seguimiento', label: 'Seguimiento', icon: ClipboardList },
+    { path: '/asistente', label: 'Asistente IA', icon: Sparkles },
     { path: '/parametros', label: 'Parámetros', icon: Settings2 },
   ];
   async function logout() {
+    setMenu(false);
     if (demo) {
       signOutDemoTeacher();
       navigate('/docente/acceso', { replace: true });
     } else if (await signOut()) navigate('/docente/acceso');
     else setError('No se pudo cerrar la sesión. Inténtalo de nuevo.');
   }
+  const navLinks = navItems.map(({ path, label, icon: Icon }) => (
+    <NavLink key={path} to={root + path} end={!path} onClick={() => setMenu(false)}>
+      <Icon size={19} aria-hidden="true"/><span>{label}</span>
+      {path === '/alertas' && active.length > 0 && <b className="teacher-count">{active.length}</b>}
+    </NavLink>
+  ));
   return <div className="teacher-app" data-theme={theme}>
     <a className="skip-link" href="#teacher-content">Saltar al contenido</a>
     <aside className="teacher-sidebar">
-      <Link className="brand" to={root}><span className="brand-mark"><GraduationCap/></span><span><strong>ADAM <span>IA</span></strong><small>Espacio docente</small></span></Link>
-      <span className="teacher-eyebrow">ACOMPAÑAMIENTO ACADÉMICO</span>
-      <nav aria-label="Navegación docente">{navItems.map(({ path, label, icon: Icon }) => <NavLink key={path} to={root + path} end={!path}><Icon size={19}/><span>{label}</span>{path === '/alertas' && active.length > 0 && <b className="teacher-count">{active.length}</b>}</NavLink>)}</nav>
-      <div className="teacher-sidebar-note"><ShieldCheck size={20}/><p>{demo ? 'Datos de ejemplo guardados en este navegador.' : 'Solo ves los registros del padrón que administras.'}</p></div>
+      <Link className="brand" to={root}><span className="brand-mark"><BrandMark/></span><span><strong>ADAM <span>IA</span></strong><small>Portal docente</small></span></Link>
+      <span className="teacher-eyebrow">Gestión académica</span>
+      <nav aria-label="Navegación docente">{navLinks}</nav>
+      <div className="sidebar-footer teacher-institution"><div className="institution-mark">URP</div><div><strong>Universidad Ricardo Palma</strong><small>{demo ? 'Cuenta de prueba' : 'Servicios académicos'}</small></div></div>
       <button className="teacher-logout" onClick={logout}><LogOut size={17}/> Cerrar sesión</button>
     </aside>
     <div className="teacher-workspace">
-      <header className="teacher-topbar"><span><BookOpen size={17}/> {demo ? 'Portal docente · Prueba' : 'Portal docente'} <span className="muted">/ 2026-II</span></span><div>
+      <header className="teacher-topbar">
+        <span className="teacher-topbar-title"><BookOpen size={17}/> {demo ? 'Portal docente · Prueba' : 'Portal docente'}</span>
+        <div className="teacher-mobile-start">
+          <button type="button" className="icon-button" aria-label="Abrir navegación" aria-haspopup="dialog" onClick={() => setMenu(true)}><Menu size={21}/></button>
+          <Link className="mobile-brand" to={root} aria-label="ADAM IA, inicio docente"><BrandMark/> ADAM IA</Link>
+        </div>
+        <div>
         <div className="teacher-theme-switch" role="group" aria-label="Apariencia del portal docente">
           <button type="button" aria-label="Modo claro" aria-pressed={theme === 'light'} onClick={() => setTheme('light')} title="Modo claro"><Sun size={16}/><span>Claro</span></button>
           <button type="button" aria-label="Modo oscuro" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')} title="Modo oscuro"><Moon size={16}/><span>Oscuro</span></button>
         </div>
         <Link to={root + '/alertas'} className="teacher-notifications" aria-label={`Ver alertas: ${active.length} activas`}><Bell size={20}/>{active.length > 0 && <b>{active.length}</b>}</Link>
-        {demo ? <span className="avatar" aria-hidden="true">{initials('Docente Prueba')}</span>
-          : <Link className="avatar" to="/cuenta?desde=docente" aria-label="Gestionar cuenta docente">{initials(email || 'Docente')}</Link>}
+        <Link className="avatar" to={demo ? '/cuenta?desde=demo' : '/cuenta?desde=docente'} aria-label="Perfil y contraseña docente" title="Perfil y contraseña">{initials(demo ? 'Docente Prueba' : email || 'Docente')}</Link>
         <span className="teacher-profile"><strong>{email}</strong><small>{demo ? 'Cuenta de prueba' : 'Docente autorizado'}</small></span>
       </div></header>
       <main id="teacher-content" className="teacher-main">
@@ -166,16 +181,21 @@ export default function TeacherPortal({ demo = false }: { demo?: boolean }) {
         </Routes>
       </main>
     </div>
+    {menu && <Modal title="Navegación docente" className="mobile-navigation" onClose={() => setMenu(false)}>
+      <nav className="nav-group" aria-label="Navegación docente móvil">{navLinks}</nav>
+      <button type="button" className="button secondary" onClick={logout}><LogOut size={17}/> Cerrar sesión</button>
+    </Modal>}
   </div>;
 }
 
-function Heading({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: string; children?: ReactNode }) {
-  return <div className="teacher-heading"><div><p className="teacher-eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>{children}</div>;
+function Heading({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
+  return <div className="teacher-heading"><div><h1>{title}</h1><p>{description}</p></div>{children}</div>;
 }
 function Overview({ data, root }: { data: TeacherData; root: string }) {
   const active = data.alerts.filter(row => row.status !== 'resuelto');
+  const courses = summarizeCourses(data);
   const metrics = [
-    { label: 'Estudiantes por curso', value: data.records.length, icon: Users, path: '/cursos', color: 'cyan' },
+    { label: 'Registros del padrón', value: data.records.length, icon: Users, path: '/cursos', color: 'cyan' },
     { label: 'Alertas pendientes', value: active.filter(row => row.status === 'pendiente').length, icon: Bell, path: '/alertas', color: 'amber' },
     { label: 'En seguimiento', value: active.filter(row => row.status === 'en_seguimiento').length, icon: Activity, path: '/seguimiento', color: 'violet' },
     { label: 'Casos resueltos', value: data.alerts.filter(row => row.status === 'resuelto').length, icon: CheckCircle2, path: '/seguimiento', color: 'lime' },
@@ -183,10 +203,21 @@ function Overview({ data, root }: { data: TeacherData; root: string }) {
   const urgent = [...active].sort((a, b) => Number(b.level === 'alto') - Number(a.level === 'alto')).slice(0, 4);
   const levels: Risk[] = ['alto', 'medio', 'bajo'];
   return <div className="teacher-flow">
-    <Heading eyebrow="UNA MIRADA A TUS ESTUDIANTES" title="Acompañar a tiempo cambia todo." description="Identifica señales, prioriza casos y convierte cada alerta en una acción de apoyo."/>
-    <section className="teacher-hero"><div><span className="teacher-eyebrow">DE LA INFORMACIÓN A LA ACCIÓN</span><h2>Detecta. Comprende.<br/>Acompaña.</h2><p>Las señales académicas orientan tu intervención. Cada estudiante tiene una historia que merece seguimiento.</p><Link className="button" to={root + '/alertas'}>Revisar alertas <Bell size={16}/></Link></div>
-      <ol className="teacher-stages">{[{ title: 'Datos', text: 'Notas, faltas y tardanzas', icon: ClipboardList }, { title: 'Análisis', text: 'Reglas claras y editables', icon: Activity }, { title: 'Alerta', text: 'Casos que necesitan atención', icon: Bell }, { title: 'Seguimiento', text: 'Tu intervención y sus avances', icon: CheckCircle2 }].map(({ title, text, icon: Icon }) => <li key={title}><span><Icon size={21}/></span><div><strong>{title}</strong><p>{text}</p></div></li>)}</ol>
-    </section>
+    <div className="page-heading dashboard-heading"><div><h1>Inicio docente</h1><p>Resumen de cursos y seguimiento de estudiantes.</p></div></div>
+    <div className="dashboard-top">
+      <CampusPanel title="Gestión de cursos" actions={[
+        { to: root + '/cursos', label: 'Mis cursos', icon: BookOpen },
+        { to: root + '/alertas', label: 'Revisar alertas', icon: Bell },
+        { to: root + '/seguimiento', label: 'Seguimiento', icon: ClipboardList },
+      ]}>Consulta el padrón, registra calificaciones y revisa los casos pendientes.</CampusPanel>
+      <section className="card campus-agenda"><SectionHead icon={BookOpen} title="Mis cursos" action={<Link className="text-link" to={root + '/cursos'}>Ver todos <ArrowUpRight size={15}/></Link>}/>
+        {courses.length ? <div className="campus-course-list">{courses.slice(0, 3).map(course =>
+          <Link key={course.key} to={courseHref(root, course.name)}>
+            <span className="section-icon"><BookOpen size={16}/></span><span><strong>{course.name}</strong>
+              <small>{course.students} {course.students === 1 ? 'estudiante' : 'estudiantes'}</small></span><ArrowUpRight size={16} aria-hidden="true"/>
+          </Link>)}</div> : <Empty>Aún no hay cursos en el padrón.</Empty>}
+      </section>
+    </div>
     <div className="teacher-metrics">{metrics.map(({ label, value, icon: Icon, path, color }) => <Link to={root + path} className="teacher-metric card" key={label}><span className={`metric-icon ${color}`}><Icon size={20}/></span><strong>{value}</strong><span>{label}</span></Link>)}</div>
     <div className="teacher-columns"><section className="card"><div className="section-head"><h2>Prioridad de atención</h2><Link className="text-link" to={root + '/alertas'}>Ver todas</Link></div>
       {urgent.length ? urgent.map(alert => <AlertRow key={alert.id} alert={alert} data={data} root={root}/>) : <Empty>No hay alertas activas en este curso.</Empty>}</section>
@@ -226,7 +257,7 @@ function TeacherCourses({ data, root, pending, onSave }: { data: TeacherData; ro
   const courses = summarizeCourses(data);
   const visible = courses.filter(course => course.name.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="teacher-flow">
-    <Heading eyebrow="TU ESPACIO DE ENSEÑANZA" title="Mis cursos" description="Cada curso, sus estudiantes y el acompañamiento que necesitan. Selecciona uno para comenzar."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
+    <Heading title="Mis cursos" description="Consulta el padrón, las notas y la asistencia por curso."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
     {adding && <RecordForm pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
     <div className="teacher-courses-toolbar"><label className="teacher-search"><Search size={18}/><input aria-label="Buscar curso" value={search} placeholder="Buscar un curso o sección…" onChange={event => setSearch(event.target.value)}/></label><span>{courses.length} {courses.length === 1 ? 'curso' : 'cursos'}</span></div>
     <div className="teacher-courses-grid">{visible.map((course, index) => <Link className={`card teacher-course-card course-color-${index % 3}`} to={courseHref(root, course.name)} key={course.key}>
@@ -263,8 +294,26 @@ function Students({ data, courseName, root, pending, onSave }: { data: TeacherDa
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
   const [level, setLevel] = useState('');
-  const rows = data.records.filter(row => `${row.name} ${row.email}`.toLowerCase().includes(search.toLowerCase()) && (!level || analyzeRisk(row, data.rules).level === level));
-  return <div className="teacher-flow"><Heading eyebrow="ESTUDIANTES DEL CURSO" title={courseName} description="Consulta las notas y la asistencia, identifica riesgos y abre cada ficha para dar seguimiento."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
+  const [results, setResults] = useState<{ query: string; ids: Set<string> | null } | null>(null);
+  const query = search.trim().toLowerCase();
+  const teacherId = data.records[0]?.teacher_id;
+  const demo = root === demoTeacherRoot;
+  useEffect(() => {
+    if (!query || !teacherId || demo) return;
+    const controller = new AbortController();
+    const courses = [...new Set(data.records.map(row => row.course))];
+    const timer = window.setTimeout(() => {
+      void findTeacherStudents(teacherId, courses, query, controller.signal)
+        .then(ids => { if (!controller.signal.aborted) setResults({ query, ids }); })
+        .catch(() => { if (!controller.signal.aborted) setResults({ query, ids: null }); });
+    }, 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [query, teacherId, demo, data.records]);
+  const matches = results?.query === query ? results.ids : null;
+  const rows = data.records.filter(row => (!query || (matches
+    ? matches.has(row.id) : row.name.toLowerCase().includes(query) || row.email.toLowerCase().includes(query)))
+    && (!level || analyzeRisk(row, data.rules).level === level));
+  return <div className="teacher-flow"><Heading title={courseName} description="Padrón, calificaciones y asistencia del curso."><button className="button" onClick={() => setAdding(true)}><Plus size={17}/> Registrar estudiante</button></Heading>
     {adding && <RecordForm fixedCourse={courseName} pending={pending} onSave={onSave} onCancel={() => setAdding(false)}/>}
     <section className="card"><div className="teacher-table-toolbar"><label className="teacher-search"><Search size={18}/><input aria-label="Buscar estudiante" placeholder="Buscar por nombre o correo…" value={search} onChange={event => setSearch(event.target.value)}/></label><select aria-label="Filtrar por riesgo" value={level} onChange={event => setLevel(event.target.value)}><option value="">Todos los niveles</option><option value="alto">Riesgo alto</option><option value="medio">Riesgo medio</option><option value="bajo">Sin indicadores</option></select><span>{rows.length} registros</span></div>
       <div className="teacher-table-wrap"><table className="teacher-table"><thead><tr><th>Estudiante</th><th>Nota</th><th>Faltas</th><th>Tardanzas</th><th>Riesgo</th><th><span className="sr-only">Detalle</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><Link className="teacher-person" to={studentHref(root, row)}><span className="teacher-initials">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{row.email}</small></span></Link></td><td><strong>{row.grade ?? '—'}</strong><small className="teacher-cell-note">/ 20</small></td><td>{row.absences} / {row.sessions}<small className="teacher-cell-note">{row.sessions ? Math.round(row.absences / row.sessions * 100) : 0} %</small></td><td>{row.late}</td><td><RiskBadge level={analyzeRisk(row, data.rules).level}/></td><td><Link className="text-link" to={studentHref(root, row)}>Ver ficha</Link></td></tr>)}</tbody></table></div>
@@ -279,7 +328,7 @@ function AlertRow({ alert, data, root }: { alert: TeacherAlert; data: TeacherDat
 function Alerts({ data, root }: { data: TeacherData; root: string }) {
   const [status, setStatus] = useState('activas');
   const rows = [...data.alerts].filter(row => status === 'todas' || (status === 'activas' ? row.status !== 'resuelto' : row.status === status)).sort((a, b) => Number(b.level === 'alto') - Number(a.level === 'alto') || b.updated_at.localeCompare(a.updated_at));
-  return <div className="teacher-flow"><Heading eyebrow="DETECTAR PARA ACOMPAÑAR" title="Alertas de riesgo" description="Las notas y la asistencia generan señales automáticas. Abre una ficha para intervenir."/>
+  return <div className="teacher-flow"><Heading title="Alertas de riesgo" description="Revisa las alertas generadas a partir de las notas y la asistencia."/>
     <div className="teacher-tabs" role="group" aria-label="Estado de alertas">{[['activas', 'Activas'], ['pendiente', 'Pendientes'], ['en_seguimiento', 'En seguimiento'], ['resuelto', 'Resueltas'], ['todas', 'Todas']].map(([value, label]) => <button key={value} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>)}</div>
     <section className="card"><div className="section-head"><h2>Bandeja de atención</h2><span className="muted">{rows.length} casos</span></div>{rows.map(row => <AlertRow key={row.id} alert={row} data={data} root={root}/>)}{!rows.length && <Empty>No hay alertas para este filtro.</Empty>}</section>
     <p className="teacher-footnote">Las alertas llegan a este panel y se actualizan cada 30 segundos o al pulsar Actualizar. Son señales de apoyo, no diagnósticos ni sanciones.</p>
@@ -304,7 +353,7 @@ function StudentDetail({ data, root, pending, onSave, onFollowup }: { data: Teac
     if (await onFollowup(alert, String(fields.get('comment')), String(fields.get('action')), String(fields.get('due')) || null, String(fields.get('status')) as CaseStatus)) formElement.reset();
   }
   return <div className="teacher-flow"><Link className="text-link" to={courseHref(root, record.course)}>Volver a estudiantes del curso</Link>
-    <Heading eyebrow="FICHA DE ACOMPAÑAMIENTO" title={record.name} description={`${record.email} · ${record.course}`}><button className="button secondary" onClick={() => setEditing(!editing)}>Actualizar datos</button></Heading>
+    <Heading title={record.name} description={`${record.email} · ${record.course}`}><button className="button secondary" onClick={() => setEditing(!editing)}>Actualizar datos</button></Heading>
     {editing && <RecordForm key={record.id} record={record} pending={pending} onSave={onSave} onCancel={() => setEditing(false)}/>}
     <div className="teacher-detail-metrics">{[['Nota actual', record.grade === null ? 'Sin evaluar' : `${record.grade} / 20`], ['Faltas', `${record.absences} de ${record.sessions} clases`], ['Tardanzas', record.late], ['Asistencia puntual', `${Math.max(0, record.sessions - record.absences - record.late)} clases`]].map(([label, value]) => <div className="card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
     <section className="card teacher-analysis"><div><span className="teacher-eyebrow">ANÁLISIS ACTUAL</span><h2>Señales que orientan tu apoyo</h2><p>Actualizado: {dateTime(record.updated_at)}</p></div><RiskBadge level={risk.level}/>
@@ -327,7 +376,7 @@ function StudentDetail({ data, root, pending, onSave, onFollowup }: { data: Teac
   </div>;
 }
 function Followups({ data, root }: { data: TeacherData; root: string }) {
-  return <div className="teacher-flow"><Heading eyebrow="EL APOYO CONTINÚA" title="Seguimiento docente" description="Comentarios, acciones y próximas revisiones de tus casos de acompañamiento."/>
+  return <div className="teacher-flow"><Heading title="Seguimiento docente" description="Comentarios, acciones y próximas revisiones de cada caso."/>
     <section className="card">{[...data.followups].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(entry => {
       const alert = data.alerts.find(row => row.id === entry.alert_id);
       const record = data.records.find(row => row.id === alert?.record_id);
@@ -341,7 +390,7 @@ function Rules({ rules, pending, onSave }: { rules: RiskRules; pending: boolean;
     event.preventDefault(); const fields = new FormData(event.currentTarget);
     await onSave({ min_grade: Number(fields.get('grade')), absence_percent: Number(fields.get('absence')), late_limit: Number(fields.get('late')) });
   }
-  return <div className="teacher-flow"><Heading eyebrow="CRITERIOS TRANSPARENTES" title="Parámetros de riesgo" description="Define cuándo una señal merece atención. Los cambios se aplican a todos tus cursos."/>
+  return <div className="teacher-flow"><Heading title="Parámetros de riesgo" description="Configura los umbrales de notas y asistencia para tus cursos."/>
     <div className="teacher-columns"><section className="card"><h2>Umbrales de alerta</h2><p className="teacher-subtitle">Valores iniciales de demostración; adáptalos al reglamento de tu curso.</p>
       <form className="functional-form teacher-rules-form" onSubmit={submit} key={JSON.stringify(rules)}>
         <label>Nota mínima (0–20)<input name="grade" type="number" min="0" max="20" step="0.01" required defaultValue={rules.min_grade}/><small>Se activa cuando la nota es menor al valor indicado.</small></label>

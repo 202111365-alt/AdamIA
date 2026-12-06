@@ -18,7 +18,7 @@ type Entity = keyof typeof tables;
 type Operation = 'create' | 'update' | 'delete';
 type Fields = Record<string, unknown>;
 type Row = Fields & { id: string };
-type Intent = { entity: Entity; operation: Operation | 'list' | 'average' | 'simulate'; target?: string; course?: string; fields?: Fields };
+export type Intent = { entity: Entity; operation: Operation | 'list' | 'average' | 'simulate'; target?: string; course?: string; fields?: Fields };
 type Action = { entity: Entity; operation: Operation; id: string; before: Row | null; data: Fields; summary: string };
 
 const coreOperations = ['create','update','delete','list','average','simulate'] as const;

@@ -9,6 +9,43 @@ import { resolveProvider } from '../supabase/functions/adam-chat/provider.ts';
 import { academicContext, studentMemory, summarizeOutcome } from '../supabase/functions/adam-chat/context.ts';
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { studentDataAnswer } from '../src/academic/student-answers.ts';
+import { publicStudyQuestion } from '../src/academic/presentation-prompts.ts';
+
+test('el tutor admite preguntas generales nuevas y detecta correos y consultas sobre notas privadas', () => {
+  assert.equal(publicStudyQuestion(' Explícame las tablas de verdad. '), 'Explícame las tablas de verdad.');
+  assert.equal(publicStudyQuestion('Escribe a persona@ejemplo.org'), null);
+  assert.equal(publicStudyQuestion('Analiza mis notas'), null);
+  assert.equal(publicStudyQuestion('Qué le digo a Ana Ruiz', 'Ana Ruiz'), null);
+});
+
+test('el alumno obtiene una recomendación y puede preguntar por la nota más baja en el mismo hilo', () => {
+  const data = {
+    profile: { passingGrade: 11 }, tasks: [], events: [],
+    courses: [
+      {id: 'a', name: 'Arquitectura y Evolución de Software'},
+      {id: 'b', name: 'Matemática Discreta'},
+      {id: 'c', name: 'Taller de Proyectos 2'},
+      {id: 'd', name: 'Sin evaluación'},
+    ],
+    grades: [
+      {courseId:'a', score:9, weight:100}, {courseId:'b', score:16, weight:100},
+      {courseId:'c', score:17, weight:100},
+    ],
+  };
+  const question = 'Mira mis notas que tengoy dime en que curso deberia estudiar mas';
+  assert.match(studentDataAnswer(data, question), /Prioriza Arquitectura y Evolución de Software/);
+  assert.match(studentDataAnswer(data, 'que me recomiendas que haga para mejorar?', undefined, undefined, question),
+    /Empieza por Arquitectura y Evolución de Software.*9\/20/);
+  const followUp = studentDataAnswer(data, 'en cual estoy peor?', undefined, undefined, question);
+  assert.match(followUp, /^Tu nota más baja está en Arquitectura y Evolución de Software \(9\/20\)/);
+  assert.match(followUp, /Matemática Discreta 16\/20/);
+  assert.match(followUp, /cursos con nota registrada/);
+  assert.match(studentDataAnswer(data, '¿Y en cuál voy mejor?', undefined, undefined, 'en cual estoy peor?'), /Taller de Proyectos 2 \(17\/20\)/);
+  data.grades[1].score = 9;
+  assert.match(studentDataAnswer(data, '¿Cuál es mi nota más baja?'), /Arquitectura y Evolución de Software y Matemática Discreta \(9\/20\)/);
+  data.grades[1].score = 0;
+  assert.match(studentDataAnswer(data, '¿En cuál estoy peor?'), /Matemática Discreta \(0\/20\)/);
+});
 import { localChatEndpoint, localChatFetch } from '../src/academic/chat-transport.ts';
 import { groundCorePlan, parseCorePlan, wantsCore } from '../supabase/functions/adam-chat/core.ts';
 

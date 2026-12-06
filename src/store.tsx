@@ -62,6 +62,11 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     window.addEventListener('focus', onFocus);
     const syncGrades = () => { if (rows.current) void refresh(['courses', 'grades']); };
     const timer = window.setInterval(syncGrades, 30000);
+    const syncClasswork = window.setInterval(() => {
+      if (rows.current?.courses.some(course => course.academic_class_id) && !operations.current && !document.hidden) {
+        void refresh(['classPosts', 'assessments', 'attendance', 'recommendations']);
+      }
+    }, 8000);
     let scheduled: number | undefined;
     const onAcademicChange = () => {
       window.clearTimeout(scheduled);
@@ -76,6 +81,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
+      window.clearInterval(syncClasswork);
       window.clearTimeout(scheduled);
       if (channel) void supabase?.removeChannel(channel);
       mounted.current = false;
@@ -117,10 +123,10 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       data, error, pending, clearError: () => setError(''), refresh,
       toggleCourseFavorite: (id, favorite) => write(['courses'], () => academicRepository.toggleCourseFavorite(id, favorite)),
       saveCourseGoal: (id, goal) => write(['courses'], () => academicRepository.saveCourseGoal(id, goal)),
-      saveTask: task => write(['tasks', 'events'], () => academicRepository.saveTask(task)),
-      deleteTask: id => write(['tasks', 'events', 'reminders'], () => academicRepository.deleteTask(id)),
-      saveEvent: event => write(['events'], () => academicRepository.saveEvent(event)),
-      deleteEvent: id => write(['events'], () => academicRepository.deleteEvent(id)),
+      saveTask: task => write(['tasks', 'events', 'assistantEvents'], () => academicRepository.saveTask(task)),
+      deleteTask: id => write(['tasks', 'events', 'reminders', 'assistantEvents'], () => academicRepository.deleteTask(id)),
+      saveEvent: event => write(['events', 'assistantEvents'], () => academicRepository.saveEvent(event)),
+      deleteEvent: id => write(['events', 'assistantEvents'], () => academicRepository.deleteEvent(id)),
       saveResource: resource => write(['resources'], () => academicRepository.saveResource(resource)),
       deleteResource: id => write(['resources'], () => academicRepository.deleteResource(id)),
       saveStudy: study => write(['study'], () => academicRepository.saveStudy(study)),

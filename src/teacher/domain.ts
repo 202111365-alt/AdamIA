@@ -4,6 +4,7 @@ export interface RiskRules { min_grade: number; absence_percent: number; late_li
 export interface StudentRecord {
   id: string; teacher_id: string; name: string; email: string; course: string;
   display_email?: string | null;
+  academic_class_id?: string | null;
   grade: number | null; sessions: number; absences: number; late: number; updated_at: string;
 }
 export interface TeacherAlert {

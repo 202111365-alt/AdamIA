@@ -112,3 +112,12 @@
 @media (max-width: 345px) {
   .assistant-page .page-heading h1 { font-size: 29px; }
 }
+.grade-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin: 12px 0 20px; }
+.grade-overview dt, .grade-list small { color: var(--muted); font-size: 12px; }
+.grade-overview dd { margin: 4px 0 0; font-weight: 650; }
+.grade-list { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.grade-list :is(th, td) { padding: 10px 6px; text-align: left; border-bottom: 1px solid var(--border); }
+.grade-list small { display: block; margin-top: 3px; }
+.grade-list td { white-space: nowrap; }
+.grade-simulator > summary { cursor: pointer; font-weight: 650; padding: 8px 0; }
+.course-posts p { white-space: pre-wrap; overflow-wrap: anywhere; }

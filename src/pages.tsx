@@ -7,12 +7,13 @@ import {
 } from 'lucide-react';
 
 import { Card, ConfirmRemoval, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
-import { dateKey, formatDate } from './dates';
+import { addDays, dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
 import { StudyMemoryEditor } from './academic/study-memory';
+import { postLabels } from './academic/shared-coursework';
 import { useAuth } from './auth/session';
 import { statusOf, useData } from './store';
 import type { AppData, Priority, Resource, Status, Task } from './types';
@@ -67,6 +68,9 @@ export function CourseDetail() {
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
   const tasks = data.tasks.filter(task => task.courseId === course.id);
   const resources = data.resources.filter(resource => resource.courseId === course.id);
+  const posts = (data.classPosts ?? []).filter(post => post.academic_class_id === course.academicClassId);
+  const attendance = data.attendance?.find(row => row.course_id === course.id);
+  const recommendations = (data.recommendations ?? []).filter(row => row.course_id === course.id);
 
   return <div className="flow">
     <div className="section-head"><Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
@@ -78,17 +82,30 @@ export function CourseDetail() {
     <div className="split">
       <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.length ? course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>) : <Empty>Aún no hay unidades.</Empty>}</Card>
       <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div><p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas completadas</p>
+        {attendance && attendance.sessions > 0 && <p>Asistencia: {Math.round((attendance.sessions - attendance.absences) * 100 / attendance.sessions)} % · {attendance.absences} faltas · {attendance.late} tardanzas</p>}
         <div className="actions"><Link className="button secondary" to={`/notas?curso=${course.id}`}>Ver calificaciones</Link>
           <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></div></Card>
     </div>
     <div className="split">
       <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
-        {tasks.length ? tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?tarea=${task.id}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>) : <Empty>Aún no hay tareas.</Empty>}
+        {posts.filter(post => post.kind === 'task').map(post => <Link className="row related-row" key={post.id} to={`/tareas?asignada=${post.id}`}><strong>{post.title}</strong><span className="pill neutral">Docente</span></Link>)}
+        {tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?tarea=${task.id}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>)}
+        {!tasks.length && !posts.some(post => post.kind === 'task') && <Empty>Aún no hay tareas.</Empty>}
       </Card>
       <Card><SectionHead icon={Library} title="Materiales del curso"/>
         {resources.length ? resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>) : <Empty>Aún no hay materiales.</Empty>}
       </Card>
     </div>
+    {posts.some(post => post.kind === 'announcement' || post.kind === 'material') && <Card className="course-posts">
+      <SectionHead title="Anuncios y materiales del docente"/>
+      {posts.filter(post => post.kind === 'announcement' || post.kind === 'material').map(post => <article className="row" key={post.id}>
+        <div><strong>{post.title}</strong><small>{postLabels[post.kind]}</small>{post.description && <p>{post.description}</p>}
+          {post.url && <a className="text-link" href={post.url} target="_blank" rel="noreferrer">Abrir material <ExternalLink size={14}/></a>}</div>
+      </article>)}
+    </Card>}
+    {recommendations.length > 0 && <Card className="course-posts"><SectionHead title="Recomendaciones para ti"/>
+      {recommendations.map(item => <article className="row" key={item.id}><p>{item.advice}</p></article>)}
+    </Card>}
   </div>;
 }
 
@@ -98,16 +115,34 @@ export function Tasks() {
   const [remove, setRemove] = useState<Task | null>(null);
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState('Todas');
+  const [assignmentFilter, setAssignmentFilter] = useState('Todas');
   const query = params.get('q') || '';
   const selectedId = params.get('tarea');
+  const assignmentId = params.get('asignada');
+  const today = dateKey();
+  const upcoming = dateKey(addDays(new Date(), 7));
+  const assigned = (data.classPosts ?? []).filter(post => post.kind === 'task' && post.due_on
+    && (assignmentId ? post.id === assignmentId : matches(post.title, query)
+      && (assignmentFilter === 'Todas' || post.due_on >= today && (assignmentFilter !== 'Próximas' || post.due_on <= upcoming))))
+    .sort((a, b) => a.due_on!.localeCompare(b.due_on!));
   const statuses = [...taskStates, 'Vencida'];
   const tasks = data.tasks.filter(task => selectedId ? task.id === selectedId : matches(task.title, query) && (filter === 'Todas' || statusOf(task) === filter));
   const taskStatusClass = (task: Task) => ({ Pendiente: 'neutral', 'En progreso': 'medium', Completada: 'low', Vencida: 'high' }[statusOf(task)]);
   const changeFilter = (status: string) => { if (selectedId) setParams({}); setFilter(status); };
 
   return <div className="flow">
-    <Title title="Mis tareas" sub="Prioriza tus entregas y registra el avance de cada actividad."
+    <Title title="Mis tareas" sub="Consulta tus entregas y organiza tus actividades personales."
       action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Nueva tarea</button>}/>
+    {(assignmentId || data.courses.some(course => course.academicClassId)) && <Card className="course-posts">
+      <SectionHead title="Tareas asignadas por docentes"/>
+      {assignmentId ? <Link to="/tareas" className="text-link">Ver todas las tareas</Link> : <div className="toolbar">
+        <FilterButtons label="Tareas asignadas" items={['Todas', 'Pendientes', 'Próximas']} selected={assignmentFilter} onChange={setAssignmentFilter}/>
+      </div>}
+      {assigned.length ? assigned.map(post => <article className="row" key={post.id}>
+        <div><strong>{post.title}</strong><small>{data.courses.find(course => course.academicClassId === post.academic_class_id)?.name} · {formatDate(post.due_on!)}</small>
+          {post.description && <p>{post.description}</p>}</div>
+      </article>) : <Empty>No hay tareas asignadas en esta vista.</Empty>}
+    </Card>}
     <CountStrip>{statuses.map(status => <button className="count-item" key={status} aria-pressed={!selectedId && status === filter} onClick={() => changeFilter(status === filter ? 'Todas' : status)}>
       <strong>{data.tasks.filter(task => statusOf(task) === status).length}</strong><span>{status}</span>
     </button>)}</CountStrip>
@@ -119,6 +154,7 @@ export function Tasks() {
       {selectedId && <Link className="button secondary" to="/tareas">Ver todas las tareas</Link>}
     </div>
     <Card className="task-card">
+      <SectionHead title="Actividades personales"/>
       {tasks.length ? <table className="task-table">
         <thead><tr><th scope="col">Tarea</th><th scope="col">Entrega</th><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
         <tbody>{tasks.map(task => <tr key={task.id}>

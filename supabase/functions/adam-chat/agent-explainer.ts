@@ -58,7 +58,8 @@ export function explainAcademicNeeds(snapshot: AcademicSnapshot, needs: Academic
     const outcome = course.outcome;
     const note = outcome?.promedioEvaluado == null ? 'sin notas registradas' :
       `${outcome.promedioEvaluado}/20 con ${outcome.pesoEvaluado} % evaluado, meta ${outcome.meta}/20. ${outcome.resumenMeta}`;
-    return `• ${course.name} · ${note}${course.difficult ? ' Prioridad académica.' : ''}${focus ? ` ${guidance[focus]}` : ''}`;
+    const absences = course.attendance ? ` Faltas registradas: ${course.attendance.absences} de ${course.attendance.sessions} clases.` : '';
+    return `• ${course.name} · ${note}${absences}${course.difficult ? ' Prioridad académica.' : ''}${focus ? ` ${guidance[focus]}` : ''}`;
   });
   return [
     courses.length ? 'Diagnóstico según tus datos académicos registrados' : 'Todavía no tienes cursos registrados para analizar.',

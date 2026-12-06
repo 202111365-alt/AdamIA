@@ -10,6 +10,8 @@ import { academicContext, studentMemory, summarizeOutcome } from '../supabase/fu
 import { chatInstruction } from '../supabase/functions/adam-chat/instructions.ts';
 import { studentDataAnswer } from '../src/academic/student-answers.ts';
 import { publicStudyQuestion } from '../src/academic/presentation-prompts.ts';
+import { academicDataPort } from '../supabase/functions/adam-chat/agent-data.ts';
+import { detectAcademicNeeds } from '../supabase/functions/adam-chat/agent-detector.ts';
 
 test('el tutor admite preguntas generales nuevas y detecta correos y consultas sobre notas privadas', () => {
   assert.equal(publicStudyQuestion(' Explícame las tablas de verdad. '), 'Explícame las tablas de verdad.');
@@ -112,6 +114,40 @@ test('el contexto del curso seleccionado filtra datos de la cuenta antes de limi
   assert.equal(await studentMemory(db, 'estudiante'), '30 min por la tarde');
   assert.equal(requests.get('adam_study_memory').url.searchParams.get('user_id'), 'eq.estudiante');
   await assert.rejects(academicContext(db, 'estudiante', 'ajeno', '¿Qué debo priorizar?'), /curso seleccionado/);
+});
+
+test('Datos y Detector consultan de nuevo las notas, publicaciones y exámenes del curso compartido', async () => {
+  const date = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
+  const course = 'curso-estudiante';
+  let score = 14;
+  const db = createClient('https://academic.test', 'sb_publishable_fixture', {
+    auth: { persistSession: false }, global: { fetch: async input => {
+      const url = new URL(input);
+      const table = url.pathname.split('/').at(-1);
+      const kind = url.searchParams.get('kind');
+      if (table === 'adam_class_posts') assert.equal(url.searchParams.get('academic_class_id'), 'in.(matricula)');
+      const data = {
+        adam_courses: [{ id: course, name: 'Cálculo', units: [], academic_class_id: 'matricula' }],
+        adam_grades: [{ id: 'nota', course_id: course, title: 'Examen parcial', score, weight: 40 }],
+        adam_chat_outcomes: [{ course_id: course, course_name: 'Cálculo', goal: 11, weight: 40, contribution: score * .4 }],
+        adam_class_posts: kind === 'eq.task' ? [{ academic_class_id: 'matricula', title: 'Informe docente', due_on: date }]
+          : [{ academic_class_id: 'matricula', title: 'Examen docente', due_on: date, starts_at: '18:00:00' }],
+        adam_student_exam_calendar: [{ event_date: date, event_time: '18:00:00' }],
+        adam_attendance_for_student: [{ course_id: course, sessions: 8, absences: 1, late: 0, absence_threshold: 30 }],
+      };
+      return Response.json(data[table] ?? []);
+    } },
+  });
+  const data = academicDataPort(db, 'estudiante');
+  const first = detectAcademicNeeds(await data.snapshot({ question: 'Analiza mis calificaciones' }));
+  assert.equal(first.difficult, 0);
+  score = 8;
+  const updated = detectAcademicNeeds(await data.snapshot({ question: 'Analiza mis calificaciones' }));
+  assert.equal(updated.difficult, 1);
+  assert.equal(updated.courses[0].outcome.promedioEvaluado, 8);
+  assert.deepEqual(updated.tasks.map(task => task.title), ['Informe docente']);
+  assert.deepEqual(updated.exams.map(exam => exam.title), ['Examen docente']);
+  assert.deepEqual(await data.calendar(date, date), [{ date, time: '18:00:00' }]);
 });
 
 test('el proveedor solo acepta HTTPS o el bucle local habilitado por el servidor', () => {

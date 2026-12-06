@@ -1,9 +1,9 @@
 export type Status='Pendiente'|'En progreso'|'Completada';export type Priority='Alta'|'Media'|'Baja';
-export interface Course{id:string;name:string;teacher:string;progress:number;color:string;favorite:boolean;description:string;units:string[];grade:number|null;passingGrade?:number|null}
+export interface Course{id:string;name:string;teacher:string;progress:number;color:string;favorite:boolean;description:string;units:string[];grade:number|null;passingGrade?:number|null;academicClassId?:string}
 export interface Task{id:string;title:string;courseId:string;due:string;priority:Priority;status:Status;progress:number}
-export interface EventItem{id:string;title:string;date:string;time:string;type:'Clase'|'Examen'|'Tarea'|'Estudio';courseId?:string;taskId?:string}
+export interface EventItem{id:string;title:string;date:string;time:string;type:'Clase'|'Examen'|'Tarea'|'Estudio';courseId?:string;taskId?:string;academicPost?:import('./academic/shared-coursework').ClassPost;source?:'assistant'}
 export interface Resource{id:string;title:string;courseId:string;type:'PDF'|'Video'|'Enlace'|'Nota';favorite:boolean;url?:string;size?:string;content?:string}
-export interface Grade { id: string; courseId: string; title: string; score: number; weight: number; assessedOn: string }
+export interface Grade { id: string; courseId: string; title: string; score: number; weight: number; assessedOn: string; assessmentId?: string }
 export interface StudySession { id: string; date: string; minutes: number }
 export interface Reminder { id: string; taskId: string; remindAt: string; dismissedAt?: string }
 export interface Thread { id: string; title: string; createdAt: string; lastActivityAt?: string }
@@ -30,6 +30,10 @@ export interface AppData {
   grades: Grade[];
   studySessions: StudySession[];
   reminders: Reminder[];
+  classPosts?: import('./academic/shared-coursework').ClassPost[];
+  assessments?: import('./academic/shared-coursework').Assessment[];
+  attendance?: import('./academic/shared-coursework').Attendance[];
+  recommendations?: import('./academic/shared-coursework').Recommendation[];
   studyHours: number;
   weekly: number[];
   gradeHistory: { label: string; value: number }[];

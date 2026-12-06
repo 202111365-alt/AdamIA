@@ -4,17 +4,18 @@ import { readPages, readResult as result } from '../supabase-data';
 import { addDays, asDate, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
 import { normalizeProfileName } from './profile-name';
+import { assessmentColumns, classPostColumns, type Assessment, type Attendance, type ClassPost, type Recommendation } from './shared-coursework';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
   sidebar_pinned: boolean; passing_grade: number; chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean;
 }>;
-type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null }>;
+type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null; academic_class_id?: string | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
 type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
-type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_id: string; assessed_on: string }>;
+type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_id: string; assessed_on: string; assessment_id?: string | null }>;
 type ReminderRow = Row<{ id: string; task_id: string; remind_at: string; dismissed_at: string | null }>;
 
 function client() {
@@ -44,6 +45,11 @@ type AcademicRows = {
   grades: GradeRow[];
   study: StudySession[];
   reminders: ReminderRow[];
+  classPosts: ClassPost[];
+  assessments: Assessment[];
+  attendance: Attendance[];
+  recommendations: Recommendation[];
+  assistantEvents: { id: string }[];
 };
 export type AcademicField = keyof AcademicRows;
 
@@ -67,7 +73,24 @@ export async function loadAcademicRows(user: User, previous?: AcademicRows, fiel
     read('study', () => list<StudySession>('adam_study_sessions', [['date']])),
     read('reminders', () => list<ReminderRow>('adam_reminders', [['remind_at']])),
   ]);
-  return { preference, courses, tasks, events, resources, grades, study, reminders };
+  const classes = [...new Set(courses.flatMap(course => course.academic_class_id ? [course.academic_class_id] : []))];
+  const membershipChanged = courses !== previous?.courses;
+  const [classPosts, assessments, attendance, recommendations] = classes.length ? await Promise.all([
+    membershipChanged || !previous || !fields || fields.includes('classPosts')
+      ? readPages<ClassPost>((from, to) => db.from('adam_class_posts').select(classPostColumns).in('academic_class_id', classes).order('id').range(from, to)) : previous.classPosts,
+    membershipChanged || !previous || !fields || fields.includes('assessments')
+      ? readPages<Assessment>((from, to) => db.from('adam_assessments').select(assessmentColumns).in('academic_class_id', classes).order('assessed_on').order('id').range(from, to)) : previous.assessments,
+    membershipChanged || !previous || !fields || fields.includes('attendance')
+      ? readPages<Attendance>((from, to) => db.rpc('adam_attendance_for_student').order('course_id').range(from, to)) : previous.attendance,
+    membershipChanged || !previous || !fields || fields.includes('recommendations')
+      ? readPages<Recommendation>((from, to) => db.rpc('adam_recommendations_for_student').order('created_at', { ascending: false }).order('id').range(from, to)) : previous.recommendations,
+  ]) : [[], [], [], []];
+  const assistantEvents = !events.length ? [] : await read('assistantEvents', () => readPages<{ id: string }>((from, to) =>
+    db.rpc('adam_assistant_calendar_ids').order('id').range(from, to)).catch(error => {
+    if (error?.code === 'PGRST202') return [];
+    throw error;
+  }));
+  return { preference, courses, tasks, events, resources, grades, study, reminders, classPosts, assessments, attendance, recommendations, assistantEvents };
 }
 
 export function academicData(user: User, rows: AcademicRows): AppData {
@@ -86,13 +109,14 @@ export function academicData(user: User, rows: AcademicRows): AppData {
   const tasks = taskRows.map(({ id, title, course_id, due, priority, status, progress }) => ({
     id, title, courseId: course_id || '', due, priority, status, progress,
   }));
-  const grades = gradeRows.map(({ id, course_id, title, score, weight, assessed_on }) => ({
-    id, title, courseId: course_id, score: Number(score), weight: Number(weight), assessedOn: assessed_on,
+  const grades = gradeRows.map(({ id, course_id, title, score, weight, assessed_on, assessment_id }) => ({
+    id, title, courseId: course_id, score: Number(score), weight: Number(weight), assessedOn: assessed_on, assessmentId: assessment_id ?? undefined,
   }));
-  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade }) => {
+  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade, academic_class_id }) => {
     const courseTasks = tasks.filter(task => task.courseId === id);
     return {
-      id, name, teacher, color, favorite, description, units, passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
+      id, name, teacher, color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
+      passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
       progress: courseTasks.length ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
       grade: gradeSummary(grades.filter(grade => grade.courseId === id), 0).average,
     };
@@ -108,15 +132,25 @@ export function academicData(user: User, rows: AcademicRows): AppData {
     scoresByDay.set(grade.assessedOn, scores);
   }
   const formatDay = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
+  const academicEvents = rows.classPosts.flatMap((post): EventItem[] => {
+    const course = courses.find(item => item.academicClassId === post.academic_class_id);
+    return course && post.due_on && (post.kind === 'task' || post.kind === 'exam') ? [{
+      id: post.id, title: post.title, courseId: course.id, date: post.due_on,
+      time: post.starts_at?.slice(0, 5) ?? '23:59', type: post.kind === 'task' ? 'Tarea' : 'Examen', academicPost: post,
+    }] : [];
+  });
+  const assistantEventIds = new Set(rows.assistantEvents.map(event => event.id));
   return {
     profile, courses, tasks, grades, studySessions, weekly,
+    classPosts: rows.classPosts, assessments: rows.assessments, attendance: rows.attendance, recommendations: rows.recommendations,
     studyHours: Math.round(studySessions.reduce((sum, study) => sum + study.minutes, 0) / 6) / 10,
     gradeHistory: [...scoresByDay].map(([date, scores]) => ({
       label: formatDay.format(asDate(date)), value: Math.round((gradeSummary(scores, 0).average ?? 0) * 100) / 100,
     })),
-    events: eventRows.map(({ id, title, date, time, type, course_id, task_id }) => ({
+    events: [...academicEvents, ...eventRows.map(({ id, title, date, time, type, course_id, task_id }) => ({
       id, title, date, time: time.slice(0, 5), type, courseId: course_id || undefined, taskId: task_id || undefined,
-    })),
+      source: assistantEventIds.has(id) ? 'assistant' as const : undefined,
+    }))],
     resources: resourceRows.map(({ id, title, course_id, type, favorite, url, content }) => ({
       id, title, courseId: course_id || '', type, favorite, url: url || undefined, content: content || undefined,
     })),

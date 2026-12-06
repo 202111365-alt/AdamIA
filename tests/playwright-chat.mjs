@@ -16,6 +16,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
     passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
   const drafts = [], messages = [], submissions = [], decisions = [];
+  const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 42, model: null, tokens: 0,
+    steps: ['data', 'detector', 'explainer', 'advisor', 'followup'].map(agent => ({
+      agent, status: 'completed', durationMs: 2, operation: 'Etapa de prueba', input: 'Entrada de prueba', output: 'Resultado de prueba',
+    })) };
   const b = (name) => tab.getByRole('button', { name, exact: true });
   const check = (pass, message) => { if (!pass) throw new Error(message); };
   const errors = [];
@@ -49,10 +53,11 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       return reply(studyMemory ? [{ study_context: studyMemory }] : []);
     }
     if (path.endsWith('/adam-chat')) {
-      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, coreActions: true, documents: true, images: true, pdf: true });
+      if (req.method() === 'GET') return reply({ available: true, privateInput: true, studyMemory: true, coreActions: true, academicAgents: true, documents: true, images: true, pdf: true });
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
-      messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.', created_at: new Date().toISOString() });
+      messages.push({ id, thread_id: threadId, role: 'assistant', content: submissions.length === 1 ? 'Respuesta de prueba de interfaz.' : 'Revisa esta propuesta.',
+        created_at: new Date().toISOString(), agent_execution: submissions.length === 2 ? trace : null });
       if (submissions.length === 1 && submissions[0].stream === true) return route.fulfill({
         headers: { 'access-control-allow-origin': '*', 'content-type': 'text/event-stream' },
         body: 'data: {"delta":"Respuesta de prueba"}\n\ndata: {"delta":" de interfaz."}\n\ndata: {"saved":true,"status":200}\n\n',
@@ -74,7 +79,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       return reply(draft.status);
     }
     if (path.endsWith('/adam_threads')) return reply(messages.length ? [{ id: threadId, title: 'QA', created_at: new Date().toISOString() }] : []);
-    if (path.endsWith('/adam_messages')) return reply(messages);
+    if (path.endsWith('/adam_messages')) {
+      const columns = new URL(req.url()).searchParams.get('select')?.split(',');
+      return reply(messages.map(row => Object.fromEntries(Object.entries(row).filter(([column]) => columns?.includes(column)))));
+    }
     if (path.endsWith('/adam_chat_proposals')) return reply(drafts);
     return reply([]);
   };
@@ -144,8 +152,21 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     check(submissions[0].stream === true, 'El cliente no solicitó respuesta progresiva');
     check(messages.some(message => message.content.includes('Compara mis dos archivos.')), 'Se perdió el comentario');
     check(!Object.keys(submissions[0]).some(key => key.startsWith('share')), 'El navegador envió permisos junto con la consulta');
-    await tab.getByLabel('Tu pregunta').fill('Crea una tarea para resolver el ejercicio.');
+    await tab.getByLabel('Tu pregunta').fill('Analiza mis notas y crea un plan de estudio.');
     await b('Enviar consulta').click();
+    await tab.getByText('Ver ejecución de agentes', { exact: true }).click();
+    await tab.getByText('Agente de seguimiento', { exact: true }).waitFor();
+    await tab.reload();
+    await tab.getByText('Ver ejecución de agentes', { exact: true }).click();
+    for (const name of ['de datos', 'detector', 'explicador', 'orientador', 'de seguimiento']) {
+      await tab.getByText(`Agente ${name}`, { exact: true }).waitFor();
+    }
+    check(await tab.locator('.agent-execution').getByText(trace.id, { exact: true }).isVisible(), 'La traza persistida cambió al recargar');
+    for (const width of [1440, 768, 390]) {
+      await tab.setViewportSize({ width, height: 850 });
+      check(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `El visor desborda a ${width} px`);
+      await tab.locator('.agent-execution').screenshot({ path: `.playwright-mcp/adamia-traza-${width}.png` });
+    }
     await b('Revisar y confirmar').click();
     check(submissions[1].courseId === courseId && !submissions[1].attachments, 'La nueva consulta no debería reenviar los archivos');
     check(decisions.length === 0, 'El asistente escribió antes de la confirmación');

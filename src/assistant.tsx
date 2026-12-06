@@ -8,6 +8,7 @@ import { attachmentProblem } from './academic/attachments';
 import { ChatComposer } from './academic/chat-composer';
 import { studentDataAnswer } from './academic/student-answers';
 import { academicIntent, availabilityQuestion, isAvailabilityReply } from './academic/agent-request';
+import { AgentExecutionDetails } from './academic/agent-execution-details';
 import { addMessage, deleteThread, listMessages, listThreads } from './academic/conversations';
 import { localAssistant } from './supabase';
 import { useData } from './store';
@@ -61,11 +62,12 @@ export default function Assistant() {
   };
   const lastAssistant = history.filter(item => item.role === 'assistant').at(-1);
   const canUsePlanner = (text: string) => planner && (academicIntent(text) !== null
-    || (lastAssistant?.content.includes(availabilityQuestion) && isAvailabilityReply(text)));
+    || (lastAssistant?.agentExecution?.status === 'needs_input'
+      && lastAssistant.content.includes(availabilityQuestion) && isAvailabilityReply(text)));
   const attachmentMarker = '\n\nArchivos adjuntos:\n';
   const needsFiles = lastMessage?.content.includes(attachmentMarker) && retry?.messageId !== lastMessage.id;
   const recoveredAnswer = lastMessage?.role === 'user' && !lastMessage.content.includes(attachmentMarker)
-    && !dataAnswers[lastMessage.id]
+    && !dataAnswers[lastMessage.id] && !canUsePlanner(lastMessage.content)
     ? studentDataAnswer(data, lastMessage.content, course?.id, undefined, previousQuestionFor(lastMessage.id)) : null;
   const canRetryLast = lastMessage?.role === 'user' && !dataAnswers[lastMessage.id] && !recoveredAnswer;
   const orderedThreads = [...threads].sort((a, b) =>
@@ -187,7 +189,7 @@ export default function Assistant() {
       chooseThread(saved.threadId);
       setMessage('');
       setFiles([]);
-      const answer = !files.length && !(academicIntent(prompt) === 'plan' && canUsePlanner(prompt))
+      const answer = !files.length && !canUsePlanner(prompt)
         ? studentDataAnswer(data, prompt, course?.id, undefined, previousQuestionFor()) : null;
       if (answer) {
         setDataAnswers(current => ({ ...current, [saved.messageId]: answer }));
@@ -216,7 +218,7 @@ export default function Assistant() {
 
   async function requestAnswer(conversationId: string, messageId: string, attachments: File[], question: string) {
     if (generating) return;
-    const localAnswer = !attachments.length && !(academicIntent(question) === 'plan' && canUsePlanner(question))
+    const localAnswer = !attachments.length && !canUsePlanner(question)
       ? studentDataAnswer(data, question, course?.id, undefined, previousQuestionFor(messageId)) : null;
     if (localAnswer) {
       setDataAnswers(current => ({ ...current, [messageId]: localAnswer }));
@@ -313,6 +315,7 @@ export default function Assistant() {
         {history.map(item => <Fragment key={item.id}>
           <article className={`conversation-message ${item.role}`}>
           <strong>{item.role === 'user' ? 'Tú' : 'ADAM IA'}</strong><p>{item.content}</p>
+          {item.agentExecution && <AgentExecutionDetails execution={item.agentExecution}/>}
           {proposals.filter(proposal => proposal.message_id === item.id).map(proposal => <div className="assistant-proposal" key={proposal.id}>
             <ProposalDetails proposal={proposal}/>
             {proposal.status === 'pending' ? <div className="actions">

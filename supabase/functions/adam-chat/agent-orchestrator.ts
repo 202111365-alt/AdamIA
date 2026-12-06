@@ -62,7 +62,7 @@ export async function coordinateAcademicAgents(request: Request, { data, prepare
     const guidance = await run('advisor', 'Organizar bloques dentro de la disponibilidad', 'Rangos expresados por el estudiante y calendario autorizado', async () => {
       const windows = parseAvailability(request.question, snapshot.fechaLocal);
       if (!windows.length) return { reason: 'availability' } as const;
-      const calendar = await data.calendar(addLocalDays(snapshot.fechaLocal, 1), addLocalDays(snapshot.fechaLocal, 7));
+      const calendar = await data.calendar(addLocalDays(windows[0].date, -1), windows[windows.length - 1].date);
       if (calendar.length > 500) return { reason: 'capacity' } as const;
       const blocks = findStudyBlocks(needs, windows, calendar);
       return blocks.length ? { reason: 'scheduled' as const, ...await runAdvisor(needs, blocks, model) } : { reason: 'slots' } as const;
@@ -71,7 +71,7 @@ export async function coordinateAcademicAgents(request: Request, { data, prepare
       : { status: 'needs_input', output: 'No se reservaron bloques.', recovery: value.reason === 'capacity'
         ? 'El calendario supera el límite de esta consulta.' : 'Solicitar rangos válidos o diferentes al estudiante.' });
     if (guidance.reason !== 'scheduled') {
-      const prompt = guidance.reason === 'capacity' ? 'Tu calendario supera el límite de 500 eventos en siete días. No pude verificar un horario con seguridad.'
+      const prompt = guidance.reason === 'capacity' ? 'Tu calendario supera el límite de 500 eventos para el intervalo consultado. No pude verificar un horario con seguridad.'
         : guidance.reason === 'slots' ? 'Tus rangos se cruzan con el calendario o dejan menos de 25 minutos libres. ' + availabilityInstructions
           : availabilityInstructions;
       return finish(`${explanation}\n\n${prompt}`, 'needs_input');

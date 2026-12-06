@@ -78,6 +78,19 @@ test('agente orientador respeta los rangos declarados, evita cruces y rechaza di
   ]);
 });
 
+test('el orientador descuenta eventos del día anterior y respeta los segundos de calendario', async () => {
+  const windows = parseAvailability('viernes 00:00–02:00', snapshot.fechaLocal);
+  const occupied = [{ date: '2026-12-03', time: '23:30:30' }, { date: '2026-12-04', time: '01:02:30' }];
+  const blocks = findStudyBlocks(detectAcademicNeeds(snapshot), windows, occupied);
+  assert.deepEqual(blocks.map(({ start, end }) => [start, end]), [[31, 62]]);
+  await coordinateAcademicAgents({ mode: 'plan', question: 'viernes 00:00–02:00' }, {
+    data: { ...port(), async calendar(first, last) {
+      assert.deepEqual([first, last], ['2026-12-03', '2026-12-04']);
+      return occupied;
+    } }, prepare: coreFacade(),
+  }).then(result => assert.equal(result.trace.status, 'completed'));
+});
+
 test('agente de seguimiento usa las acciones tipadas de Core y devuelve una propuesta completa', async () => {
   const blocks = findStudyBlocks(detectAcademicNeeds(snapshot), parseAvailability(availability, snapshot.fechaLocal), calendar);
   const output = await prepareStudyFollowup(blocks, coreFacade());

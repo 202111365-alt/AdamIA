@@ -33,7 +33,7 @@ const remove = (table: string, id: string) => changed(client().from(table).delet
 function defaultProfile(user: User): Profile {
   return {
     name: '', email: user.email || '', semester: '', theme: 'light', notifications: true,
-    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: false, chatHistory: false, chatStudyMemory: false,
+    sidebarPinned: false, accent: null, passingGrade: 11, chatAcademic: true, chatHistory: true, chatStudyMemory: true,
   };
 }
 

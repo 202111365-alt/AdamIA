@@ -193,11 +193,17 @@ test('la carga inicial asigna tres cursos y conserva las notas editadas al repet
     select course, count(*)::int as students
     from public.adam_teacher_records where teacher_id = $1 group by course order by course`, [teacher])).rows;
   const expectedRoster = [
-    { course: 'Arquitectura y Evolución de Software', students: 3 },
-    { course: 'Matemática Discreta', students: 3 },
-    { course: 'Taller de Proyectos 2', students: 3 },
+    { course: 'Arquitectura y Evolución de Software', students: 14 },
+    { course: 'Matemática Discreta', students: 14 },
+    { course: 'Taller de Proyectos 2', students: 14 },
   ];
   assert.deepEqual(await rosterCount(), expectedRoster);
+  const examples = (await db.query(`
+    select course, count(*)::int as students, count(distinct grade)::int as grades
+    from public.adam_teacher_records
+    where teacher_id = $1 and email like 'adamia.fixture.91bc7deb42a74c94b3f0d28bef1c%@urp.edu.pe'
+    group by course order by course`, [teacher])).rows;
+  assert.deepEqual(examples, expectedRoster.map(({ course }) => ({ course, students: 11, grades: 11 })));
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [teacher]);
   await db.exec('set role authenticated');
   assert.equal((await db.query('select adam_private.teacher_id() as id')).rows[0].id, null);

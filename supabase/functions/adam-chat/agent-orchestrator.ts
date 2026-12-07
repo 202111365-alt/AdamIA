@@ -11,11 +11,11 @@ import { InvalidInput } from './input.ts';
 
 type Request = { question: string; courseId?: string; previousCourse?: string } &
   ({ mode: AcademicAgentMode; query?: never } | { mode: 'query'; query: AcademicQuery });
-type Dependencies = { data: AcademicDataPort; prepare: PrepareActions; model?: AgentModel; now?: () => number };
+type Dependencies = { data: AcademicDataPort; prepare: PrepareActions; model?: AgentModel; now?: () => number; allowStudyActions?: boolean };
 type Result = { answer: string; proposal: Awaited<ReturnType<typeof prepareStudyFollowup>>['proposal']; trace: AgentExecution };
 type Summary = Pick<AgentStep, 'output' | 'status' | 'recovery' | 'modelAttempts'>;
 
-export async function coordinateAcademicAgents(request: Request, { data, prepare, model, now = () => performance.now() }: Dependencies): Promise<Result> {
+export async function coordinateAcademicAgents(request: Request, { data, prepare, model, now = () => performance.now(), allowStudyActions = true }: Dependencies): Promise<Result> {
   const started = now();
   const elapsed = (from: number) => Math.max(0, Math.round((now() - from) * 100) / 100);
   const steps: AgentStep[] = [];
@@ -106,13 +106,16 @@ export async function coordinateAcademicAgents(request: Request, { data, prepare
     }
 
     const prepared = await run('followup', 'Preparar tareas y eventos para confirmar', `${guidance.blocks.length} bloques calculados`,
-      () => prepareStudyFollowup(guidance.blocks, prepare), value => value.proposal ? done(`${value.proposal.actions.length} acciones pendientes de confirmación.`)
+      () => prepareStudyFollowup(guidance.blocks, prepare), value => value.proposal ? done(allowStudyActions
+        ? `${value.proposal.actions.length} acciones pendientes de confirmación.` : 'Se verificaron los bloques para el plan.')
         : { status: 'failed', output: 'Core rechazó el lote.', recovery: 'Pide un plan nuevo para volver a comprobar los datos.' });
     if (!prepared.proposal) return finish(`${explanation}\n\n${prepared.answer || 'El plan no pudo prepararse. Vuelve a solicitarlo.'}`, 'failed');
     const agenda = guidance.blocks.map(block => `• ${block.date} · ${clockTime(block.start)}–${clockTime(block.end)} · ${block.courseName}`
       + (block.activity ? ` · ${studyActivities[block.activity]}` : ''));
     return finish([explanation, '', 'Tu plan de estudio (hora de Lima)', ...agenda,
-      'Para evitar cruces, reservo una hora desde el inicio de cada evento registrado. Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.'].join('\n'), 'completed', prepared.proposal);
+      'Para evitar cruces, el cálculo considera ocupada una hora desde el inicio de cada evento registrado.',
+      allowStudyActions ? 'Revisa y confirma para agregar los bloques al calendario y las tareas de repaso.'
+        : 'Puedes registrar los bloques desde tu calendario.'].join('\n'), 'completed', allowStudyActions ? prepared.proposal : null);
   } catch (error) {
     return finish(error instanceof InvalidInput ? error.message
       : 'No pude completar el análisis académico. Revisa la conexión o prueba con una nueva consulta.', 'failed');

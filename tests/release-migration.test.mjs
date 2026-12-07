@@ -23,7 +23,7 @@ test('la migración pendiente conserva el padrón, las notas y el seguimiento cu
   const automaticConsent = '20261206210000_adam_chat_default_on.sql';
   const apply = async file => db.exec(await readFile(new URL(file, migrations), 'utf8'));
   for (const file of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
-    if (file !== candidate && file !== automaticConsent) await apply(file);
+    if (file < candidate && file !== automaticConsent) await apply(file);
   }
   const query = async (sql, params) => (await db.query(sql, params)).rows;
   const [teacher, student] = [crypto.randomUUID(), crypto.randomUUID()];

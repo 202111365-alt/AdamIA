@@ -8,10 +8,10 @@ export type AcademicAgentMode = 'diagnosis' | 'guidance' | 'plan';
 
 export function academicIntent(question: string): AcademicAgentMode | null {
   const text = normalize(question);
-  const requested = /\b(?:crea|prepara|arma|elabora|disena|genera|organiza|planifica|quiero|necesito)\w*\b/;
+  const requested = /\b(?:crea|prepara|arma|elabora|disena|genera|organiza|planifica|quiero|necesito|hazme)\w*\b/;
   const schedule = /\b(?:plan(?: de)?|horario(?: de)?|agenda(?: de)?)\s+(?:mi\s+)?(?:estudio|estudiar)\b/;
   const personal = /\b(?:mis?|para mi|rendimiento|disponibilidad|horario|calificaciones|cursos?|tareas?|examenes?)\b/;
-  if ((requested.test(text) && schedule.test(text) && (personal.test(text) || text.trim().replace(/[.!?]+$/, '') === 'crea un plan de estudio'))
+  if ((requested.test(text) && schedule.test(text) && (personal.test(text) || /\bplan (?:de )?estudi(?:o|ar)[.!?\s]*$/.test(text)))
       || /\b(?:mi )?disponibilidad para (?:el )?plan\b/.test(text)) return 'plan';
   if (!mutation.test(text) && /\b(?:como (?:puedo |podria )?(?:mejor\w*|sub\w*)|que (?:puedo |deberia )?hacer para (?:mejorar|subir)|consejos para mejorar)\b/.test(text)
       && /\b(?:mi|mis)\b.*\b(?:rendimiento|notas|promedio|calificaciones|cursos)\b/.test(text)) return 'guidance';

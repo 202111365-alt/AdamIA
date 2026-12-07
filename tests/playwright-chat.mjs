@@ -15,7 +15,8 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   let studyMemory = '';
   let modelAvailable = true;
   let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
-    passing_grade: 11, accent: null, chat_consent: false, chat_academic: false, chat_history: false, chat_study_memory: false };
+    passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
+  let consentColumnRetries = 0;
   const drafts = [], messages = [], submissions = [], decisions = [];
   const trace = { id: crypto.randomUUID(), status: 'completed', durationMs: 42, model: null, tokens: 0,
     steps: ['data', 'detector', 'explainer', 'advisor', 'followup'].map(agent => ({
@@ -25,7 +26,10 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   const check = (pass, message) => { if (!pass) throw new Error(message); };
   const errors = [];
   tab.on('pageerror', error => errors.push(error.message));
-  tab.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  tab.on('console', message => {
+    const expected = message.location().url.includes('/adam_preferences') && /\b400\b/.test(message.text());
+    if (message.type() === 'error' && !expected) errors.push(message.text());
+  });
   const handleRoute = (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -38,7 +42,15 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     if (path.endsWith('/verify')) return reply(session);
     if (path.endsWith('/user')) return reply(user);
     if (path.endsWith('/adam_preferences')) {
-      if (req.method() === 'POST') { preferences = { ...preferences, ...req.postDataJSON() }; return reply(undefined, 201); }
+      if (req.method() === 'POST') {
+        const changes = req.postDataJSON();
+        if ('chat_consent' in changes) {
+          consentColumnRetries++;
+          return reply({ code: 'PGRST204', message: "Could not find the 'chat_consent' column in the schema cache" }, 400);
+        }
+        preferences = { ...preferences, ...changes };
+        return reply(undefined, 201);
+      }
       return reply([preferences]);
     }
     if (path.endsWith('/adam_courses')) return reply([{ id: courseId, user_id: user.id, name: 'Cálculo', units: [] }]);
@@ -127,6 +139,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     await tab.getByText('Memoria de estudio', { exact: true }).click();
     check(await note.inputValue() === noteText, 'La memoria guardada no reapareció al recargar');
     check(await academic.isChecked() && !await memory.isChecked() && await savedMemory.isChecked(), 'El permiso no persistió al recargar');
+    check(consentColumnRetries === 1, 'El portal no usó las columnas de privacidad disponibles en el esquema anterior');
     await tab.goto(app + `/asistente?curso=${courseId}`);
     const pick = tab.waitForEvent('filechooser');
     await b('Adjuntar archivos').click();

@@ -2,7 +2,7 @@ import { generate, ProviderError, resolveProvider, type Attachment, type Generat
 import type { ModelAttempt, ModelIssue } from '../../../src/academic/agent-execution.ts';
 
 type Env = (name: string) => string | undefined;
-type RequestProfile = { text: string; actions?: boolean; files?: number; privateInput?: boolean; images?: boolean };
+type RequestProfile = { text: string; actions?: boolean; files?: number; privateInput?: boolean; images?: boolean; preferGemini?: boolean };
 type RoutedOptions = GenerationOptions & { onAttempt?: (attempt: ModelAttempt) => void; accept?: (answer: string) => boolean };
 
 export function modelTier({ text, actions, files = 0 }: RequestProfile) {
@@ -35,7 +35,10 @@ export function modelCandidates(localOrDefault: Provider | null, hosted: ReturnT
   const cloud = hosted && (!profile.privateInput || hosted.privateInput) && !profile.images ? hosted : null;
   const tier = modelTier(profile);
   const backup = localOrDefault ?? cloud?.[tier === 'deep' ? 'fast' : 'deep'];
-  return [cloud?.[tier], backup].filter((item, index, all): item is Provider =>
+  const gemini = profile.preferGemini && localOrDefault?.kind === 'gemini'
+    ? { ...localOrDefault, maxTokens: tier === 'deep' ? 3200 : 1400 } : null;
+  const candidates = gemini ? [gemini, cloud?.[tier]] : [cloud?.[tier], backup];
+  return candidates.filter((item, index, all): item is Provider =>
     Boolean(item && (!profile.images || item.images) && all.findIndex(model => model?.url === item.url && model?.model === item.model) === index));
 }
 

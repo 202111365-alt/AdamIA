@@ -24,7 +24,7 @@ export default async function checkCoursework(browser, app) {
   const grade = { id: crypto.randomUUID(), user_id: studentId, course_id: courseId, assessment_id: assessmentId,
     score: 8, weight: 40, title: assessment.title, assessed_on: today };
   const grades = [grade, { id: crypto.randomUUID(), user_id: studentId, course_id: mathCourseId,
-    title: 'Control de grafos', score: 3, weight: 5, assessed_on: today }];
+    title: 'Control de grafos', score: 3, weight: 99.5, assessed_on: today }];
   const records = [{ id: enrollmentId, teacher_id: teacherId, academic_class_id: classId, course: className,
     name: 'Alumno QA', email: student.email, grade: 8, sessions: 8, absences: 2, late: 1 },
   { id: crypto.randomUUID(), teacher_id: teacherId, academic_class_id: null, course: 'Taller de Proyectos 2',
@@ -173,6 +173,8 @@ export default async function checkCoursework(browser, app) {
       await alum.screenshot({ path: `.playwright-mcp/adamia-calificaciones-${width}.png` });
     }
     await alum.goto(app + '/progreso');
+    const mathProgress = alum.getByRole('progressbar', { name: 'Matemática Discreta', exact: true });
+    assert.equal(await mathProgress.getAttribute('aria-valuenow'), '99.5');
     const mathFilter = alum.getByRole('checkbox', { name: 'Matemática Discreta', exact: true });
     await mathFilter.uncheck();
     const plotted = alum.locator('.grade-chart .recharts-line-dot');

@@ -1,4 +1,4 @@
-// General prompts only. Academic records, attachments and conversation history stay in AdamIA.
+// Validates general text before any provider receives it in presentation mode.
 export function publicStudyQuestion(value: string, ownName?: string) {
   const text = value.trim();
   const plain = text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();

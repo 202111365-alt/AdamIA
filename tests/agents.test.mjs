@@ -122,6 +122,10 @@ test('Core enruta la solicitud personal, coordina cinco agentes y mide ejecució
   assert.ok(result.trace.durationMs >= result.trace.steps[1].durationMs);
   assert.ok(!JSON.stringify(result.trace).includes('Cálculo'));
   assert.match(result.answer, /19:00–19:45/);
+  const preview = await coordinateAcademicAgents(input, { ...deps, allowStudyActions: false });
+  assert.deepEqual(preview.trace.steps.map(step => step.agent), result.trace.steps.map(step => step.agent));
+  assert.match(preview.answer, /19:00–19:45/);
+  assert.equal(preview.proposal, null);
 
   const measured = [];
   for (let run = 0; run < 25; run++) {

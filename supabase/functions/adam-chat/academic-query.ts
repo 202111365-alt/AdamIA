@@ -1,7 +1,7 @@
 import type { AcademicSnapshot } from './agent-data.ts';
 import type { AcademicNeeds } from './agent-detector.ts';
 import { weekWindow } from './context.ts';
-import { minimumGrade, weightedProgress } from '../../../src/academic/calculations.ts';
+import { finiteAverage, minimumGrade, weightedProgress } from '../../../src/academic/calculations.ts';
 
 const rules = {
   scenario: /\b(?:si (?:saco|obtengo|consigo|me ponen|me va con)|con un)\s*-?\d/,
@@ -9,13 +9,14 @@ const rules = {
   forecast: /\b(?:pued[oa]|podria|podre|alcanz\w*|posible|probab\w*|lleg\w*)\b.*\b(?:aprobar|pasar|salvar)\b|\b(?:apruebo|paso) (?:todos?|el curso)\b/,
   recommendations: /\b(?:que .*recomen\w*|(?:recomen\w*|sugeren\w*).*)\b.*\b(?:profesor\w*|docente\w*|profes?)\b|\b(?:profesor\w*|docente\w*)\b.*\brecomen\w*\b/,
   agenda: /\b(?:esta semana|de aqui al domingo|resto de la semana)\b.*\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b|\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b.*\b(?:esta semana|de aqui al domingo|resto de la semana)\b/,
-  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis proximas tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero)\b/,
-  exams: /\b(?:proximos? examen\w*|que examenes tengo|cuando (?:es|son) (?:mi|mis) examen\w*)\b/,
+  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis (?:proximas )?tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero)\b/,
+  exams: /\b(?:proximos? examen\w*|mis examenes|que examenes tengo|cuando (?:es|son) (?:el|los|mi|mis) examen\w*)\b/,
   attendance: /\b(?:mi asistencia|mis (?:faltas|inasistencias|tardanzas)|cuantas? (?:faltas|inasistencias|tardanzas)|cuantas veces falte)\b/,
   risk: /\b(?:riesgo academico|desaprobando)\b|\b(?:estoy|voy|me va|me esta yendo|cursos?|materias?)\b.*\b(?:riesgo|mal)\b|\b(?:bajo rendimiento|notas bajas)\b/,
   priority: /\b(?:cual|curso|materia|debo|deberia|conviene|necesito|que)\b.*\b(?:prioriz\w*|reforz\w*|enfoc\w*|preocup\w*|estudiar mas|va peor|voy peor|estoy peor|va mejor|voy mejor|estoy mejor)\b|\b(?:nota|promedio) mas (?:baj[oa]|alt[oa])\b/,
   catalog: /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista\w*|muestra\w*|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas))\b|^(?:mis cursos|mis materias)$/,
-  grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio actual)\b/,
+  teacher: /\b(?:(?:quien es|como se llama) (?:mi|el|la) |nombre (?:de mi|del|de la) )(?:profesor\w*|docente\w*)\b|\b(?:quien (?:me )?(?:dicta|ensena)|que (?:docente|profesor\w*) (?:dicta|ensena))\b/,
+  grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio (?:actual|general|global)|(?:que nota|cuanto) saque)\b/,
 } as const;
 
 export type AcademicQuery = keyof typeof rules;
@@ -41,7 +42,8 @@ export function resolveAcademicScope(snapshot: AcademicSnapshot, question: strin
   if (snapshot.cursoSeleccionado) return [snapshot.cursoSeleccionado];
   if (previousCourse && snapshot.cursos.some(course => course.id === previousCourse)
     && !/\b(?:todos?|ambos|mis cursos|mis materias)\b/.test(text)
-    && (query === 'scenario' || query === 'target' || query === 'risk' || /\b(?:ese curso|esa materia|ese promedio)\b/.test(text))) return [previousCourse];
+    && (query === null || query === 'scenario' || query === 'target' || query === 'risk'
+      || /\b(?:ese curso|esa materia|esa asignatura|ese promedio|ese mismo curso)\b/.test(text))) return [previousCourse];
   return snapshot.cursos.map(course => course.id);
 }
 
@@ -94,6 +96,8 @@ export function answerAcademicQuery(query: AcademicQuery, question: string, snap
     return { answer: snapshot.cursoSeleccionado ? `El contexto actual es ${courses[0].nombre}. Abre el asistente desde el otro curso para consultar sus datos.`
       : 'No encontré ese curso en tu cuenta. Escribe su nombre como aparece en Mis cursos.', focus: undefined };
   }
+  if (query === 'teacher') return listing(courses.map(course => `${course.nombre}: ${course.docente || 'nombre del docente sin registrar'}.`),
+    'No encontré docentes en los cursos consultados.');
   if (query === 'attendance') return listing(snapshot.asistencia.filter(row => scoped(row.course_id))
     .map(row => `${label(row.course_id)}: ${row.absences} faltas y ${row.late} tardanzas en ${row.sessions} sesiones.`), 'Todavía no hay asistencia registrada para los cursos consultados.');
   if (query === 'risk') {
@@ -144,6 +148,24 @@ export function answerAcademicQuery(query: AcademicQuery, question: string, snap
     return `${course.nombre}: ${needed > 20 ? `alcanzar ${mark(goal)} requeriría superar 20/20` : `necesitas ${mark(needed)} de promedio en el ${percent(outcome.pesoPendiente)} pendiente para llegar a ${mark(goal)}`}${outcome.pesoEvaluado ? '' : ' (todavía sin evaluaciones calificadas)'}.`;
   });
   const known = courses.map(course => outcomes.get(course.id)).filter(outcome => outcome !== undefined);
+  if (query === 'grades' && /\bpromedio (?:general|global)\b/.test(normalize(question))) {
+    const average = finiteAverage(known.map(outcome => weightedProgress(outcome.aportePonderado, outcome.pesoEvaluado, outcome.meta).average));
+    const summary = average === null ? 'Aún no tienes notas para calcular un promedio.'
+      : `Tu promedio de los cursos con notas en esta consulta es ${mark(average)}.`;
+    if (snapshot.cursosOmitidosDelContexto) lines.push(`Hay ${snapshot.cursosOmitidosDelContexto} cursos fuera de esta consulta.`);
+    return listing(lines, summary, summary);
+  }
+  if (query === 'grades' && /\b(?:mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|(?:que nota|cuanto) saque)\b/.test(normalize(question))) {
+    const recent = snapshot.evaluacionesRecientes.filter(row => scoped(row.course_id));
+    const text = ` ${words(question)} `;
+    const named = recent.filter(row => words(row.title) && text.includes(` ${words(row.title)} `));
+    if (recent.length && !named.length && /\bsaque en\b/.test(text)) {
+      return result('Escribe el nombre de la evaluación como aparece en Calificaciones para localizar su nota.');
+    }
+    return listing((named.length ? named : recent).slice(0, 12).map(row =>
+      `${label(row.course_id)} · ${row.title}: ${mark(row.score)} (peso ${percent(row.weight)}).`),
+    'No encontré calificaciones registradas para los cursos consultados.', 'Calificaciones registradas');
+  }
   const forecast = known.some(outcome => !outcome.alcanzable) ? 'Hay metas fuera de alcance con los pesos registrados.'
     : known.length === courses.length ? 'Con los pesos registrados, todavía es posible alcanzar todas las metas. Este es el resultado que necesitas en cada curso.'
       : 'Puedo estimar lo que necesitas en los cursos con pesos disponibles.';

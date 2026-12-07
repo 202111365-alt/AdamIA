@@ -5,14 +5,14 @@ import { addDays, dateKey } from '../dates';
 import { gradeSummary } from './calculations';
 import { courseColor } from './course-colors';
 import { normalizeProfileName } from './profile-name';
+import { allowsChatContext, type ChatPreferences } from './chat-permissions';
 import { assessmentColumns, classPostColumns, type Assessment, type Attendance, type ClassPost, type Recommendation } from './shared-coursework';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
 type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
-  sidebar_pinned: boolean; passing_grade: number; chat_academic: boolean; chat_history: boolean; chat_study_memory: boolean;
-  chat_consent?: boolean;
-}>;
+  sidebar_pinned: boolean; passing_grade: number;
+} & ChatPreferences>;
 type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null; academic_class_id?: string | null }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
@@ -104,9 +104,9 @@ export function academicData(user: User, rows: AcademicRows): AppData {
       name: normalizeProfileName(preference.name), semester: preference.semester, theme: preference.theme,
       notifications: preference.notifications, accent: preference.accent,
       sidebarPinned: preference.sidebar_pinned, passingGrade: Number(preference.passing_grade),
-      chatAcademic: preference.chat_consent === true && preference.chat_academic === true,
-      chatHistory: preference.chat_consent === true && preference.chat_history === true,
-      chatStudyMemory: preference.chat_consent === true && preference.chat_study_memory === true,
+      chatAcademic: allowsChatContext(preference, 'chat_academic'),
+      chatHistory: allowsChatContext(preference, 'chat_history'),
+      chatStudyMemory: allowsChatContext(preference, 'chat_study_memory'),
     });
   }
   const tasks = taskRows.map(({ id, title, course_id, due, priority, status, progress }) => ({
@@ -121,7 +121,7 @@ export function academicData(user: User, rows: AcademicRows): AppData {
     return {
       id, name, teacher, color: courseColor(name) ?? color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
       passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
-      progress: academic_class_id ? Math.round(results.weight) : courseTasks.length
+      progress: academic_class_id ? results.weight : courseTasks.length
         ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
       grade: results.average,
     };
@@ -183,12 +183,19 @@ export const academicRepository = {
     result(client().from('adam_reminders').upsert({ task_id: taskId, remind_at: remindAt, dismissed_at: null }, { onConflict: 'user_id,task_id' })),
   dismissReminder: (id: string) =>
     changed(client().from('adam_reminders').update({ dismissed_at: new Date().toISOString() }).eq('id', id).select('id').maybeSingle()),
-  updateProfile: (id: string, profile: Partial<Profile>) =>
-    result(client().from('adam_preferences').upsert({
+  async updateProfile(id: string, profile: Partial<Profile>) {
+    const table = client().from('adam_preferences');
+    const options = { defaultToNull: false };
+    const fields = {
       user_id: id, name: profile.name, semester: profile.semester, theme: profile.theme,
       notifications: profile.notifications, accent: profile.accent, sidebar_pinned: profile.sidebarPinned, passing_grade: profile.passingGrade,
-      ...(profile.chatAcademic !== undefined && profile.chatHistory !== undefined && profile.chatStudyMemory !== undefined && {
-        chat_consent: true, chat_academic: profile.chatAcademic, chat_history: profile.chatHistory, chat_study_memory: profile.chatStudyMemory,
-      }),
-    }, { defaultToNull: false })),
+    };
+    const { chatAcademic, chatHistory, chatStudyMemory } = profile;
+    if (chatAcademic === undefined || chatHistory === undefined || chatStudyMemory === undefined) return result(table.upsert(fields, options));
+    const withPrivacy = { ...fields, chat_academic: chatAcademic, chat_history: chatHistory, chat_study_memory: chatStudyMemory };
+    const { data, error } = await table.upsert({ ...withPrivacy, chat_consent: true }, options);
+    if (!error) return data;
+    if (error.code !== 'PGRST204' || !error.message.includes('chat_consent')) throw error;
+    return result(table.upsert(withPrivacy, options));
+  },
 };

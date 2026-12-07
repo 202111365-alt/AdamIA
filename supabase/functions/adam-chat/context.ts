@@ -7,7 +7,7 @@ import { rankRelevant } from './relevance.ts';
 
 export const limaDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
 
-type Course = { id: string; name: string; units: string[]; academic_class_id?: string | null };
+type Course = { id: string; name: string; teacher?: string; units: string[]; academic_class_id?: string | null };
 type Grade = { id: string; course_id: string; title: string; score: number; weight: number; assessed_on?: string };
 type Outcome = { course_id: string; course_name: string; goal: number; weight: number; contribution: number };
 type PendingTask = { course_id: string | null; title: string; due: string; priority: string; status: string };
@@ -71,8 +71,8 @@ export async function academicContext(db: SupabaseClient, userId: string, course
     return read<Course[]>(query.order('name').order('id').limit(100));
   };
   const [availableCourses, tasks, events, calendar] = await Promise.all([
-    catalog('id,name,units,academic_class_id').catch((error: { code?: string; message?: string }) => {
-      if (error?.code === '42703' && error?.message?.includes('academic_class_id')) return catalog('id,name,units');
+    catalog('id,name,teacher,units,academic_class_id').catch((error: { code?: string; message?: string }) => {
+      if (error?.code === '42703' && error?.message?.includes('academic_class_id')) return catalog('id,name,teacher,units');
       throw error;
     }),
     read<PendingTask[]>(tasksQuery.order('due').order('id').limit(20)),
@@ -112,7 +112,8 @@ export async function academicContext(db: SupabaseClient, userId: string, course
     title: post.title, date: post.due_on, time: post.starts_at }));
   return { courses, grades: evaluations, facts: {
     fechaLocal: today, cursoSeleccionado: courseId ?? null,
-    cursos: courses.map(course => ({ id: course.id, nombre: course.name, unidades: course.units.slice(0, 5).map(unit => unit.slice(0, 120)) })),
+    cursos: courses.map(course => ({ id: course.id, nombre: course.name, docente: course.teacher?.trim() || null,
+      unidades: course.units.slice(0, 5).map(unit => unit.slice(0, 120)) })),
     tareasPendientes: [...tasks, ...scheduledTasks].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 20),
     proximosExamenes: [...events, ...scheduledExams].sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? ''))).slice(0, 15),
     recomendacionesDocentes: recommendations, calendario: calendar,

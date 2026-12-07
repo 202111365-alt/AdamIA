@@ -13,11 +13,12 @@ function session(model) {
   let score = 8;
   const data = { snapshot: async ({ courseId }) => ({
     fechaLocal: '2026-12-07', cursoSeleccionado: courseId ?? null, cursosOmitidosDelContexto: 0,
-    cursos: ids.map((id, index) => ({ id, nombre: names[index], unidades: [] })).filter(course => !courseId || course.id === courseId),
+    cursos: ids.map((id, index) => ({ id, nombre: names[index], docente: index === 0 ? 'Docente QA' : null, unidades: [] }))
+      .filter(course => !courseId || course.id === courseId),
     calculosVerificados: [score, 16, null].flatMap((grade, index) => !courseId || courseId === ids[index]
       ? [summarizeOutcome({ course_id: ids[index], course_name: names[index], goal: 11,
         weight: grade === null ? 0 : 40, contribution: (grade ?? 0) * .4 })] : []),
-    evaluacionesRecientes: [],
+    evaluacionesRecientes: [{ course_id: ids[0], title: 'Control QA', score, weight: 40 }],
     asistencia: [{ course_id: ids[0], sessions: 8, absences: 1, late: 1, absence_threshold: 25 }],
     tareasPendientes: [
       { course_id: ids[0], title: 'Guía de relaciones', due: '2026-12-08', status: 'Asignada' },
@@ -49,6 +50,8 @@ function session(model) {
 test('conversación natural usa cifras exactas, conserva el curso referido y vuelve a leer una nota modificada', async () => {
   const chat = session(() => assert.fail('Las consultas exactas no requieren inferencia'));
   assert.match((await chat.ask('¿Cómo voy en mis cursos?')).answer, /Discreta: 8\/20[\s\S]*Arquitectura: 16\/20[\s\S]*Taller: sin notas/);
+  assert.match((await chat.ask('¿Cuál es mi promedio general?')).answer, /12\/20/);
+  assert.match((await chat.ask('¿Cuáles son mis calificaciones?')).answer, /Control QA: 8\/20 \(peso 40 %\)/);
   assert.match((await chat.ask('¿Crees que pueda aprobar todos?')).answer, /Discreta: necesitas 13\/20/);
   const priority = await chat.ask('¿Cuál debería priorizar?');
   assert.equal(priority.trace.academicFocus, 'discreta');
@@ -73,6 +76,7 @@ test('agenda y recomendaciones incluyen registros pertinentes; la tutoría queda
   assert.match(agenda.answer, /Guía de relaciones[\s\S]*Repaso semanal[\s\S]*Examen: Parcial/);
   assert.doesNotMatch(agenda.answer, /00:00|Entrega lejana|Entrega terminada|Examen pasado/);
   assert.match((await chat.ask('¿Qué me recomendó mi profesor?')).answer, /Practica relaciones de equivalencia/);
+  assert.match((await chat.ask('¿Quién es mi docente?', { courseId: 'discreta' })).answer, /Matemática Discreta: Docente QA/);
   assert.match((await chat.ask('Ayúdame a priorizar mis tareas', { courseId: 'discreta' })).answer, /Guía de relaciones/);
   assert.match((await chat.ask('¿Cuál es mi nota en Arquitectura?', { courseId: 'discreta' })).answer, /contexto actual es Matemática Discreta/);
   assert.match((await chat.ask('¿Y si saco 15?')).answer, /En cuál de tus cursos/);

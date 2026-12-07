@@ -22,6 +22,10 @@ test('selecciona el modelo por dificultad y conserva el límite de privacidad', 
   assert.equal(modelCandidates(qwen, groq, { text: 'Hola' })[0].model, 'openai/gpt-oss-20b');
   assert.equal(modelCandidates(qwen, groq, { text: 'Calcula esta integral' })[0].model, 'openai/gpt-oss-120b');
   assert.deepEqual(modelCandidates(qwen, groq, { text: 'Mis notas', privateInput: true }), [qwen]);
+  const gemini = { kind: 'gemini', model: 'gemini-fixture', url: 'https://gemini.example/model', images: true };
+  assert.deepEqual(modelCandidates(gemini, groq, { text: 'Hola', preferGemini: true }).map(candidate => candidate.kind), ['gemini', 'groq']);
+  assert.deepEqual(modelCandidates(gemini, groq, { text: 'Resuelve este ejercicio', privateInput: true, preferGemini: true }),
+    [{ ...gemini, maxTokens: 3200 }]);
   assert.deepEqual(modelCandidates(null, groq, { text: 'Mi PDF', privateInput: true, files: 1 }), []);
   assert.deepEqual(modelCandidates(null, groq, { text: 'Resuelve este ejercicio' }).map(item => item.model),
     ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);

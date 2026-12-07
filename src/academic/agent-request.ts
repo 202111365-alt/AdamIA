@@ -11,10 +11,12 @@ export function academicIntent(question: string): AcademicAgentMode | null {
   const requested = /\b(?:crea|prepara|arma|elabora|disena|genera|organiza|planifica|quiero|necesito)\w*\b/;
   const schedule = /\b(?:plan(?: de)?|horario(?: de)?|agenda(?: de)?)\s+(?:mi\s+)?(?:estudio|estudiar)\b/;
   const personal = /\b(?:mis?|para mi|rendimiento|disponibilidad|horario|calificaciones|cursos?|tareas?|examenes?)\b/;
+  const improvement = /\b(?:(?:como (?:puedo |podria )?)(?:mejor\w*|sub\w*)|que (?:puedo |debo |deberia )?hacer para (?:mejorar|subir)|que hago para (?:mejorar|subir)|(?:ayudame|me puedes ayudar|quiero|necesito) (?:a )?(?:mejor\w*|sub\w*))\b/;
+  const adviceRequest = /\b(?:que (?:me )?(?:recomiendas|sugieres)|que (?:puedo|debo|deberia) hacer|que hago|que opciones (?:tengo|me convienen)|(?:necesito|dame|quiero|puedes darme) (?:\w+ ){0,2}(?:opciones|consejos|recomendaciones)|(?:opciones|formas) (?:buenas? )?(?:para )?(?:mejorar|subir))\b/;
+  const academicTopic = /\b(?:cursos?|asignaturas?|materias|notas?|calificaciones?|promedios?|tareas?|entregas?|asistencia|faltas?|inasistencias?|tardanzas?|examenes?|rendimiento|academic\w*|estudio|situacion)\b/;
   if ((requested.test(text) && schedule.test(text) && (personal.test(text) || text.trim().replace(/[.!?]+$/, '') === 'crea un plan de estudio'))
       || /\b(?:mi )?disponibilidad para (?:el )?plan\b/.test(text)) return 'plan';
-  if (!mutation.test(text) && /\b(?:como (?:puedo |podria )?(?:mejor\w*|sub\w*)|que (?:puedo |deberia )?hacer para (?:mejorar|subir)|consejos para mejorar)\b/.test(text)
-      && /\b(?:mi|mis)\b.*\b(?:rendimiento|notas|promedio|calificaciones|cursos)\b/.test(text)) return 'guidance';
+  if (!mutation.test(text) && (improvement.test(text) || (adviceRequest.test(text) && academicTopic.test(text)))) return 'guidance';
   if (!mutation.test(text) && /\b(?:analiza|identifica|detecta|revisa)\w*\b/.test(text)
       && (/\b(?:mis notas|mis calificaciones|mis cursos|mi rendimiento)\b/.test(text)
         || (/\b(?:riesgo|dificultades)\b/.test(text) && /\b(?:cursos?|notas?|calificaciones?|rendimiento|academico)\b/.test(text)))) return 'diagnosis';

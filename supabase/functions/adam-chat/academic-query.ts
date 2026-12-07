@@ -9,13 +9,13 @@ const rules = {
   forecast: /\b(?:pued[oa]|podria|podre|alcanz\w*|posible|probab\w*|lleg\w*)\b.*\b(?:aprobar|pasar|salvar)\b|\b(?:apruebo|paso) (?:todos?|el curso)\b/,
   recommendations: /\b(?:que .*recomen\w*|(?:recomen\w*|sugeren\w*).*)\b.*\b(?:profesor\w*|docente\w*|profes?)\b|\b(?:profesor\w*|docente\w*)\b.*\brecomen\w*\b/,
   agenda: /\b(?:esta semana|de aqui al domingo|resto de la semana)\b.*\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b|\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b.*\b(?:esta semana|de aqui al domingo|resto de la semana)\b/,
-  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis proximas tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero)\b/,
+  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis proximas tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero|que tengo pendiente|que debo entregar|mis entregas pendientes|tareas atrasadas)\b/,
   exams: /\b(?:proximos? examen\w*|que examenes tengo|cuando (?:es|son) (?:mi|mis) examen\w*)\b/,
-  attendance: /\b(?:mi asistencia|mis (?:faltas|inasistencias|tardanzas)|cuantas? (?:faltas|inasistencias|tardanzas)|cuantas veces falte)\b/,
+  attendance: /\b(?:mi asistencia|mis (?:faltas|inasistencias|tardanzas)|cuantas? (?:faltas|inasistencias|tardanzas)|cuantas veces falte|como (?:voy|estoy) (?:con )?(?:mi )?asistencia|tengo (?:muchas? )?faltas|porcentaje de (?:faltas|asistencia))\b/,
   risk: /\b(?:riesgo academico|desaprobando)\b|\b(?:estoy|voy|me va|me esta yendo|cursos?|materias?)\b.*\b(?:riesgo|mal)\b|\b(?:bajo rendimiento|notas bajas)\b/,
   priority: /\b(?:cual|curso|materia|debo|deberia|conviene|necesito|que)\b.*\b(?:prioriz\w*|reforz\w*|enfoc\w*|preocup\w*|estudiar mas|va peor|voy peor|estoy peor|va mejor|voy mejor|estoy mejor)\b|\b(?:nota|promedio) mas (?:baj[oa]|alt[oa])\b/,
   catalog: /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista\w*|muestra\w*|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas))\b|^(?:mis cursos|mis materias)$/,
-  gradeDetails: /\b(?:todas? (?:las )?(?:notas|calificaciones|evaluaciones)|(?:pasame|muestrame|dime|lista|detalla|ensename) (?:todas? (?:las )?)?(?:notas|calificaciones|evaluaciones)|(?:notas|calificaciones|evaluaciones) (?:que tengo|registradas|rendidas))\b/,
+  gradeDetails: /\b(?:todas? (?:las )?(?:notas|calificaciones|evaluaciones)|(?:pasame|muestrame|dime|lista|detalla|ensename) (?:todas? (?:las )?)?(?:notas|calificaciones|evaluaciones)|(?:notas|calificaciones|evaluaciones) (?:que tengo|registradas|rendidas)|que (?:notas?|calificaciones?) tengo|(?:mis )?(?:notas|calificaciones|evaluaciones) (?:de|en)|(?:mi|la) ultima (?:nota|calificacion))\b/,
   grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio actual)\b/,
 } as const;
 

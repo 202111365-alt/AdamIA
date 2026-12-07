@@ -27,7 +27,7 @@ export function detectAcademicNeeds(snapshot: AcademicSnapshot) {
     return { id: course.id, name: course.nombre, outcome, difficult, deadlines, attendance: attendanceRecord, trend,
       score: Number(difficult) * 4 + Number(outcome?.alcanzable === false) * 2 + Number(deadlines.length > 0) * 3 + Number(trend !== null && trend.change < 0) };
   }).sort((a, b) => b.score - a.score || (a.deadlines[0] || '9999').localeCompare(b.deadlines[0] || '9999') || a.name.localeCompare(b.name));
-  return { courses, tasks, exams, difficult: courses.filter(course => course.difficult).length,
+  return { today: snapshot.fechaLocal, courses, tasks, exams, difficult: courses.filter(course => course.difficult).length,
     ungraded: courses.filter(course => course.outcome?.promedioEvaluado == null).length };
 }
 

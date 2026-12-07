@@ -117,14 +117,47 @@ export async function runAdvisor(needs: AcademicNeeds, blocks: StudyBlock[], mod
   }), attempts: decision.attempts, selected: true };
 }
 export function adviseImprovement(needs: AcademicNeeds) {
-  const course = needs.courses.find(item => item.difficult || item.deadlines.length) ?? needs.courses[0];
-  if (!course) return 'Cuando tengas un curso registrado, puedo ayudarte a elegir qué practicar primero.';
-  const next = course.deadlines[0];
-  return [
-    `Empieza por ${course.name}.`,
-    course.outcome?.promedioEvaluado == null ? 'Pide al docente el temario y los criterios de la próxima evaluación.'
-      : 'Revisa la evaluación más reciente, elige un error que se repita y resuelve dos ejercicios del mismo tema sin mirar la solución.',
-    next ? `Haz esa práctica antes del pendiente registrado para el ${next}.`
-      : 'Repite la práctica al día siguiente y lleva a clase o tutoría lo que siga sin salir.',
-  ].join(' ');
+  if (!needs.courses.length) return 'Todavía no hay cursos registrados para preparar recomendaciones personalizadas.';
+  const focus = needs.courses.filter(course => course.difficult || course.deadlines.length || (course.trend && course.trend.change < 0));
+  const courses = (focus.length ? focus : needs.courses).slice(0, 3);
+  const lines = ['Con la información registrada, estas son acciones concretas para avanzar:'];
+  const tasks = needs.tasks.slice(0, 3);
+  if (tasks.length) {
+    lines.push('Tareas próximas:');
+    for (const task of tasks) {
+      const date = task.due < needs.today ? `vencida desde el ${task.due}`
+        : task.due === needs.today ? 'vence hoy' : `vence el ${task.due}`;
+      lines.push(`- Empieza por "${task.title}" (${date}). Define el primer paso y reserva un bloque corto para terminarlo.`);
+    }
+  }
+  for (const course of courses) {
+    const outcome = course.outcome;
+    if (outcome?.promedioEvaluado == null) {
+      lines.push(`- ${course.name}: no hay notas suficientes para medir tu avance. Revisa las evaluaciones pendientes y pide al docente los criterios de la próxima.`);
+    } else if (outcome.promedioEvaluado < outcome.meta) {
+      lines.push(`- ${course.name}: promedio ${outcome.promedioEvaluado}/20 frente a la meta ${outcome.meta}/20. Revisa las correcciones de tu última evaluación y practica los temas donde perdiste puntos.`);
+      if (!outcome.alcanzable) lines.push('  Con los pesos registrados, esa meta ya no se alcanza solo con las evaluaciones pendientes. Consulta al docente sobre opciones de recuperación.');
+    } else {
+      lines.push(`- ${course.name}: promedio ${outcome.promedioEvaluado}/20; estás en o por encima de tu meta ${outcome.meta}/20. Mantén el ritmo y entrega las actividades pendientes.`);
+    }
+    if (course.trend && course.trend.change < 0) {
+      lines.push(`  El registro más reciente bajó de ${course.trend.before}/20 a ${course.trend.latest}/20; identifica el tema de esa evaluación y practica ejercicios similares.`);
+    }
+    const attendance = course.attendance;
+    if (attendance && attendance.sessions > 0 && (attendance.absences > 0 || attendance.late > 0)) {
+      const absenceRate = Math.round(attendance.absences * 100 / attendance.sessions);
+      lines.push(`  Asistencia: ${attendance.absences} faltas de ${attendance.sessions} clases (${absenceRate} %) y ${attendance.late} tardanzas.`);
+      if (absenceRate >= attendance.absence_threshold) lines.push(`  Ese porcentaje alcanza el umbral registrado de ${attendance.absence_threshold} %. Prioriza asistir y consulta al docente cómo justificar o recuperar las clases, si corresponde.`);
+      else if (attendance.absences > 0) lines.push('  Asistir a las próximas clases ayudará a no acumular más faltas y mantener el seguimiento del curso.');
+      if (attendance.late > 0) lines.push('  Revisa tu horario y procura llegar antes a las próximas clases para reducir tardanzas.');
+    }
+  }
+  if (needs.exams.length) {
+    lines.push('Evaluaciones próximas:');
+    for (const exam of needs.exams.slice(0, 3)) lines.push(`- ${exam.title} (${exam.date}${exam.time ? `, ${exam.time.slice(0, 5)}` : ''}). Repasa un tema por sesión y deja tiempo para resolver preguntas de práctica.`);
+  }
+  if (!needs.tasks.length && !needs.exams.length) lines.push('- No hay tareas ni exámenes registrados para los próximos siete días; puedes usar ese tiempo para repasar la última evaluación de los cursos prioritarios.');
+  if (!needs.courses.some(course => course.attendance)) lines.push('- AdamIA no tiene asistencia registrada en esta consulta, así que no puede valorar tus faltas.');
+  lines.push('Si quieres, puedo convertir estas prioridades en un plan de estudio para los próximos siete días.');
+  return lines.join('\n');
 }

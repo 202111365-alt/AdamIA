@@ -85,9 +85,11 @@ export async function academicContext(db: SupabaseClient, userId: string, course
   const ranked = [...availableCourses].sort((a, b) => Number(question.includes(normalized(b.name))) - Number(question.includes(normalized(a.name))));
   const courses = ranked.slice(0, 14);
   const ids = courses.map(course => course.id);
+  const explicitlyNamedCourses = availableCourses.filter(course => question.includes(normalized(course.name)));
+  const gradeCourseIds = explicitlyNamedCourses.length ? explicitlyNamedCourses.map(course => course.id) : ids;
   const membership = new Map(courses.flatMap(course => course.academic_class_id ? [[course.academic_class_id, course.id] as const] : []));
   const [grades, outcomes, classTasks, classExams, attendance, recommendations] = ids.length ? await Promise.all([
-    read<Grade[]>(db.from('adam_grades').select('id,course_id,title,score,weight,assessed_on').eq('user_id', userId).in('course_id', ids).order('assessed_on', { ascending: false }).order('id').limit(40)),
+    read<Grade[]>(db.from('adam_grades').select('id,course_id,title,score,weight,assessed_on').eq('user_id', userId).in('course_id', gradeCourseIds).order('assessed_on', { ascending: false }).order('id').limit(100)),
     read<Outcome[]>(db.rpc('adam_chat_outcomes', { course_ids: ids })),
     officialPosts('task', 20), officialPosts('exam', 15),
     membership.size ? read<Attendance[]>(db.rpc('adam_attendance_for_student').in('course_id', ids).limit(ids.length)) : [],

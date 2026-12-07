@@ -15,6 +15,7 @@ const rules = {
   risk: /\b(?:riesgo academico|desaprobando)\b|\b(?:estoy|voy|me va|me esta yendo|cursos?|materias?)\b.*\b(?:riesgo|mal)\b|\b(?:bajo rendimiento|notas bajas)\b/,
   priority: /\b(?:cual|curso|materia|debo|deberia|conviene|necesito|que)\b.*\b(?:prioriz\w*|reforz\w*|enfoc\w*|preocup\w*|estudiar mas|va peor|voy peor|estoy peor|va mejor|voy mejor|estoy mejor)\b|\b(?:nota|promedio) mas (?:baj[oa]|alt[oa])\b/,
   catalog: /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista\w*|muestra\w*|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas))\b|^(?:mis cursos|mis materias)$/,
+  gradeDetails: /\b(?:todas? (?:las )?(?:notas|calificaciones|evaluaciones)|(?:pasame|muestrame|dime|lista|detalla|ensename) (?:todas? (?:las )?)?(?:notas|calificaciones|evaluaciones)|(?:notas|calificaciones|evaluaciones) (?:que tengo|registradas|rendidas))\b/,
   grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio actual)\b/,
 } as const;
 
@@ -89,6 +90,19 @@ export function answerAcademicQuery(query: AcademicQuery, question: string, snap
       .slice(0, 5)
       .map(row => `${label(row.course_id)} · ${row.created_at.slice(0, 10)}: «${row.advice}»`), 'No encontré recomendaciones publicadas por tus docentes.', 'Recomendaciones registradas por tus docentes');
   if (!courses.length) return result('Aún no tienes cursos en el contexto de esta consulta.');
+  if (query === 'gradeDetails') {
+    const asksForCourse = /\b(?:notas|calificaciones|evaluaciones)\b.*\b(?:de|en)\s+(?!todos? los cursos|mis cursos|cada curso)\S/.test(normalize(question));
+    const namedCourse = snapshot.cursos.some(course => ` ${words(question)} `.includes(` ${words(course.nombre)} `));
+    if (asksForCourse && !namedCourse) return { answer: snapshot.cursoSeleccionado
+      ? `El contexto actual es ${courses[0].nombre}. Abre el asistente desde el curso que quieres consultar.`
+      : 'No encontre ese curso en tu cuenta. Escribe su nombre como aparece en Mis cursos.', focus: undefined };
+    const evaluations = snapshot.evaluacionesRecientes.filter(grade => ids.includes(grade.course_id));
+    if (!evaluations.length) return result(`No hay calificaciones individuales registradas${courses.length === 1 ? ` en ${courses[0].nombre}` : ' en los cursos consultados'}.`);
+    const lines = evaluations.map(grade => `${label(grade.course_id) ?? 'Curso'} - ${grade.title}: ${mark(grade.score)}${Number.isFinite(grade.weight) ? ` - ${percent(grade.weight)} del curso` : ''}${grade.assessed_on ? ` - ${grade.assessed_on}` : ''}`);
+    const limitNote = evaluations.length === 100 ? ' Se muestran las 100 calificaciones mas recientes.' : '';
+    const omittedNote = snapshot.cursosOmitidosDelContexto ? ` Hay ${snapshot.cursosOmitidosDelContexto} cursos fuera de esta consulta.` : '';
+    return result(`${lines.join('\n')}${limitNote}${omittedNote}`, courses.length === 1 ? courses[0].id : undefined);
+  }
   if (/\b(?:del curso|en el curso|de la asignatura|(?:mi nota|mi promedio|nota actual) en)\s+(?!(?:mis|el|la|este|ese)\b)\S/.test(normalize(question)) && courses.length === snapshot.cursos.length
     && !courses.some(course => ` ${words(question)} `.includes(` ${words(course.nombre)} `))) {
     return { answer: snapshot.cursoSeleccionado ? `El contexto actual es ${courses[0].nombre}. Abre el asistente desde el otro curso para consultar sus datos.`

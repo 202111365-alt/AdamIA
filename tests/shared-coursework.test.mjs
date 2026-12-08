@@ -94,6 +94,11 @@ test('el mismo curso publica actividades, protege notas y prepara planes con la 
   await query("insert into adam_class_posts(academic_class_id,kind,title,due_on,starts_at) values ($1,'exam','Examen de arquitectura',$2,'18:00')", [course, soon]);
   await query('delete from adam_class_posts where id=$1', [task]);
   await as('authenticated', student);
+  assert.deepEqual(await query(`select id, score::float8 as score, weight::float8 as weight, assessed_on::text as date
+    from adam_grades where course_id=$1 order by assessed_on`, [studentCourse]), [
+    { id: initial[0].id, score: 9, weight: 40, date: today },
+    { id: projectScore[0].id, score: 15, weight: 60, date: soon },
+  ]);
   assert.deepEqual(await query('select * from adam_class_posts where id=$1', [task]), []);
   assert.equal((await query('select event_time::text from adam_student_exam_calendar($1,$1)', [soon]))[0].event_time, '18:00:00');
   await db.exec('reset role');

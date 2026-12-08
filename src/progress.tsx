@@ -1,15 +1,14 @@
 import { Link } from 'react-router-dom';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { BookOpen, ChartNoAxesCombined, Clock3, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CountStrip, Empty, Modal, ProgressBar, SectionHead, TextLink, Title } from './components';
-import { asDate, formatDate } from './dates';
-import type { Grade, StudySession } from './types';
+import { formatDate } from './dates';
+import type { StudySession } from './types';
 import { useData } from './store';
-import { finiteAverage, gradeSummary } from './academic/calculations';
+import { finiteAverage } from './academic/calculations';
 import { StudyLog } from './academic/grades';
 
-const chartDate = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const chartScore = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
 
 export default function Progress() {
@@ -17,22 +16,10 @@ export default function Progress() {
   const [study, setStudy] = useState<StudySession | null | undefined>();
   const [removing, setRemoving] = useState<StudySession | null>(null);
   const [hiddenCourses, setHiddenCourses] = useState<Set<string>>(() => new Set());
-  const gradesByDate = useMemo(() => {
-    const dates = new Map<number, Map<string, Grade[]>>();
-    for (const grade of data.grades) {
-      const date = asDate(grade.assessedOn).getTime();
-      const courses = dates.get(date) ?? new Map<string, Grade[]>();
-      const grades = courses.get(grade.courseId) ?? [];
-      if (!dates.has(date)) dates.set(date, courses);
-      if (!courses.has(grade.courseId)) courses.set(grade.courseId, grades);
-      grades.push(grade);
-    }
-    return [...dates].sort(([a], [b]) => a - b).map(([date, courses]) => ({
-      date, scores: Object.fromEntries([...courses].map(([courseId, grades]) => [courseId, gradeSummary(grades, 0).average])),
-    }));
-  }, [data.grades]);
   const visibleCourses = data.courses.filter(course => !hiddenCourses.has(course.id));
-  const chartData = gradesByDate.filter(point => visibleCourses.some(course => point.scores[course.id] != null));
+  const visibleCourseIds = new Set(visibleCourses.map(course => course.id));
+  const chartData = data.grades.filter(grade => visibleCourseIds.has(grade.courseId))
+    .sort((a, b) => a.assessedOn.localeCompare(b.assessedOn));
   const done = data.tasks.filter(task => task.status === 'Completada').length;
   const average = finiteAverage(data.courses.map(course => course.grade))?.toFixed(1) ?? '—';
   return <div className="flow">
@@ -61,14 +48,14 @@ export default function Progress() {
       {chartData.length ? <div className="grade-chart"><ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 300 }}>
         <LineChart data={chartData} margin={{ top: 12, right: 20, bottom: 4, left: 0 }} accessibilityLayer>
           <CartesianGrid stroke="var(--border)" vertical={false}/>
-          <XAxis dataKey="date" type="number" ticks={chartData.map(point => point.date)} tickFormatter={value => chartDate.format(value)} domain={['dataMin - 43200000', 'dataMax + 43200000']}
+          <XAxis dataKey="assessedOn" tickFormatter={formatDate} padding={{ left: 8, right: 8 }}
             axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickMargin={12}/>
           <YAxis domain={[0, 20]} ticks={[0, 5, 10, 15, 20]} tick={{ fill: 'var(--muted)', fontSize: 12 }} width={34} axisLine={false} tickLine={false}/>
-          <Tooltip labelFormatter={label => typeof label === 'number' ? chartDate.format(label) : label}
+          <Tooltip labelFormatter={label => typeof label === 'string' ? formatDate(label) : label}
             formatter={value => typeof value === 'number' ? chartScore.format(value) : value}
             contentStyle={{ background: 'var(--surface-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 10 }}
             itemStyle={{ color: 'var(--text)' }}/>
-          {visibleCourses.map(course => <Line key={course.id} dataKey={(point: (typeof chartData)[number]) => point.scores[course.id]}
+          {visibleCourses.map(course => <Line key={course.id} dataKey={(grade: (typeof chartData)[number]) => grade.courseId === course.id ? grade.score : null}
             name={course.name} stroke={course.color} strokeWidth={2.5} dot={{ r: 4, fill: 'var(--surface)' }} connectNulls isAnimationActive={false}/>)}
         </LineChart>
       </ResponsiveContainer></div> : <Empty>{visibleCourses.length ? 'Los cursos seleccionados aún no tienen calificaciones.' : 'Selecciona un curso para ver sus calificaciones.'}</Empty>}

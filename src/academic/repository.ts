@@ -13,7 +13,9 @@ type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
   sidebar_pinned: boolean; passing_grade: number;
 } & ChatPreferences>;
-type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & { passing_grade?: number | null; academic_class_id?: string | null }>;
+type CourseRow = Row<Omit<Course, 'progress' | 'grade' | 'passingGrade'> & {
+  passing_grade?: number | null; academic_class_id?: string | null; teacher_record_id?: string | null;
+}>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
 type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
@@ -115,13 +117,13 @@ export function academicData(user: User, rows: AcademicRows): AppData {
   const grades = gradeRows.map(({ id, course_id, title, score, weight, assessed_on, assessment_id }) => ({
     id, title, courseId: course_id, score: Number(score), weight: Number(weight), assessedOn: assessed_on, assessmentId: assessment_id ?? undefined,
   }));
-  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade, academic_class_id }) => {
+  const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade, academic_class_id, teacher_record_id }) => {
     const courseTasks = tasks.filter(task => task.courseId === id);
     const results = gradeSummary(grades.filter(grade => grade.courseId === id), 0);
     return {
       id, name, teacher, color: courseColor(name) ?? color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
       passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
-      progress: academic_class_id ? results.weight : courseTasks.length
+      progress: academic_class_id || teacher_record_id ? results.weight : courseTasks.length
         ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
       grade: results.average,
     };

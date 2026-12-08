@@ -88,7 +88,7 @@ test('la orientación conserva su respaldo, y el visor registra el fallo sin atr
   const model = createAgentModel([{ kind: 'compatible', model: 'fallo-sintetico', url: 'https://modelo.example/v1/chat/completions', images: false }],
     { send: async () => new Response(null, { status: 503 }) });
   const result = await session(model).ask('¿Cómo puedo mejorar mi rendimiento?');
-  assert.match(result.answer, /Empieza por Matemática Discreta.*dos ejercicios/);
+  assert.match(result.answer, /Matemática Discreta: promedio 8\/20 frente a la meta 11\/20\. Revisa las correcciones de tu última evaluación/);
   assert.equal(result.trace.model, null);
   assert.deepEqual(result.trace.steps.map(step => step.agent), ['core', 'data', 'detector', 'explainer', 'advisor']);
   assert.equal(result.trace.steps.find(step => step.agent === 'explainer').modelAttempts[0].issue, 'provider_error');

@@ -9,25 +9,15 @@ const rules = {
   forecast: /\b(?:pued[oa]|podria|podre|alcanz\w*|posible|probab\w*|lleg\w*)\b.*\b(?:aprobar|pasar|salvar)\b|\b(?:apruebo|paso) (?:todos?|el curso)\b/,
   recommendations: /\b(?:que .*recomen\w*|(?:recomen\w*|sugeren\w*).*)\b.*\b(?:profesor\w*|docente\w*|profes?)\b|\b(?:profesor\w*|docente\w*)\b.*\brecomen\w*\b/,
   agenda: /\b(?:esta semana|de aqui al domingo|resto de la semana)\b.*\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b|\b(?:pendiente|examen|tarea|agenda|calendario|entrega|tengo)\w*\b.*\b(?:esta semana|de aqui al domingo|resto de la semana)\b/,
-<<<<<<< HEAD
-  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis (?:proximas )?tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero)\b/,
+  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis (?:proximas )?tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero|que tengo pendiente|que debo entregar|mis entregas pendientes|tareas atrasadas)\b/,
   exams: /\b(?:proximos? examen\w*|mis examenes|que examenes tengo|cuando (?:es|son) (?:el|los|mi|mis) examen\w*)\b/,
-  attendance: /\b(?:mi asistencia|mis (?:faltas|inasistencias|tardanzas)|cuantas? (?:faltas|inasistencias|tardanzas)|cuantas veces falte)\b/,
-  risk: /\b(?:riesgo academico|desaprobando)\b|\b(?:estoy|voy|me va|me esta yendo|cursos?|materias?)\b.*\b(?:riesgo|mal)\b|\b(?:bajo rendimiento|notas bajas)\b/,
-  priority: /\b(?:cual|curso|materia|debo|deberia|conviene|necesito|que)\b.*\b(?:prioriz\w*|reforz\w*|enfoc\w*|preocup\w*|estudiar mas|va peor|voy peor|estoy peor|va mejor|voy mejor|estoy mejor)\b|\b(?:nota|promedio) mas (?:baj[oa]|alt[oa])\b/,
-  catalog: /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista\w*|muestra\w*|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas))\b|^(?:mis cursos|mis materias)$/,
-  teacher: /\b(?:(?:quien es|como se llama) (?:mi|el|la) |nombre (?:de mi|del|de la) )(?:profesor\w*|docente\w*)\b|\b(?:quien (?:me )?(?:dicta|ensena)|que (?:docente|profesor\w*) (?:dicta|ensena))\b/,
-  grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio (?:actual|general|global)|(?:que nota|cuanto) saque)\b/,
-=======
-  tasks: /\b(?:prioriz\w* (?:mis )?tareas|tareas pendientes|mis proximas tareas|que tareas (?:tengo|entrego)|que (?:tarea|entrega) (?:va|hago) primero|que tengo pendiente|que debo entregar|mis entregas pendientes|tareas atrasadas)\b/,
-  exams: /\b(?:proximos? examen\w*|que examenes tengo|cuando (?:es|son) (?:mi|mis) examen\w*)\b/,
   attendance: /\b(?:mi asistencia|mis (?:faltas|inasistencias|tardanzas)|cuantas? (?:faltas|inasistencias|tardanzas)|cuantas veces falte|como (?:voy|estoy) (?:con )?(?:mi )?asistencia|tengo (?:muchas? )?faltas|porcentaje de (?:faltas|asistencia))\b/,
   risk: /\b(?:riesgo academico|desaprobando)\b|\b(?:estoy|voy|me va|me esta yendo|cursos?|materias?)\b.*\b(?:riesgo|mal)\b|\b(?:bajo rendimiento|notas bajas)\b/,
   priority: /\b(?:cual|curso|materia|debo|deberia|conviene|necesito|que)\b.*\b(?:prioriz\w*|reforz\w*|enfoc\w*|preocup\w*|estudiar mas|va peor|voy peor|estoy peor|va mejor|voy mejor|estoy mejor)\b|\b(?:nota|promedio) mas (?:baj[oa]|alt[oa])\b/,
   catalog: /\b(?:que (?:cursos?|materias|asignaturas) (?:llevo|estoy llevando|tengo|curso|me asignaron|estoy cursando)|(?:lista\w*|muestra\w*|cuales son|dime) (?:la lista de )?mis (?:cursos|materias|asignaturas))\b|^(?:mis cursos|mis materias)$/,
+  teacher: /\b(?:(?:quien es|como se llama) (?:mi|el|la) |nombre (?:de mi|del|de la) )(?:profesor\w*|docente\w*)\b|\b(?:quien (?:me )?(?:dicta|ensena)|que (?:docente|profesor\w*) (?:dicta|ensena))\b/,
   gradeDetails: /\b(?:todas? (?:las )?(?:notas|calificaciones|evaluaciones)|(?:pasame|muestrame|dime|lista|detalla|ensename) (?:todas? (?:las )?)?(?:notas|calificaciones|evaluaciones)|(?:notas|calificaciones|evaluaciones) (?:que tengo|registradas|rendidas)|que (?:notas?|calificaciones?) tengo|(?:mis )?(?:notas|calificaciones|evaluaciones) (?:de|en)|(?:mi|la) ultima (?:nota|calificacion))\b/,
-  grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio actual)\b/,
->>>>>>> 7ef6df49a74f09d0947d2b4c580a9c1d144993bc
+  grades: /\b(?:(?:como|que tal) (?:voy|me va|me esta yendo|ando)|mi (?:nota|promedio|avance)|mis (?:notas|calificaciones)|que (?:notas|calificaciones) tengo|nota actual|promedio (?:actual|general|global)|(?:que nota|cuanto) saque)\b/,
 } as const;
 
 export type AcademicQuery = keyof typeof rules;

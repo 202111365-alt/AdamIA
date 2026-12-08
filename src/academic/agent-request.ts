@@ -11,14 +11,10 @@ export function academicIntent(question: string): AcademicAgentMode | null {
   const requested = /\b(?:crea|prepara|arma|elabora|disena|genera|organiza|planifica|quiero|necesito|hazme)\w*\b/;
   const schedule = /\b(?:plan(?: de)?|horario(?: de)?|agenda(?: de)?)\s+(?:mi\s+)?(?:estudio|estudiar)\b/;
   const personal = /\b(?:mis?|para mi|rendimiento|disponibilidad|horario|calificaciones|cursos?|tareas?|examenes?)\b/;
-<<<<<<< HEAD
-  if ((requested.test(text) && schedule.test(text) && (personal.test(text) || /\bplan (?:de )?estudi(?:o|ar)[.!?\s]*$/.test(text)))
-=======
   const improvement = /\b(?:(?:como (?:puedo |podria )?)(?:mejor\w*|sub\w*)|que (?:puedo |debo |deberia )?hacer para (?:mejorar|subir)|que hago para (?:mejorar|subir)|(?:ayudame|me puedes ayudar|quiero|necesito) (?:a )?(?:mejor\w*|sub\w*))\b/;
   const adviceRequest = /\b(?:que (?:me )?(?:recomiendas|sugieres)|que (?:puedo|debo|deberia) hacer|que hago|que opciones (?:tengo|me convienen)|(?:necesito|dame|quiero|puedes darme) (?:\w+ ){0,2}(?:opciones|consejos|recomendaciones)|(?:opciones|formas) (?:buenas? )?(?:para )?(?:mejorar|subir))\b/;
   const academicTopic = /\b(?:cursos?|asignaturas?|materias|notas?|calificaciones?|promedios?|tareas?|entregas?|asistencia|faltas?|inasistencias?|tardanzas?|examenes?|rendimiento|academic\w*|estudio|situacion)\b/;
-  if ((requested.test(text) && schedule.test(text) && (personal.test(text) || text.trim().replace(/[.!?]+$/, '') === 'crea un plan de estudio'))
->>>>>>> 7ef6df49a74f09d0947d2b4c580a9c1d144993bc
+  if ((requested.test(text) && schedule.test(text) && (personal.test(text) || /\bplan (?:de )?estudi(?:o|ar)[.!?\s]*$/.test(text)))
       || /\b(?:mi )?disponibilidad para (?:el )?plan\b/.test(text)) return 'plan';
   if (!mutation.test(text) && (improvement.test(text) || (adviceRequest.test(text) && academicTopic.test(text)))) return 'guidance';
   if (!mutation.test(text) && /\b(?:analiza|identifica|detecta|revisa)\w*\b/.test(text)

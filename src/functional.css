@@ -45,7 +45,13 @@
 .dashboard-heading h1 { overflow-wrap: anywhere; }
 .data-notice { margin-bottom: 12px; }
 .data-notice .icon-button { margin-left: auto; }
-.resource-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.resource-toolbar .segments { flex-wrap: wrap; max-width: 100%; }
+.resource-footer { flex-wrap: wrap; }
+.resource-footer .actions { flex-wrap: nowrap; margin-left: auto; }
+.resource-filename { overflow-wrap: anywhere; }
+.resource-file-help, .resource-filename { color: var(--muted); font-size: 12px; }
+.resource-download .text-link { background: transparent; border: 0; padding: 0; }
+.resource-download [role='alert'] { color: var(--danger); font-weight: 400; }
 .notification-row .icon-button { margin-left: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .auth-card .notice { animation: auth-entry 160ms ease-out both; }
@@ -123,3 +129,11 @@
   .grades-picker select { min-width: 0; }
 }
 .course-posts p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.course-overview { align-items: start; }
+.course-publications { list-style: none; margin: 0; padding: 0; }
+.course-publications .course-publication { display: grid; gap: 7px; padding: 14px 0; }
+.course-publication:last-child { padding-bottom: 0; }
+.course-publication h3 { font-size: 16px; }
+.course-publication p { font-size: 13px; }
+.publication-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.publication-meta time { color: var(--muted); font-size: 12px; }

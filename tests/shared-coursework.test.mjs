@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 test('el mismo curso publica actividades, protege notas y prepara planes con la agenda docente', async t => {
   const db = new PGlite();
@@ -18,6 +19,7 @@ test('el mismo curso publica actividades, protege notas y prepara planes con la 
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `);
+  await installStorageFixture(db);
   const directory = new URL('../supabase/migrations/', import.meta.url);
   for (const file of (await readdir(directory)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(await readFile(new URL(file, directory), 'utf8'));

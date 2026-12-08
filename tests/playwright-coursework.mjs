@@ -27,6 +27,12 @@ export default async function checkCoursework(browser, app) {
   const pendingAssessment = { id: crypto.randomUUID(), academic_class_id: classId, title: 'Caso de planificación', weight: 20, assessed_on: '2026-12-13' };
   const post = { id: crypto.randomUUID(), academic_class_id: classId, kind: 'task', title: 'Tarea de patrones QA',
     description: 'Identifica dos patrones y justifica su uso.', due_on: today, starts_at: null, url: null, created_at: new Date().toISOString() };
+  const exam = { ...post, id: crypto.randomUUID(), kind: 'exam', title: 'Examen de planificación QA',
+    description: 'Repasa el alcance y los hitos.', starts_at: '14:30:00', created_at: '2026-11-28T18:00:00Z' };
+  const material = { ...post, id: crypto.randomUUID(), kind: 'material', title: 'Guía del proyecto QA',
+    description: 'Guía para preparar el proyecto.', due_on: null, url: 'https://example.com/guia', created_at: '2026-11-25T18:00:00Z' };
+  const mathPost = { ...material, id: crypto.randomUUID(), academic_class_id: mathClassId, kind: 'announcement',
+    title: 'Aviso de Matemática QA', description: 'El taller de grafos es en el aula habitual.', url: null };
   const grades = evaluations.map((evaluation, index) => ({ ...evaluation, id: crypto.randomUUID(), user_id: studentId,
     course_id: courseId, assessment_id: assessments[index].id }));
   grades.push({ id: crypto.randomUUID(), user_id: studentId, course_id: mathCourseId,
@@ -34,12 +40,12 @@ export default async function checkCoursework(browser, app) {
   { id: mathCourseId, user_id: studentId, course_id: mathCourseId,
     title: 'Nota histórica del docente', score: 11, weight: 0, assessed_on: '2026-12-05' });
   const studentCourses = [
-    { id: courseId, academic_class_id: classId, name: className },
+    { id: courseId, academic_class_id: classId, name: className, units: ['Planificación y alcance'] },
     { id: mathCourseId, academic_class_id: mathClassId, name: 'Matemática Discreta' },
     ...['Arquitectura y Evolución de Software', 'Diseño de Software', 'Fundamentos de la Nube'].map(name => ({
       id: crypto.randomUUID(), academic_class_id: crypto.randomUUID(), name,
     })),
-  ].map(course => ({ ...course, user_id: studentId, teacher: teacher.email, units: [], favorite: false, description: '' }));
+  ].map(course => ({ units: [], ...course, user_id: studentId, teacher: teacher.email, favorite: false, description: '' }));
   for (const [index, score] of [[2, 15], [3, 0]]) grades.push({ id: crypto.randomUUID(), user_id: studentId,
     course_id: studentCourses[index].id, title: 'Control QA', score, weight: 40, assessed_on: '2026-11-23' });
   const records = [{ id: enrollmentId, teacher_id: teacherId, academic_class_id: classId, course: className,
@@ -49,7 +55,8 @@ export default async function checkCoursework(browser, app) {
   const contexts = [];
   const recommendations = [];
   const errors = [];
-  const posts = [post];
+  const initialPosts = [material, post, mathPost, exam];
+  const posts = [...initialPosts];
   const followups = [];
   const alert = { id: crypto.randomUUID(), record_id: enrollmentId, teacher_id: teacherId,
     level: 'medio', reasons: ['Porcentaje de faltas elevado'], status: 'pendiente',
@@ -158,7 +165,7 @@ export default async function checkCoursework(browser, app) {
       }
       if (table === 'adam_recommendations_for_student') return read(belongsToTeacher ? [] : recommendations);
       if (table === 'adam_class_posts') {
-        if (method === 'GET') return read(posts);
+        if (method === 'GET') return read(belongsToTeacher ? posts.filter(item => `eq.${item.academic_class_id}` === url.searchParams.get('academic_class_id')) : posts);
         assert.equal(belongsToTeacher, true);
         if (method === 'POST') {
           const publication = { ...req.postDataJSON(), id: crypto.randomUUID(), created_at: new Date().toISOString() };
@@ -307,6 +314,24 @@ export default async function checkCoursework(browser, app) {
     const alum = await signIn(student, '/tareas');
     await alum.getByText('Tarea de patrones QA', { exact: true }).waitFor();
     await alum.getByText('Identifica dos patrones y justifica su uso.', { exact: true }).waitFor();
+    const courseUrl = app + '/cursos/' + courseId;
+    const publications = alum.locator('.course-posts').filter({ has: alum.getByRole('heading', { name: 'Publicaciones del docente', exact: true }) });
+    await alum.goto(courseUrl);
+    await publications.getByRole('heading', { name: material.title }).waitFor();
+    assert.deepEqual(await publications.getByRole('heading', { level: 3 }).allTextContents(), [post.title, exam.title, material.title]);
+    assert.equal(await alum.getByRole('heading', { name: mathPost.title }).count(), 0);
+    await publications.getByText(/Fecha del examen.*14:30/).waitFor();
+    await alum.getByText('Planificación y alcance', { exact: true }).waitFor();
+    assert.equal(await publications.getByRole('link', { name: `Abrir material: ${material.title}` }).getAttribute('href'), material.url);
+    assert.equal(await publications.getByRole('link', { name: `Ver en calendario: ${exam.title}` }).getAttribute('href'), `/calendario?fecha=${today}`);
+    await publications.getByRole('link', { name: `Ver tarea: ${post.title}` }).click();
+    await alum.waitForURL(url => url.pathname === '/tareas' && url.searchParams.get('asignada') === post.id);
+    await alum.getByText(post.description, { exact: true }).waitFor();
+    await alum.goto(app + '/cursos/' + mathCourseId);
+    await publications.getByRole('heading', { name: mathPost.title }).waitFor();
+    assert.equal(await publications.getByRole('heading', { name: post.title }).count(), 0);
+    await alum.goto(app + '/cursos/' + studentCourses[2].id);
+    await publications.getByText('El docente aún no ha publicado en este curso.', { exact: true }).waitFor();
     await alum.goto(app + `/calendario?fecha=${today}`);
     await alum.getByRole('button', { name: /Tarea de patrones QA/ }).first().click();
     const event = alum.getByRole('dialog', { name: 'Tarea de patrones QA' });
@@ -394,17 +419,34 @@ export default async function checkCoursework(browser, app) {
     await doc.getByLabel('Descripción', { exact: true }).fill('Texto de una publicación de prueba.');
     await doc.getByRole('button', { name: 'Publicar', exact: true }).click();
     await doc.getByText('Publicación creada.', { exact: true }).waitFor();
+    const publicationView = await alum.context().newPage();
+    await publicationView.goto(courseUrl);
+    const published = publicationView.getByRole('heading', { name: 'Anuncio temporal QA', exact: true });
+    await published.waitFor();
+    for (const width of [1440, 768, 390]) {
+      await publicationView.setViewportSize({ width, height: 880 });
+      assert.ok(await publicationView.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Las publicaciones desbordan a ${width}px`);
+      await publicationView.screenshot({ path: `.playwright-mcp/adamia-publicaciones-${width}.png`, animations: 'disabled' });
+    }
     await doc.getByRole('button', { name: 'Editar Anuncio temporal QA' }).click();
     await doc.getByLabel('Título de publicación').fill('Anuncio temporal editado QA');
     await doc.getByRole('button', { name: 'Guardar publicación' }).click();
     await doc.getByText('Publicación actualizada.', { exact: true }).waitFor();
+    await publicationView.reload();
+    const editedPublication = publicationView.getByRole('heading', { name: 'Anuncio temporal editado QA', exact: true });
+    await editedPublication.waitFor();
+    assert.equal(await published.count(), 0);
     await doc.getByRole('button', { name: 'Eliminar Anuncio temporal editado QA' }).click();
     await doc.getByRole('dialog', { name: 'Eliminar publicación' }).getByRole('button', { name: 'Cancelar' }).click();
     assert.ok(posts.some(item => item.title === 'Anuncio temporal editado QA'));
     await doc.getByRole('button', { name: 'Eliminar Anuncio temporal editado QA' }).click();
     await doc.getByRole('dialog', { name: 'Eliminar publicación' }).getByRole('button', { name: 'Eliminar publicación' }).click();
     await doc.getByText('Publicación eliminada.', { exact: true }).waitFor();
-    assert.deepEqual(posts, [post]);
+    await publicationView.reload();
+    await publicationView.getByRole('heading', { name: post.title, exact: true }).waitFor();
+    assert.equal(await editedPublication.count(), 0);
+    assert.deepEqual(posts, initialPosts);
+    await publicationView.close();
     await doc.getByText('Nueva evaluación', { exact: true }).click();
     await doc.getByLabel('Nombre de la evaluación').fill('Evaluación fuera de peso QA');
     await doc.getByLabel('Ponderación (%)').fill('1');

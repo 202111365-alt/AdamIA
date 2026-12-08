@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const identities = {
   first: '8a13f0a0-3234-44bc-9e7c-4763401b66ca',
@@ -25,6 +26,7 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `);
+  await installStorageFixture(db);
   const migrations = new URL('../supabase/migrations/', import.meta.url);
   for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
@@ -84,6 +86,30 @@ test('migraciones PostgreSQL, hook y aislamiento institucional', async t => {
     [{ chat_consent: false, chat_academic: false, chat_history: false, chat_study_memory: false }]);
   await db.query("update public.adam_preferences set name = 'Anto Pérez', accent = '#175d97', sidebar_pinned = true, chat_consent = true, chat_academic = true, chat_study_memory = true");
   await db.query("insert into public.adam_resources(course_id, title, type, content) values ($1, 'Apunte', 'Nota', 'Contenido privado')", [course]);
+  const attachmentId = crypto.randomUUID();
+  const fileName = `${crypto.randomUUID()}.docx`;
+  const attachmentPath = `${identities.first}/${attachmentId}/${fileName}`;
+  const foreignPath = `${identities.second}/${attachmentId}/${fileName}`;
+  const upload = path => db.query("insert into storage.objects(bucket_id, name) values ('adam-study-resources', $1)", [path]);
+  await assert.rejects(upload(foreignPath), { code: '42501' });
+  await upload(attachmentPath);
+  const saveAttachment = (type, path) => db.query(`insert into public.adam_resources(id, title, type, attachment_path, attachment_name)
+    values ($1, 'Guía de estudio', $2, $3, 'Guía.docx')`, [attachmentId, type, path]);
+  await assert.rejects(saveAttachment('Word', foreignPath), { code: '23514' });
+  await assert.rejects(saveAttachment('Excel', attachmentPath), { code: '23514' });
+  await saveAttachment('Word', attachmentPath);
+  assert.equal((await db.query('select name from storage.objects')).rows[0].name, attachmentPath);
+  assert.equal((await db.query('delete from storage.objects returning name')).rows.length, 0);
+  await as('authenticated', identities.second);
+  assert.equal((await db.query('select name from storage.objects')).rows.length, 0);
+  assert.equal((await db.query('delete from storage.objects returning name')).rows.length, 0);
+  await as('authenticated', identities.external);
+  await assert.rejects(upload(`${identities.external}/${attachmentId}/${fileName}`), { code: '42501' });
+  await as('anon');
+  assert.equal((await db.query('select name from storage.objects')).rows.length, 0);
+  await as('authenticated', identities.first);
+  await db.query('delete from public.adam_resources where id = $1', [attachmentId]);
+  assert.equal((await db.query('delete from storage.objects returning name')).rows.length, 1);
   await db.query("insert into public.adam_study_sessions(date, minutes) values ('2026-12-01', 25)");
   const grade = (await db.query('select id from public.adam_grades where course_id = $1', [course])).rows[0].id;
   await assert.rejects(db.query("insert into public.adam_grades(course_id,title,score,weight,assessed_on) values ($1,'Final',12,41,'2026-12-18')", [course]), { code: '42501' });

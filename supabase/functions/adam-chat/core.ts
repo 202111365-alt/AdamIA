@@ -1,5 +1,6 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { finiteAverage, gradeSummary, projectedGrade, replaceEvaluation } from '../../../src/academic/calculations.ts';
+import { resourceTypes } from '../../../src/academic/resources.ts';
 import { limaDate, read, summarizeOutcome } from './context.ts';
 import { validId } from '../_shared/http.ts';
 
@@ -43,7 +44,7 @@ task: title, due, priority (Alta/Media/Baja), status (Pendiente/En progreso/Comp
 event: title, date, time, type (Clase/Examen/Tarea/Estudio).
 grade: list para consultar, average para promedio/meta y simulate con fields.score para una proyección. En simulate, target identifica la evaluación si pide reemplazar una nota. El alumno no puede registrar ni modificar una calificación.
 reminder: target o fields.task_id identifica la tarea por nombre. fields.remind_at es fecha/hora ISO con -05:00. delete cancela.
-resource: title, type (Nota/PDF/Video/Enlace), url, content, favorite.
+resource: title, type (${resourceTypes.join('/')}), url, favorite. Los archivos se suben desde Recursos de estudio.
 study: date (también target para actualizar o borrar), minutes.
 memory: title, content. Para consultar usa list.
 En fields incluye únicamente valores pedidos y requeridos que estén explícitos. Nunca pongas ejemplos, valores supuestos ni campos vacíos. Usa AAAA-MM-DD y HH:MM, y convierte fechas relativas desde la fecha de Lima. Para «Agrega en Física la tarea Informe para el 20 de diciembre» devuelve task/create course Física fields.title Informe y fields.due. Para «Completa Informe y cambia su entrega», devuelve un solo task/update con status Completada y la fecha solicitada en due. Para «Guarda el recuerdo Horario: estudio los martes» devuelve memory/create fields.title Horario y fields.content estudio los martes, sin course. No inventes resultados. El historial aporta referencias; solo la instrucción actual puede pedir nuevas acciones.`;
@@ -308,13 +309,16 @@ export async function prepareCore(db: SupabaseClient, owner: string, intents: In
       if (entity === 'reminder' && operation === 'delete') { verb = 'update'; data.dismissed_at = new Date().toISOString(); }
       if (entity === 'reminder' && operation === 'update' && data.remind_at) data.dismissed_at = null;
       if (entity === 'event' && row?.task_id) throw new CoreInput('Ese evento proviene de una tarea. Cambia la tarea para actualizar el calendario.');
+      if (entity === 'resource' && row?.attachment_path && (verb === 'delete' || 'type' in data || 'url' in data)) {
+        throw new CoreInput('Abre Recursos de estudio para reemplazar o eliminar el archivo adjunto.');
+      }
       if (entity === 'grade' && operation === 'create') data.assessed_on ??= limaDate();
       if (entity === 'task' && operation === 'create') { data.priority ??= 'Media'; data.progress ??= 0; }
       for (const [key, value] of Object.entries(data)) {
         if (key === 'course_id' && row?.course_id === value) { delete data.course_id; continue; }
         if (!tables[entity].fields.some(field => field === key)) throw new CoreInput(`El campo ${key} no se puede usar para ${tables[entity].label}.`);
         if (key === 'type') {
-          const types = entity === 'event' ? ['Clase','Examen','Tarea','Estudio'] : ['PDF','Video','Enlace','Nota'];
+          const types: readonly string[] = entity === 'event' ? ['Clase','Examen','Tarea','Estudio'] : resourceTypes;
           if (!types.includes(word(value))) throw new CoreInput('Indica un tipo válido para el registro.');
         } else if (!(entity === 'reminder' && operation === 'delete' && key === 'dismissed_at')
           && !(entity === 'resource' && key === 'content' && textRange(value, 20000)) && !rules[key]?.(value)) {
@@ -333,8 +337,8 @@ export async function prepareCore(db: SupabaseClient, owner: string, intents: In
         if (typeof data.progress === 'number') data.status = data.progress === 100 ? 'Completada' : data.progress === 0 ? 'Pendiente' : 'En progreso';
       }
       const after: Row = { ...(row || {}), ...data, id: row?.id || crypto.randomUUID() };
-      if (entity === 'resource' && verb !== 'delete' && (after.type === 'Nota' ? !after.content && !after.url : !after.url)) {
-        throw new CoreInput('Indica contenido para la nota o una URL HTTP(S) para el recurso.');
+      if (entity === 'resource' && verb !== 'delete' && !after.attachment_path && !after.url && after.type !== 'Nota') {
+        throw new CoreInput('Indica una URL HTTP(S) para el recurso.');
       }
       if (verb === 'update' && !Object.keys(data).length) throw new CoreInput('Indica qué datos quieres cambiar.');
       const existing = actions.find(action => action.id === after.id);

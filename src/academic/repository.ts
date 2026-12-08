@@ -6,6 +6,7 @@ import { gradeSummary } from './calculations';
 import { courseColor } from './course-colors';
 import { normalizeProfileName } from './profile-name';
 import { allowsChatContext, type ChatPreferences } from './chat-permissions';
+import { resourceFileError, resourceFileFormat } from './resources';
 import { assessmentColumns, classPostColumns, type Assessment, type Attendance, type ClassPost, type Recommendation } from './shared-coursework';
 import type { AppData, Course, EventItem, Grade, Profile, Reminder, Resource, StudySession, Task } from '../types';
 
@@ -18,7 +19,12 @@ type CourseRow = Row<Omit<Course, 'progress' | 'progressMetric' | 'grade' | 'pas
 }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
 type EventRow = Row<Omit<EventItem, 'courseId' | 'taskId'> & { course_id: string | null; task_id: string | null }>;
-type ResourceRow = Row<Omit<Resource, 'courseId'> & { course_id: string | null }>;
+type ResourceRow = Row<Omit<Resource, 'courseId' | 'type' | 'attachment'> & {
+  course_id: string | null;
+  type: Resource['type'] | 'Nota';
+  attachment_path: string | null;
+  attachment_name: string | null;
+}>;
 type GradeRow = Row<Pick<Grade, 'id' | 'title' | 'score' | 'weight'> & { course_id: string; assessed_on: string; assessment_id?: string | null }>;
 type ReminderRow = Row<{ id: string; task_id: string; remind_at: string; dismissed_at: string | null }>;
 
@@ -32,6 +38,11 @@ async function changed(request: Parameters<typeof result<Record<string, unknown>
 }
 
 const remove = (table: string, id: string) => changed(client().from(table).delete().eq('id', id).select('id').maybeSingle());
+const resourceBucket = () => client().storage.from('adam-study-resources');
+
+async function discardResourceFile(path?: string) {
+  if (path) await resourceBucket().remove([path]).catch(() => undefined);
+}
 
 function defaultProfile(user: User): Profile {
   return {
@@ -153,9 +164,10 @@ export function academicData(user: User, rows: AcademicRows): AppData {
       id, title, date, time: time.slice(0, 5), type, courseId: course_id || undefined, taskId: task_id || undefined,
       source: assistantEventIds.has(id) ? 'assistant' as const : undefined,
     }))],
-    resources: resourceRows.map(({ id, title, course_id, type, favorite, url, content }) => ({
-      id, title, courseId: course_id || '', type, favorite, url: url || undefined, content: content || undefined,
-    })),
+    resources: resourceRows.flatMap(({ id, title, course_id, type, favorite, url, attachment_path, attachment_name }) => type === 'Nota' ? [] : [{
+      id, title, courseId: course_id || '', type, favorite, url: url || undefined,
+      attachment: attachment_path && attachment_name ? { path: attachment_path, name: attachment_name } : undefined,
+    }]),
     reminders: reminderRows.map(({ id, task_id, remind_at, dismissed_at }) => ({
       id, taskId: task_id, remindAt: remind_at, dismissedAt: dismissed_at || undefined,
     })),
@@ -183,9 +195,47 @@ export const academicRepository = {
   saveEvent: ({ id, title, courseId, date, time, type }: EventItem) =>
     result(client().from('adam_events').upsert({ id, title, course_id: courseId || null, date, time, type })),
   deleteEvent: (id: string) => remove('adam_events', id),
-  saveResource: ({ id, title, courseId, type, favorite, url, content }: Resource) =>
-    result(client().from('adam_resources').upsert({ id, title, course_id: courseId || null, type, favorite, url: url || null, content: content || null })),
-  deleteResource: (id: string) => remove('adam_resources', id),
+  async saveResource(userId: string, resource: Resource, file?: File, previous?: Resource) {
+    const { id, title, courseId, type, favorite, url } = resource;
+    const previousPath = previous?.attachment?.path;
+    let attachment = resource.attachment;
+    let uploadedPath: string | undefined;
+    try {
+      if (file) {
+        const format = resourceFileFormat(type, file.name);
+        if (!format || resourceFileError(type, file)) throw new Error('Archivo no válido.');
+        uploadedPath = `${userId}/${id}/${crypto.randomUUID()}.${format.extension}`;
+        await result(resourceBucket().upload(uploadedPath, file, { contentType: format.contentType }));
+        attachment = { path: uploadedPath, name: file.name };
+      }
+      const values = { title, course_id: courseId || null, type, favorite, url: url || null,
+        attachment_path: attachment?.path || null, attachment_name: attachment?.name || null };
+      const table = client().from('adam_resources');
+      if (previous) {
+        const update = table.update(values).eq('id', id);
+        await changed((previousPath ? update.eq('attachment_path', previousPath) : update.is('attachment_path', null)).select('id').maybeSingle());
+      } else {
+        await result(table.insert({ id, ...values }));
+      }
+    } catch (error) {
+      await discardResourceFile(uploadedPath);
+      throw error;
+    }
+    if (previousPath !== attachment?.path) await discardResourceFile(previousPath);
+  },
+  async deleteResource(id: string) {
+    const removed = await result<{ attachment_path: string | null } | null>(
+      client().from('adam_resources').delete().eq('id', id).select('attachment_path').maybeSingle(),
+    );
+    if (!removed) throw new Error('ADAM_REGISTRO_NO_DISPONIBLE');
+    await discardResourceFile(removed.attachment_path || undefined);
+  },
+  async resourceDownloadUrl(attachment: NonNullable<Resource['attachment']>) {
+    const { signedUrl } = await result<{ signedUrl: string }>(
+      resourceBucket().createSignedUrl(attachment.path, 120, { download: attachment.name }),
+    );
+    return signedUrl;
+  },
   saveStudy: ({ id, date, minutes }: StudySession) => result(client().from('adam_study_sessions').upsert({ id, date, minutes })),
   deleteStudy: (id: string) => remove('adam_study_sessions', id),
   saveReminder: ({ taskId, remindAt }: Pick<Reminder, 'taskId' | 'remindAt'>) =>

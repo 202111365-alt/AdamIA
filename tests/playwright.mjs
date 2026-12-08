@@ -5,6 +5,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
   const project = process.env.ADAM_TEST_SUPABASE_URL || 'https://ifsckqkuejbgtrjscugh.supabase.co';
   const alerts = [], checks = [];
   const collections = new Map();
+  const files = new Map();
   const userId = 'cc85c746-6f89-4da0-94bb-410f0f5ce34c';
   const institution = 'qa@urp.edu.pe';
   const user = { id: userId, aud: 'authenticated', role: 'authenticated', email: institution, email_confirmed_at: new Date().toISOString(),
@@ -52,6 +53,23 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     }
     if (path === '/auth/v1/logout') return reply(undefined, 204);
     if (path === '/functions/v1/adam-chat') return reply({ available: false });
+    const bucketPath = '/storage/v1/object/adam-study-resources';
+    const signPath = '/storage/v1/object/sign/adam-study-resources/';
+    if (method === 'POST' && path.startsWith(`${bucketPath}/`)) {
+      const key = path.slice(bucketPath.length + 1);
+      files.set(key, request.postDataBuffer());
+      return reply({ Key: key });
+    }
+    if (method === 'DELETE' && path === bucketPath) {
+      const { prefixes } = unwrap(request);
+      return reply(prefixes.filter(key => files.delete(key)).map(name => ({ name })));
+    }
+    if (path.startsWith(signPath)) {
+      const key = path.slice(signPath.length);
+      if (!files.has(key)) return reply({ message: 'Archivo de prueba ausente' }, 404);
+      if (method === 'POST') return reply({ signedURL: `/object/sign/adam-study-resources/${key}?token=fixture` });
+      return route.fulfill({ headers: { 'content-disposition': 'attachment; filename="guia.pdf"' }, body: '%PDF-1.7' });
+    }
     if (path === '/rest/v1/rpc/adam_assistant_calendar_ids') return reply([]);
     if (!path.startsWith('/rest/v1/')) return reply({}, 404);
     const table = path.replace('/rest/v1/', '');
@@ -274,11 +292,42 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await button(tab, /Entrega QA/).waitFor();
     await tab.goto(base + '/recursos');
     await button(tab, 'Agregar recurso').click();
-    await tab.getByLabel('Título').fill('Apunte QA');
-    await tab.getByRole('dialog').locator('select').last().selectOption('Nota');
-    await tab.getByLabel('Contenido').fill('Apuntes de la unidad');
+    const typeSelect = tab.getByRole('dialog').locator('select').nth(1);
+    await typeSelect.waitFor();
+    require((await typeSelect.locator('option').allTextContents()).join(',') === 'PDF,Word,PowerPoint,Excel,Video,Enlace', 'Tipos de recursos incorrectos');
+    await tab.getByLabel('Título').fill('Guía QA');
+    await typeSelect.selectOption('PDF');
+    await tab.getByLabel('Archivo', { exact: true }).setInputFiles({ name: 'guia.txt', mimeType: 'text/plain', buffer: Buffer.from('Archivo inválido') });
+    await tab.getByText('Elige un archivo de tipo PDF.', { exact: true }).waitFor();
+    require(await button(tab, 'Guardar recurso').isDisabled(), 'El formulario permite un archivo de tipo incorrecto');
+    await tab.getByLabel('Archivo', { exact: true }).setInputFiles({ name: 'guia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') });
     await button(tab,'Guardar recurso').click();
-    await tab.getByText('Apuntes de la unidad',{exact:true}).waitFor();
+    await tab.getByRole('heading', { name: 'Guía QA' }).waitFor();
+    require(files.size === 1, 'El archivo no se guardó en Storage');
+    await tab.reload();
+    await tab.getByText('guia.pdf', { exact: true }).waitFor();
+    await button(tab, 'PDF').click();
+    const download = tab.waitForEvent('download');
+    await button(tab, 'Descargar archivo').click();
+    require((await download).suggestedFilename() === 'guia.pdf', 'El recurso no se descargó con su nombre original');
+    await button(tab, 'Editar recurso: Guía QA').click();
+    await tab.getByLabel('Título').fill('Guía actualizada QA');
+    await button(tab, 'Guardar recurso').click();
+    await tab.getByRole('heading', { name: 'Guía actualizada QA' }).waitFor();
+    require(files.size === 1, 'Editar el título duplicó el archivo');
+    await button(tab, 'Eliminar recurso: Guía actualizada QA').click();
+    await tab.getByRole('dialog', { name: 'Eliminar recurso' }).getByRole('button', { name: 'Eliminar recurso' }).click();
+    await tab.getByRole('heading', { name: 'Guía actualizada QA' }).waitFor({ state: 'hidden' });
+    require(files.size === 0, 'Se eliminó el recurso pero quedó su archivo');
+    await button(tab, 'Video').click();
+    await button(tab, 'Agregar recurso').click();
+    await tab.getByLabel('Título').fill('Video QA');
+    await typeSelect.selectOption('Video');
+    await tab.getByLabel('Guardar como').selectOption('enlace');
+    await tab.getByLabel('URL del recurso').fill('https://example.com/video');
+    await button(tab, 'Guardar recurso').click();
+    await tab.getByRole('heading', { name: 'Video QA' }).waitFor();
+    require((await tab.getByRole('link', { name: 'Abrir recurso' }).getAttribute('href')) === 'https://example.com/video', 'El enlace de video no quedó guardado');
     await tab.goto(base + '/dashboard');
     await button(tab, 'Mapa de cursos').click();
     const mapDialog = tab.getByRole('dialog', { name: 'Mapa de cursos' });
@@ -313,7 +362,7 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await button(tab,'Ver avisos académicos').click();
     await tab.getByRole('dialog',{name:'Avisos académicos'}).getByRole('link',{name:/Entrega QA/}).click();
     await tab.waitForURL(/tarea=/);
-    checks.push('curso, tarea, calendario, recordatorio y apunte');
+    checks.push('curso, tarea, calendario, recordatorio y recursos de estudio');
 
     rows('adam_grades').push({ id: courseId, course_id: courseId, user_id: userId,
       title: 'Nota actual del docente', score: 16, weight: 100, assessed_on: '2026-12-05' });
@@ -419,13 +468,13 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.goto(base + '/recursos');
     await button(tab,'PDF').click();
     await tab.getByText('No se encontraron recursos.',{exact:true}).waitFor();
-    await button(tab,'Nota').click();
-    await tab.getByLabel('Buscar recursos').fill('Apunte QA');
-    await button(tab,'Editar recurso: Apunte QA').click();
-    await tab.getByLabel('Título').fill('Apunte QA editado');
+    await button(tab,'Video').click();
+    await tab.getByLabel('Buscar recursos').fill('Video QA');
+    await button(tab,'Editar recurso: Video QA').click();
+    await tab.getByLabel('Título').fill('Video QA editado');
     await button(tab,'Guardar recurso').click();
-    await tab.getByRole('heading', { name: 'Apunte QA editado', exact: true }).waitFor();
-    await button(tab,'Eliminar recurso: Apunte QA editado').click();
+    await tab.getByRole('heading', { name: 'Video QA editado', exact: true }).waitFor();
+    await button(tab,'Eliminar recurso: Video QA editado').click();
     await tab.getByRole('dialog',{name:'Eliminar recurso'}).getByRole('button',{name:'Eliminar recurso'}).click();
     await tab.getByText('No se encontraron recursos.',{exact:true}).waitFor();
     await tab.goto(base + '/tareas');

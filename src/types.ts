@@ -3,7 +3,15 @@ export type CourseProgressMetric = keyof typeof import('./academic/calculations'
 export interface Course{id:string;name:string;teacher:string;progress:number;progressMetric:CourseProgressMetric;color:string;favorite:boolean;description:string;units:string[];grade:number|null;hasGrades:boolean;completedTasks:number;taskCount:number;passingGrade?:number|null;academicClassId?:string}
 export interface Task{id:string;title:string;courseId:string;due:string;priority:Priority;status:Status;progress:number}
 export interface EventItem{id:string;title:string;date:string;time:string;type:'Clase'|'Examen'|'Tarea'|'Estudio';courseId?:string;taskId?:string;academicPost?:import('./academic/shared-coursework').ClassPost;source?:'assistant'}
-export interface Resource{id:string;title:string;courseId:string;type:'PDF'|'Video'|'Enlace'|'Nota';favorite:boolean;url?:string;size?:string;content?:string}
+export interface Resource {
+  id: string;
+  title: string;
+  courseId: string;
+  type: import('./academic/resources').ResourceType;
+  favorite: boolean;
+  url?: string;
+  attachment?: { path: string; name: string };
+}
 export interface Grade { id: string; courseId: string; title: string; score: number; weight: number; assessedOn: string; assessmentId?: string }
 export interface StudySession { id: string; date: string; minutes: number }
 export interface Reminder { id: string; taskId: string; remindAt: string; dismissedAt?: string }

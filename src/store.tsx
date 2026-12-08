@@ -15,7 +15,7 @@ interface Store {
   deleteTask: (id: string) => Mutation;
   saveEvent: (event: EventItem) => Mutation;
   deleteEvent: (id: string) => Mutation;
-  saveResource: (resource: Resource) => Mutation;
+  saveResource: (resource: Resource, file?: File, previous?: Resource) => Mutation;
   deleteResource: (id: string) => Mutation;
   saveStudy: (study: StudySession) => Mutation;
   deleteStudy: (id: string) => Mutation;
@@ -124,7 +124,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
       deleteTask: id => write(['tasks', 'events', 'reminders', 'assistantEvents'], () => academicRepository.deleteTask(id)),
       saveEvent: event => write(['events', 'assistantEvents'], () => academicRepository.saveEvent(event)),
       deleteEvent: id => write(['events', 'assistantEvents'], () => academicRepository.deleteEvent(id)),
-      saveResource: resource => write(['resources'], () => academicRepository.saveResource(resource)),
+      saveResource: (resource, file, previous) => write(['resources'], () => academicRepository.saveResource(user.id, resource, file, previous)),
       deleteResource: id => write(['resources'], () => academicRepository.deleteResource(id)),
       saveStudy: study => write(['study'], () => academicRepository.saveStudy(study)),
       deleteStudy: id => write(['study'], () => academicRepository.deleteStudy(id)),

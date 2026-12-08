@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 import { analyzeRisk, defaultRules, reconcileAlerts, validateRecord, validateRules } from '../src/teacher/domain.ts';
 import { courseHref, courseKey, dataForCourse, studentHref, summarizeCourses } from '../src/teacher/domain.ts';
 
@@ -74,6 +75,7 @@ async function openTeacherDatabase(t) {
     create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, banned_until timestamptz);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   `);
+  await installStorageFixture(db);
   const migrations = new URL('../supabase/migrations/', import.meta.url);
   for (const filename of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(filename, migrations), 'utf8'));
   return db;

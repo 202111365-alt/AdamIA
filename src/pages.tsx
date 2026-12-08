@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
-  CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
-  Link2, Pencil, Plus, Search, Settings2, Shield, Sparkles, Star, Trash2, Video,
+  CircleCheck, ClipboardCheck, Download, ExternalLink, FileSpreadsheet, FileText, Grid2X2, Library, List, Megaphone,
+  Link2, Pencil, Plus, Presentation, Search, Settings2, Shield, Sparkles, Star, Trash2, Video,
 } from 'lucide-react';
 
 import { Card, ConfirmRemoval, CountStrip, CoursePerformance, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
@@ -12,6 +12,9 @@ import { AccentSetting } from './appearance';
 import { courseProgressLabels } from './academic/calculations';
 import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
+import { academicRepository } from './academic/repository';
+import { resourceFileError, resourceFileFormats, resourceTypes, resourceUrl } from './academic/resources';
+import { postLabels, type ClassPost } from './academic/shared-coursework';
 import { InstallApp } from './pwa';
 import { StudyMemoryEditor } from './academic/study-memory';
 import { useAuth } from './auth/session';
@@ -20,8 +23,8 @@ import type { AppData, Priority, Resource, Status, Task } from './types';
 
 const taskStates: Status[] = ['Pendiente', 'En progreso', 'Completada'];
 const priorities: Priority[] = ['Alta', 'Media', 'Baja'];
-const resourceTypes: Resource['type'][] = ['PDF', 'Video', 'Enlace', 'Nota'];
-const resourceIcons = { PDF: FileText, Video, Enlace: Link2, Nota: BookOpen };
+const resourceIcons = { PDF: FileText, Word: FileText, PowerPoint: Presentation, Excel: FileSpreadsheet, Video, Enlace: Link2 };
+const publicationDate = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short', timeZone: 'America/Lima' });
 
 function SearchField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return <label className="filter-search"><Search size={17}/><input type="search" aria-label={label} placeholder={label} value={value} onChange={event => onChange(event.target.value)}/></label>;
@@ -76,10 +79,11 @@ export function CourseDetail() {
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
   const tasks = data.tasks.filter(task => task.courseId === course.id);
   const resources = data.resources.filter(resource => resource.courseId === course.id);
-  const posts = (data.classPosts ?? []).filter(post => post.academic_class_id === course.academicClassId);
+  const classId = course.academicClassId;
+  const posts = classId ? (data.classPosts ?? []).filter(post => post.academic_class_id === classId)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id)) : [];
   const assigned = posts.filter(post => post.kind === 'task');
-  const materials = posts.filter(post => post.kind === 'material');
-  const announcements = posts.filter(post => post.kind === 'announcement');
+  const units = course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>);
   const attendance = data.attendance?.find(row => row.course_id === course.id);
   const recommendations = (data.recommendations ?? []).filter(row => row.course_id === course.id);
 
@@ -92,8 +96,8 @@ export function CourseDetail() {
       <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
       <div className="course-score"><strong>{course.progress}%</strong><span>{courseProgressLabels[course.progressMetric]}</span><ProgressBar value={course.progress} color={course.color}/></div>
     </section>
-    <div className="split">
-      <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.length ? course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>) : <Empty>Aún no hay unidades.</Empty>}</Card>
+    <div className="split course-overview">
+      {classId ? <CoursePublications posts={posts}/> : <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{units.length ? units : <Empty>Aún no hay unidades.</Empty>}</Card>}
       <Card><SectionHead icon={ChartNoAxesCombined} title="Resumen académico"/><div className="course-summary"><strong>{course.grade?.toFixed(2) ?? '—'}<small> / 20</small></strong><span>Calificación actual</span></div>
         {assigned.length > 0 && <p>{assigned.length} {assigned.length === 1 ? 'tarea asignada' : 'tareas asignadas'}</p>}
         {tasks.length > 0 && <p>{tasks.filter(task => task.status === 'Completada').length} de {tasks.length} tareas personales completadas</p>}
@@ -102,28 +106,41 @@ export function CourseDetail() {
           <Link className="button secondary" to={`/asistente?curso=${course.id}`}><Sparkles size={16}/> Preguntar sobre este curso</Link></div></Card>
     </div>
     <div className="split">
-      <Card><SectionHead icon={ClipboardCheck} title="Tareas del curso"/>
-        {assigned.map(post => <Link className="row related-row" key={post.id} to={`/tareas?asignada=${post.id}`}><strong>{post.title}</strong><span className="pill neutral">Docente</span></Link>)}
+      <Card><SectionHead icon={ClipboardCheck} title="Tareas personales"/>
         {tasks.map(task => <Link className="row related-row" key={task.id} to={`/tareas?tarea=${task.id}`}><strong>{task.title}</strong><span className="pill neutral">{statusOf(task)}</span></Link>)}
-        {!tasks.length && !assigned.length && <Empty>Aún no hay tareas.</Empty>}
+        {!tasks.length && <Empty>Aún no hay tareas personales.</Empty>}
       </Card>
-      <Card><SectionHead icon={Library} title="Materiales del curso"/>
+      <Card><SectionHead icon={Library} title="Mis materiales"/>
         {resources.map(resource => <Link className="row related-row" key={resource.id} to={`/recursos?recurso=${resource.id}`}><strong>{resource.title}</strong><span className="pill neutral">{resource.type}</span></Link>)}
-        {materials.map(post => <article className="row" key={post.id}><div><strong>{post.title}</strong><small>Docente</small>
-          {post.description && <p>{post.description}</p>}{post.url && <a className="text-link" href={post.url} target="_blank" rel="noreferrer">Abrir material <ExternalLink size={14}/></a>}</div></article>)}
-        {!resources.length && !materials.length && <Empty>Aún no hay materiales.</Empty>}
+        {!resources.length && <Empty>Aún no guardaste materiales para este curso.</Empty>}
       </Card>
     </div>
-    {announcements.length > 0 && <Card className="course-posts">
-      <SectionHead title="Anuncios del docente"/>
-      {announcements.map(post => <article className="row" key={post.id}>
-        <div><strong>{post.title}</strong>{post.description && <p>{post.description}</p>}</div>
-      </article>)}
-    </Card>}
+    {classId && units.length > 0 && <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{units}</Card>}
     {recommendations.length > 0 && <Card className="course-posts"><SectionHead title="Recomendaciones para ti"/>
       {recommendations.map(item => <article className="row" key={item.id}><p>{item.advice}</p></article>)}
     </Card>}
   </div>;
+}
+
+function CoursePublications({ posts }: { posts: ClassPost[] }) {
+  return <Card className="course-posts">
+    <SectionHead icon={Megaphone} title="Publicaciones del docente"/>
+    {posts.length ? <ul className="course-publications" role="list">{posts.map(post => {
+      const materialUrl = post.kind === 'material' ? resourceUrl(post.url ?? undefined) : undefined;
+      return <li className="row course-publication" key={post.id}>
+        <div className="publication-meta"><span className="pill neutral">{postLabels[post.kind]}</span>
+          <time dateTime={post.created_at}>{publicationDate.format(new Date(post.created_at))}</time>
+        </div>
+        <h3>{post.title}</h3>
+        {post.due_on && <small>{post.kind === 'task' ? 'Entrega' : 'Fecha del examen'} · <time dateTime={post.due_on}>{formatDate(post.due_on)}</time>
+          {post.starts_at && ` · ${post.starts_at.slice(0, 5)}`}</small>}
+        {post.description && <p>{post.description}</p>}
+        {post.kind === 'task' && <Link className="text-link" to={`/tareas?asignada=${post.id}`} aria-label={`Ver tarea: ${post.title}`}>Ver tarea <ArrowRight size={14}/></Link>}
+        {post.kind === 'exam' && post.due_on && <Link className="text-link" to={`/calendario?fecha=${post.due_on}`} aria-label={`Ver en calendario: ${post.title}`}>Ver en calendario <ArrowRight size={14}/></Link>}
+        {materialUrl && <a className="text-link" href={materialUrl} target="_blank" rel="noreferrer" aria-label={`Abrir material: ${post.title}`}>Abrir material <ExternalLink size={14}/></a>}
+      </li>;
+    })}</ul> : <Empty>El docente aún no ha publicado en este curso.</Empty>}
+  </Card>;
 }
 
 export function Tasks() {
@@ -243,21 +260,21 @@ export function Resources() {
   const shown = filtered.slice((current - 1) * 6, current * 6);
 
   return <div className="flow">
-    <Title title="Recursos de estudio" sub="Encuentra guías, enlaces y apuntes por curso."
+    <Title title="Recursos de estudio" sub="Guarda tus archivos y enlaces por curso."
       action={<button className="button" onClick={() => setModal(null)}><Plus size={18}/> Agregar recurso</button>}/>
-    <div className="toolbar">
+    <div className="toolbar resource-toolbar">
       <SearchField label="Buscar recursos" value={query} onChange={value => { setParams(value ? { q: value } : {}, { replace: true }); setPage(1); }}/>
       <FilterButtons label="Tipo de recurso" items={['Todos', ...resourceTypes]} selected={selectedId ? '' : type} onChange={value => { if (selectedId) setParams({}); setType(value); setPage(1); }}/>
       {selectedId && <Link className="button secondary" to="/recursos">Ver todos los recursos</Link>}
     </div>
     {shown.length ? <div className="collection">{shown.map(resource => {
       const Icon = resourceIcons[resource.type];
-      const url = resource.url && /^(https?):\/\//i.test(resource.url) ? resource.url : undefined;
+      const url = resourceUrl(resource.url);
       return <Card key={resource.id} className="resource-tile">
         <div className="tile-top"><span className="resource-symbol"><Icon size={21}/></span><span className="pill neutral">{resource.type}</span>{resource.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
-        <div className="tile-copy"><h2>{resource.title}</h2><p>{data.courses.find(course => course.id === resource.courseId)?.name}</p></div>
-        {resource.content && <p className="resource-note">{resource.content}</p>}
-        <div className="resource-footer">{url && <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a>}
+        <div className="tile-copy"><h2>{resource.title}</h2><p>{data.courses.find(course => course.id === resource.courseId)?.name}</p>
+          {resource.attachment && <p className="resource-filename">{resource.attachment.name}</p>}</div>
+        <div className="resource-footer">{resource.attachment ? <ResourceDownload attachment={resource.attachment}/> : url && <a className="text-link" href={url} target="_blank" rel="noreferrer">Abrir recurso <ExternalLink size={15}/></a>}
           <div className="actions"><button className="button secondary" onClick={() => setModal(resource)} aria-label={`Editar recurso: ${resource.title}`}>Editar</button>
             <button className="icon-button danger" aria-label={`Eliminar recurso: ${resource.title}`} onClick={() => setRemoving(resource)}><Trash2 size={16}/></button></div></div>
       </Card>;
@@ -269,28 +286,77 @@ export function Resources() {
   </div>;
 }
 
-function ResourceModal({ resource, onClose, onSave }: { resource: Resource | null; onClose: () => void; onSave: (resource: Resource) => Promise<boolean> }) {
+function ResourceDownload({ attachment }: { attachment: NonNullable<Resource['attachment']> }) {
+  const [downloading, setDownloading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function download() {
+    setDownloading(true);
+    setFailed(false);
+    try {
+      const link = document.createElement('a');
+      link.href = await academicRepository.resourceDownloadUrl(attachment);
+      link.download = attachment.name;
+      link.click();
+    } catch {
+      setFailed(true);
+    } finally {
+      setDownloading(false);
+    }
+  }
+  return <div className="resource-download"><button type="button" className="text-link" disabled={downloading} onClick={download}>
+    {downloading ? 'Preparando…' : 'Descargar archivo'} <Download size={15}/></button>
+    {failed && <p role="alert">No se pudo descargar. Inténtalo de nuevo.</p>}
+  </div>;
+}
+
+function ResourceModal({ resource, onClose, onSave }: {
+  resource: Resource | null;
+  onClose: () => void;
+  onSave: (resource: Resource, file?: File, previous?: Resource) => Promise<boolean>;
+}) {
   const { data, pending } = useData();
-  const [draft, setDraft] = useState<Resource>(() => resource || ({ id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', type: 'Enlace', favorite: false, url: '' }));
-  return <Modal title={resource ? 'Editar recurso' : 'Agregar recurso'} onClose={onClose}>
+  const [draft, setDraft] = useState<Resource>(() => resource || ({ id: crypto.randomUUID(), title: '', courseId: data.courses[0]?.id || '', type: 'Enlace', favorite: false }));
+  const [source, setSource] = useState<'archivo' | 'enlace'>(resource?.attachment ? 'archivo' : 'enlace');
+  const [file, setFile] = useState<File>();
+  const formats = draft.type === 'Enlace' ? [] : Object.keys(resourceFileFormats[draft.type]).map(extension => `.${extension}`);
+  const usesFile = formats.length > 0 && source === 'archivo';
+  const attachment = usesFile && resource?.type === draft.type ? resource.attachment : undefined;
+  const fileError = usesFile && file ? resourceFileError(draft.type, file) : '';
+  const url = usesFile ? undefined : resourceUrl(draft.url);
+  const canSave = draft.title.trim() && (usesFile ? !fileError && (file || attachment) : url && url.length <= 2048);
+
+  return <Modal title={resource ? 'Editar recurso' : 'Agregar recurso'} onClose={pending ? undefined : onClose}>
     <form className="functional-form" onSubmit={async event => {
       event.preventDefault();
-      if (!draft.title.trim()) return;
-      const url = draft.url?.trim() || undefined;
-      const content = draft.type === 'Nota' ? draft.content?.trim() || undefined : undefined;
-      if ((url || content) && await onSave({ ...draft, title: draft.title.trim(), url, content })) onClose();
+      if (pending || !canSave) return;
+      if (await onSave({ ...draft, title: draft.title.trim(), url, attachment }, usesFile ? file : undefined, resource || undefined)) onClose();
     }}>
       <label>Título<input autoFocus required maxLength={200} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
       <div className="form-grid">
         <label>Curso<select value={draft.courseId} onChange={event => setDraft({ ...draft, courseId: event.target.value })}>
           <option value="">Sin curso</option>{data.courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
         </select></label>
-        <label>Tipo<select value={draft.type} onChange={event => setDraft({ ...draft, type: event.target.value as Resource['type'] })}>{resourceTypes.map(type => <option key={type}>{type}</option>)}</select></label>
+        <label>Tipo<select value={draft.type} onChange={event => {
+          const type = event.target.value as Resource['type'];
+          setDraft({ ...draft, type });
+          setFile(undefined);
+          setSource(type === 'Enlace' || (type === resource?.type && resource.url) ? 'enlace' : 'archivo');
+        }}>{resourceTypes.map(type => <option key={type}>{type}</option>)}</select></label>
       </div>
-      <label>{draft.type === 'Nota' ? 'URL opcional' : 'URL del recurso'}<input type="url" pattern="https?://.+" maxLength={2048} required={draft.type !== 'Nota'} placeholder="https://…" value={draft.url || ''} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>
-      {draft.type === 'Nota' && <label>Contenido<textarea rows={5} maxLength={20000} value={draft.content || ''} onChange={event => setDraft({ ...draft, content: event.target.value })}/></label>}
+      {formats.length > 0 && <label>Guardar como<select value={source} onChange={event => {
+        setSource(event.target.value === 'archivo' ? 'archivo' : 'enlace');
+        setFile(undefined);
+      }}><option value="archivo">Archivo</option><option value="enlace">Enlace</option></select></label>}
+      {usesFile ? <>
+        <label>{attachment ? 'Reemplazar archivo' : 'Archivo'}<input key={draft.type} type="file" accept={formats.join(',')}
+          required={!attachment} aria-invalid={fileError ? true : undefined} aria-describedby="resource-file-help"
+          onChange={event => setFile(event.target.files?.[0])}/></label>
+        <p id="resource-file-help" className="resource-file-help">{formats.join(', ')} · Máx. 50 MB</p>
+        {attachment && <p className="resource-filename">Archivo guardado: {attachment.name}</p>}
+        {fileError && <p className="notice" role="alert">{fileError}</p>}
+      </> : <label>URL del recurso<input type="url" maxLength={2048} required placeholder="https://…" value={draft.url || ''} onChange={event => setDraft({ ...draft, url: event.target.value })}/></label>}
       <label className="check"><input type="checkbox" checked={draft.favorite} onChange={event => setDraft({ ...draft, favorite: event.target.checked })}/> Marcar como favorito</label>
-      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button" disabled={pending || !draft.title.trim() || (draft.type === 'Nota' && !draft.content?.trim() && !draft.url?.trim())}>Guardar recurso</button></div>
+      <div className="actions modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={pending}>Cancelar</button><button type="submit" className="button" disabled={pending || !canSave}>{pending ? 'Guardando…' : 'Guardar recurso'}</button></div>
     </form>
   </Modal>;
 }

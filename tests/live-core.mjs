@@ -108,7 +108,7 @@ async function checkTools(second) {
     { entity: 'task', operation: 'create', course: 'Física Core', fields: { title: 'Informe', due: '2030-12-20' } },
     { entity: 'event', operation: 'create', course: 'Física Core', fields: { title: 'Laboratorio', date: '2030-12-20', time: '10:30', type: 'Clase' } },
     { entity: 'reminder', operation: 'create', target: 'Informe', fields: { remind_at: '2030-12-19T10:30:00-05:00' } },
-    { entity: 'resource', operation: 'create', course: 'Física Core', fields: { title: 'Material', type: 'Nota', content: 'Capítulo seis' } },
+    { entity: 'resource', operation: 'create', course: 'Física Core', fields: { title: 'Material', type: 'Enlace', url: 'https://example.com/material' } },
     { entity: 'study', operation: 'create', fields: { date: '2030-12-20', minutes: 30 } },
   ]);
   await toolBatch(second, [

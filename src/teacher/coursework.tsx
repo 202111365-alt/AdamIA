@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, Empty, Modal, SectionHead } from '../components';
+import { Card, ConfirmRemoval, Empty, Modal, SectionHead } from '../components';
 import { dateKey, formatDate } from '../dates';
 import { gradeTrend } from '../academic/calculations';
 import { postLabels, type ClassPost, type PostKind, type PublicationDraft } from '../academic/shared-coursework';
@@ -12,14 +12,16 @@ type Change = (operation: () => Promise<unknown>, message: string, reloadPortal?
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const formatScore = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
 
-export function StudentAssessmentHistory({ classId, recordId, pending = false, onSaveScore }: {
+export function StudentAssessmentHistory({ classId, recordId, pending = false, onSaveScore, onRemoveScore }: {
   classId: string; recordId: string; pending?: boolean;
   onSaveScore?: (assessmentId: string, recordId: string, score: number) => Promise<boolean>;
+  onRemoveScore?: (assessmentId: string, recordId: string, expectedScore: number) => Promise<boolean>;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof loadClassAssessments>> | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [editingAssessment, setEditingAssessment] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; title: string; score: number } | null>(null);
   useEffect(() => {
     let active = true;
     void loadClassAssessments(classId, recordId).then(result => { if (active) setData(result); })
@@ -61,10 +63,13 @@ export function StudentAssessmentHistory({ classId, recordId, pending = false, o
                 <th scope="row">{assessment.title}<small>{formatDate(assessment.assessed_on)}</small></th>
                 <td>{score === undefined ? 'Pendiente' : `${formatScore.format(score)}/20`}</td>
                 <td>{formatScore.format(assessment.weight)} %</td>
-                {onSaveScore && <td><button type="button" className="text-link" disabled={pending}
+                {onSaveScore && <td><div className="actions"><button type="button" className="text-link" disabled={pending}
                   aria-label={`${score === undefined ? 'Registrar' : 'Cambiar'} nota de ${assessment.title}`} onClick={() => setEditingAssessment(editing ? null : assessment.id)}>
                   {editing ? 'Cancelar' : score === undefined ? 'Registrar nota' : 'Cambiar nota'}
-                </button></td>}
+                </button>{onRemoveScore && score !== undefined && !editing && <button type="button" className="text-link" disabled={pending}
+                  aria-label={`Quitar nota de ${assessment.title}`} onClick={() => setRemoving({ id: assessment.id, title: assessment.title, score: Number(score) })}>
+                  Quitar nota
+                </button>}</div></td>}
               </tr>
               {editing && <tr><td colSpan={onSaveScore ? 4 : 3}>
                 <form className="teacher-grade-editor" onSubmit={event => void submitScore(event, assessment.id)}>
@@ -80,6 +85,14 @@ export function StudentAssessmentHistory({ classId, recordId, pending = false, o
           })}</tbody>
         </table>
       </>}
+    {removing && onRemoveScore && <ConfirmRemoval title="Quitar calificación" onClose={() => setRemoving(null)} pending={pending}
+      onRemove={async () => {
+        if (await onRemoveScore(removing.id, recordId, removing.score)) {
+          setEditingAssessment(null);
+          setRevision(value => value + 1);
+        }
+        setRemoving(null);
+      }}><p>La nota de «{removing.title}» se quitará y la evaluación volverá a estar pendiente.</p></ConfirmRemoval>}
   </Card>;
 }
 

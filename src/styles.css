@@ -163,8 +163,10 @@ input::placeholder,textarea::placeholder {color:var(--subtle)}
 .tile-copy h2 {font-size:21px; overflow-wrap:anywhere}
 .tile-copy p {color:var(--muted); margin-top:5px; font-size:12px}
 .tile-progress,.resource-footer {margin-top:auto}
-.tile-progress > div:first-child,.course-progress > div:first-child {display:flex; justify-content:space-between; gap:8px; margin-bottom:7px; color:var(--muted); font-size:12px}
-.tile-progress strong,.course-progress strong {color:var(--accent-text)}
+.course-performance > div:not(.progress-track),.course-progress > div:first-child,.course-metrics {display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; margin-bottom:5px; color:var(--muted); font-size:12px}
+.course-performance strong {color:var(--accent-text); font-variant-numeric:tabular-nums}
+.course-performance-empty {color:var(--muted); font-size:12px}
+.course-metrics {margin-top:8px; margin-bottom:0}
 .progress-track {overflow:hidden; height:5px; background:var(--border-strong); border-radius:6px}
 .progress-track i {display:block; height:100%; background:var(--accent-text); border-radius:6px}
 .tile-link,.resource-footer {display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:12px; border-top:1px solid var(--border); color:var(--accent-text); font-size:12px; font-weight:650}
@@ -212,6 +214,7 @@ button.count-item:hover,.count-item[aria-pressed='true'] {background:var(--accen
 .task-actions .icon-button {width:37px; height:39px}
 .pagination {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:12px; color:var(--muted); font-size:12px}
 .grade-chart {min-width:0; height:270px; margin-top:17px; overflow:clip}
+.grade-chart-controls {margin-top:12px}
 .grade-course-filters {display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:12px}
 .grade-course-filters label {display:flex; align-items:center; gap:6px; padding-block:5px; font-size:.85rem; cursor:pointer}
 .grade-course-filters input {margin:0}

@@ -13,7 +13,7 @@ type Row<T> = { user_id: string } & T;
 type PreferenceRow = Row<Pick<Profile, 'name' | 'semester' | 'notifications' | 'theme' | 'accent'> & {
   sidebar_pinned: boolean; passing_grade: number;
 } & ChatPreferences>;
-type CourseRow = Row<Omit<Course, 'progress' | 'progressMetric' | 'grade' | 'passingGrade'> & {
+type CourseRow = Row<Omit<Course, 'progress' | 'progressMetric' | 'grade' | 'passingGrade' | 'hasGrades' | 'completedTasks' | 'taskCount'> & {
   passing_grade?: number | null; academic_class_id?: string | null; teacher_record_id?: string | null;
 }>;
 type TaskRow = Row<Omit<Task, 'courseId'> & { course_id: string | null }>;
@@ -119,15 +119,18 @@ export function academicData(user: User, rows: AcademicRows): AppData {
   }));
   const courses = courseRows.map(({ id, name, teacher, color, favorite, description, units, passing_grade, academic_class_id, teacher_record_id }): Course => {
     const courseTasks = tasks.filter(task => task.courseId === id);
-    const results = gradeSummary(grades.filter(grade => grade.courseId === id), 0);
+    const completedTasks = courseTasks.filter(task => task.status === 'Completada').length;
+    const courseGrades = grades.filter(grade => grade.courseId === id);
+    const results = gradeSummary(courseGrades, 0);
     const progressMetric = academic_class_id || teacher_record_id ? 'evaluatedWeight' : 'completedTasks';
     return {
       id, name, teacher, color: courseColor(name) ?? color, favorite, description, units, academicClassId: academic_class_id ?? undefined,
       passingGrade: passing_grade == null ? passing_grade : Number(passing_grade),
       progressMetric,
       progress: progressMetric === 'evaluatedWeight' ? results.weight : courseTasks.length
-        ? Math.round(courseTasks.filter(task => task.status === 'Completada').length * 100 / courseTasks.length) : 0,
-      grade: results.average,
+        ? Math.round(completedTasks * 100 / courseTasks.length) : 0,
+      completedTasks, taskCount: courseTasks.length,
+      grade: results.average, hasGrades: courseGrades.length > 0,
     };
   });
   const minutesByDay = new Map<string, number>();
@@ -163,7 +166,9 @@ export const academicRepository = {
   observeGrades(userId: string, onChange: () => void, onReady: () => void) {
     const filter = `user_id=eq.${userId}`;
     const channel = supabase?.channel(`academic-assignments:${userId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'adam_courses', filter }, onChange)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'adam_courses', filter }, onChange)
+      // A teacher removing a score updates this student's course in the same transaction.
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'adam_courses', filter }, onChange)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'adam_grades', filter }, onChange)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'adam_grades', filter }, onChange)
       .subscribe(status => { if (status === 'SUBSCRIBED') onReady(); });

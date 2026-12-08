@@ -11,7 +11,9 @@ import { formatDate } from './dates';
 import { useAppearance } from './appearance';
 import { useAcademicAlerts } from './academic/alerts';
 import { normalizeProfileName } from './academic/profile-name';
+import { performancePercent } from './academic/calculations';
 import { useAuth } from './auth/session';
+import type { Course } from './types';
 import { BrandMark } from './brand';
 
 export { BrandMark } from './brand';
@@ -291,6 +293,18 @@ export function SectionHead({ icon: Icon, title, detail, action }: { icon?: Luci
 export function ProgressBar({ value, label = 'Avance', color }: { value: number; label?: string; color?: string }) {
   const percentage = Math.max(0, Math.min(100, value));
   return <div className="progress-track" role="progressbar" aria-label={label} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percentage}%`, backgroundColor: color }}/></div>;
+}
+
+const courseNumber = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
+
+export function CoursePerformance({ course }: { course: Pick<Course, 'name' | 'grade' | 'hasGrades' | 'color'> }) {
+  if (course.grade === null) return <p className="course-performance-empty">{course.hasGrades ? 'Sin calificaciones ponderadas' : 'Sin calificaciones'}</p>;
+  const performance = performancePercent(course.grade);
+  return <div className="course-performance">
+    <div><span>Promedio ponderado</span><strong>{courseNumber.format(course.grade)}/20</strong></div>
+    <div><span>Rendimiento</span><strong>{courseNumber.format(performance)} %</strong></div>
+    <ProgressBar value={performance} label={`Rendimiento de ${course.name}`} color={course.color}/>
+  </div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {

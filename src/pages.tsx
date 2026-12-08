@@ -6,7 +6,7 @@ import {
   Link2, Pencil, Plus, Search, Settings2, Shield, Sparkles, Star, Trash2, Video,
 } from 'lucide-react';
 
-import { Card, ConfirmRemoval, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
+import { Card, ConfirmRemoval, CountStrip, CoursePerformance, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
 import { addDays, dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
 import { courseProgressLabels } from './academic/calculations';
@@ -55,7 +55,13 @@ export function Courses() {
     {courses.length ? <div className={grid ? 'collection course-grid' : 'collection course-grid list-view'}>{courses.map(course => <Link className="card course-tile" key={course.id} to={`/cursos/${course.id}`}>
       <div className="tile-top"><span className="course-symbol" style={{ color: course.color }}><BookOpen size={22}/></span>{course.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
       <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
-      <div className="tile-progress"><div><span>{courseProgressLabels[course.progressMetric]}</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name} color={course.color}/></div>
+      <div className="tile-progress">
+        <CoursePerformance course={course}/>
+        <div className="course-metrics">
+          {course.progressMetric === 'evaluatedWeight' && <span>Peso evaluado {course.progress} %</span>}
+          <span>{course.taskCount ? `Tareas personales ${course.completedTasks}/${course.taskCount}` : 'Sin tareas personales'}</span>
+        </div>
+      </div>
       <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
     </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Aún no tienes cursos asignados.'}</Empty></Card>}
   </div>;

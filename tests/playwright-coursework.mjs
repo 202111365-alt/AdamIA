@@ -33,6 +33,15 @@ export default async function checkCoursework(browser, app) {
     title: 'Control de grafos', score: 3, weight: 99.5, assessed_on: '2026-12-05' },
   { id: mathCourseId, user_id: studentId, course_id: mathCourseId,
     title: 'Nota histórica del docente', score: 11, weight: 0, assessed_on: '2026-12-05' });
+  const studentCourses = [
+    { id: courseId, academic_class_id: classId, name: className },
+    { id: mathCourseId, academic_class_id: mathClassId, name: 'Matemática Discreta' },
+    ...['Arquitectura y Evolución de Software', 'Diseño de Software', 'Fundamentos de la Nube'].map(name => ({
+      id: crypto.randomUUID(), academic_class_id: crypto.randomUUID(), name,
+    })),
+  ].map(course => ({ ...course, user_id: studentId, teacher: teacher.email, units: [], favorite: false, description: '' }));
+  for (const [index, score] of [[2, 15], [3, 0]]) grades.push({ id: crypto.randomUUID(), user_id: studentId,
+    course_id: studentCourses[index].id, title: 'Control QA', score, weight: 40, assessed_on: '2026-11-23' });
   const records = [{ id: enrollmentId, teacher_id: teacherId, academic_class_id: classId, course: className,
     name: 'Alumno QA', email: student.email, grade: 17.5, sessions: 8, absences: 2, late: 1 },
   { id: crypto.randomUUID(), teacher_id: teacherId, academic_class_id: null, course: 'Taller de Proyectos 2',
@@ -47,7 +56,12 @@ export default async function checkCoursework(browser, app) {
     created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
   let rules = { min_grade: 11, absence_percent: 25, late_limit: 3 };
   const teacherCapabilities = { available: true, privateInput: true };
-  let notifyGrade;
+  let notifyChange;
+  function updateRosterAverage() {
+    const evaluated = grades.filter(item => item.course_id === courseId);
+    records[0].grade = evaluated.length
+      ? evaluated.reduce((sum, item) => sum + item.score * item.weight, 0) / evaluated.reduce((sum, item) => sum + item.weight, 0) : null;
+  }
 
   async function signIn(person, path) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 880 } });
@@ -64,12 +78,13 @@ export default async function checkCoursework(browser, app) {
         const filters = body.config.postgres_changes.map((filter, index) => ({ ...filter, id: index + 1 }));
         socket.send(JSON.stringify([join, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: filters } }]));
         if (person.id === studentId) {
-          const binding = filters.find(filter => filter.table === 'adam_grades' && filter.event === 'INSERT');
-          assert.equal(binding.filter, `user_id=eq.${studentId}`);
-          notifyGrade = newGrade => socket.send(JSON.stringify([join, null, topic, 'postgres_changes', {
-            ids: [binding.id], data: { schema: 'public', table: 'adam_grades', type: 'INSERT',
-              commit_timestamp: new Date().toISOString(), columns: [], record: newGrade, errors: null },
-          }]));
+          notifyChange = (table, type, record) => {
+            const binding = filters.find(filter => filter.table === table && filter.event === type);
+            assert.equal(binding.filter, `user_id=eq.${studentId}`);
+            socket.send(JSON.stringify([join, null, topic, 'postgres_changes', {
+              ids: [binding.id], data: { schema: 'public', table, type, commit_timestamp: new Date().toISOString(), columns: [], record, errors: null },
+            }]));
+          };
         }
       });
     });
@@ -131,10 +146,7 @@ export default async function checkCoursework(browser, app) {
       if (table === 'adam_classes') return read([{ id: classId, name: className }]);
       if (table === 'adam_preferences') return read([{ name: 'Alumno QA', theme: 'light', notifications: true,
         passing_grade: 11, chat_academic: true, chat_consent: true }]);
-      if (table === 'adam_courses') return read(belongsToTeacher ? [] : [{ id: courseId, user_id: studentId, academic_class_id: classId,
-        name: className, teacher: teacher.email, units: [], favorite: false, description: '' },
-      { id: mathCourseId, user_id: studentId, academic_class_id: mathClassId, name: 'Matemática Discreta',
-        teacher: teacher.email, units: [], favorite: false, description: '' }]);
+      if (table === 'adam_courses') return read(belongsToTeacher ? [] : studentCourses);
       if (table === 'adam_attendance_for_student') return read([{ course_id: courseId, sessions: 8, absences: 2, late: 1 }]);
       if (table === 'adam_student_recommendations') {
         assert.equal(belongsToTeacher, true);
@@ -175,11 +187,23 @@ export default async function checkCoursework(browser, app) {
         const { requested_assessment, requested_record, requested_score } = req.postDataJSON();
         assert.equal(requested_assessment, pendingAssessment.id);
         assert.equal(requested_record, enrollmentId);
-        grades.push({ id: crypto.randomUUID(), user_id: studentId, course_id: courseId, assessment_id: pendingAssessment.id,
+        const existing = grades.find(grade => grade.assessment_id === requested_assessment);
+        if (existing) existing.score = requested_score;
+        else grades.push({ id: crypto.randomUUID(), user_id: studentId, course_id: courseId, assessment_id: pendingAssessment.id,
           title: pendingAssessment.title, score: requested_score, weight: pendingAssessment.weight, assessed_on: pendingAssessment.assessed_on });
-        const evaluated = grades.filter(item => item.course_id === courseId);
-        records[0].grade = evaluated.reduce((sum, item) => sum + item.score * item.weight, 0) / evaluated.reduce((sum, item) => sum + item.weight, 0);
+        updateRosterAverage();
         return read(grades.at(-1).id);
+      }
+      if (table === 'adam_remove_assessment_score') {
+        assert.equal(person.id, teacherId);
+        const { requested_assessment, requested_record, expected_score } = req.postDataJSON();
+        assert.equal(requested_record, enrollmentId);
+        const index = grades.findIndex(grade => grade.assessment_id === requested_assessment);
+        assert.ok(index >= 0);
+        assert.equal(grades[index].score, expected_score);
+        grades.splice(index, 1);
+        updateRosterAverage();
+        return read(true);
       }
       if (table === 'adam_grades') return read(belongsToTeacher ? [] : grades);
       return read([]);
@@ -305,18 +329,32 @@ export default async function checkCoursework(browser, app) {
     }
     await alum.setViewportSize({ width: 1440, height: 880 });
     await alum.getByRole('link', { name: 'Mis cursos', exact: true }).first().click();
-    const courseProgress = alum.getByRole('progressbar', { name: className, exact: true });
+    const courseProgress = alum.getByRole('progressbar', { name: `Rendimiento de ${className}`, exact: true });
     await courseProgress.waitFor();
-    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '80');
-    await alum.locator('.course-tile').filter({ hasText: className }).getByText('Peso evaluado', { exact: true }).waitFor();
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '87.5');
+    const tiles = alum.locator('.course-tile');
+    assert.equal(await tiles.count(), 5);
+    const colors = await tiles.locator('.course-symbol').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
+    assert.equal(new Set(colors).size, 5);
+    const projectsTile = tiles.filter({ hasText: className });
+    await projectsTile.getByText('17.5/20', { exact: true }).waitFor();
+    await projectsTile.getByText('Peso evaluado 80 %', { exact: true }).waitFor();
+    await projectsTile.getByText('Sin tareas personales', { exact: true }).waitFor();
+    await tiles.filter({ hasText: 'Diseño de Software' }).getByText('0/20', { exact: true }).waitFor();
+    assert.equal(await alum.getByRole('progressbar', { name: 'Rendimiento de Diseño de Software', exact: true }).getAttribute('aria-valuenow'), '0');
+    await tiles.filter({ hasText: 'Fundamentos de la Nube' }).getByText('Sin calificaciones', { exact: true }).waitFor();
+    assert.equal(await alum.getByRole('progressbar', { name: 'Rendimiento de Fundamentos de la Nube', exact: true }).count(), 0);
     await alum.getByRole('link', { name: 'Mi progreso', exact: true }).first().click();
     await courseProgress.waitFor();
-    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '80');
-    const mathProgress = alum.getByRole('progressbar', { name: 'Matemática Discreta', exact: true });
-    assert.equal(await mathProgress.getAttribute('aria-valuenow'), '99.5');
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '87.5');
+    const mathProgress = alum.getByRole('progressbar', { name: 'Rendimiento de Matemática Discreta', exact: true });
+    assert.equal(await mathProgress.getAttribute('aria-valuenow'), '15');
+    const coursePicker = alum.getByLabel('Curso del gráfico');
+    const measure = alum.getByLabel('Datos del gráfico');
+    assert.equal(await coursePicker.inputValue(), '');
     const mathFilter = alum.getByRole('checkbox', { name: 'Matemática Discreta', exact: true });
-    await mathFilter.click();
-    await alum.waitForURL(url => url.searchParams.getAll('oculto').includes(mathCourseId));
+    await coursePicker.selectOption(courseId);
+    await alum.waitForURL(url => url.searchParams.get('curso') === courseId);
     const progressRow = alum.locator('.course-progress').filter({ hasText: className });
     await progressRow.getByText('Peso evaluado', { exact: false }).waitFor();
     const progressUrl = alum.url();
@@ -342,6 +380,12 @@ export default async function checkCoursework(browser, app) {
       await tooltip.getByText(dates[index], { exact: true }).waitFor();
       await tooltip.getByText(String(score), { exact: true }).waitFor();
     }
+    await measure.selectOption('average');
+    await alum.waitForURL(url => url.searchParams.get('serie') === 'promedio');
+    await plotted.nth(3).hover();
+    await tooltip.getByText('17.5', { exact: true }).waitFor();
+    await measure.selectOption('scores');
+    await alum.waitForURL(url => !url.searchParams.has('serie'));
     await doc.goto(app + activities);
     await doc.getByRole('heading', { name: 'Publicaciones del curso' }).waitFor();
     await doc.getByRole('button', { name: 'Nueva publicación' }).click();
@@ -371,16 +415,17 @@ export default async function checkCoursework(browser, app) {
     await doc.getByLabel('Nota sobre 20').fill('0');
     await doc.getByRole('button', { name: 'Guardar calificación' }).click();
     await doc.getByText('Calificación guardada.', { exact: true }).waitFor();
-    assert.equal(typeof notifyGrade, 'function');
-    notifyGrade(grades.at(-1));
+    assert.equal(typeof notifyChange, 'function');
+    notifyChange('adam_grades', 'INSERT', grades.at(-1));
     await plotted.nth(4).waitFor();
     assert.equal(await plotted.count(), 5);
     assert.deepEqual(await chartDates.allTextContents(), [...dates, '13 dic']);
     await plotted.nth(4).hover();
     await tooltip.getByText('0', { exact: true }).waitFor();
-    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '100');
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '70');
+    await progressRow.getByText('Peso evaluado 100 %', { exact: true }).waitFor();
     await mathFilter.click();
-    await alum.waitForURL(url => !url.searchParams.getAll('oculto').includes(mathCourseId));
+    await alum.waitForURL(url => !url.searchParams.has('curso') && url.searchParams.getAll('oculto').length === 3);
     await plotted.nth(6).waitFor();
     assert.equal(await plotted.count(), 7);
     for (const width of [1440, 768, 390]) {
@@ -391,7 +436,7 @@ export default async function checkCoursework(browser, app) {
     await alum.setViewportSize({ width: 1440, height: 880 });
     await alum.getByRole('link', { name: 'Mis cursos', exact: true }).first().click();
     await courseProgress.waitFor();
-    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '100');
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '70');
     await alum.goto(app + `/notas?curso=${courseId}`);
     const savedRow = alum.getByRole('row', { name: /Caso de planificación/ });
     await savedRow.getByText('0/20', { exact: true }).waitFor();
@@ -403,6 +448,30 @@ export default async function checkCoursework(browser, app) {
     await teacherGrade.getByText('0/20', { exact: true }).waitFor();
     await teacherGrade.getByText('13 dic', { exact: true }).waitFor();
     await doc.getByText('14 / 20', { exact: true }).waitFor();
+    await alum.goto(app + `/progreso?curso=${courseId}&serie=promedio`);
+    await courseProgress.waitFor();
+    await teacherGrade.getByRole('button', { name: /Cambiar nota de/ }).click();
+    await doc.getByLabel('Nueva nota (0–20)').fill('20');
+    await doc.getByRole('button', { name: 'Guardar nota', exact: true }).click();
+    await teacherGrade.getByText('20/20', { exact: true }).waitFor();
+    notifyChange('adam_grades', 'UPDATE', grades.at(-1));
+    await progressRow.getByText('18/20', { exact: true }).waitFor();
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '90');
+    await plotted.nth(4).hover();
+    await tooltip.getByText('18', { exact: true }).waitFor();
+    await teacherGrade.getByRole('button', { name: /Quitar nota de/ }).click();
+    const removal = doc.getByRole('dialog', { name: 'Quitar calificación' });
+    await removal.getByRole('button', { name: 'Cancelar' }).click();
+    await teacherGrade.getByText('20/20', { exact: true }).waitFor();
+    await teacherGrade.getByRole('button', { name: /Quitar nota de/ }).click();
+    await removal.getByRole('button', { name: 'Quitar calificación', exact: true }).click();
+    await teacherGrade.getByText('Pendiente', { exact: true }).waitFor();
+    notifyChange('adam_courses', 'UPDATE', studentCourses[0]);
+    await progressRow.getByText('17.5/20', { exact: true }).waitFor();
+    assert.equal(await courseProgress.getAttribute('aria-valuenow'), '87.5');
+    assert.deepEqual(await chartDates.allTextContents(), dates);
+    await alum.goto(app + `/notas?curso=${courseId}`);
+    await savedRow.getByText('Pendiente', { exact: true }).waitFor();
     await doc.goto(app + activities);
     const recommendationForm = doc.locator('.card').filter({
       has: doc.getByRole('heading', { name: 'Recomendación privada', exact: true }),

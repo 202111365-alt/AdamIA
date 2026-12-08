@@ -12,7 +12,7 @@ import { useTeacherTheme, type TeacherTheme } from './theme';
 import { AccentInput, accentTokens } from '../appearance';
 import TeacherAssistant, { type TeacherAssistantMessage } from './assistant';
 import { CourseActivities, StudentAssessmentHistory } from './coursework';
-import { saveScore } from './coursework-repository';
+import { removeScore, saveScore } from './coursework-repository';
 import { courseColor } from '../academic/course-colors';
 import './teacher.css';
 
@@ -76,7 +76,8 @@ export default function TeacherPortal({ user }: { user: User }) {
       const code = typeof reason === 'object' && reason && 'code' in reason ? reason.code : '';
       setError(saved ? 'El cambio se guardó, pero no se pudo actualizar la vista. Pulsa Actualizar.'
         : code === '23505' ? 'Este correo ya está registrado en ese curso. Edita el registro existente.'
-        : reason instanceof Error ? reason.message : 'No se pudo guardar. Revisa la conexión y tus permisos docentes.');
+        : reason instanceof Error || (code === '22023' && typeof reason === 'object' && reason && 'message' in reason)
+          ? String(reason.message) : 'No se pudo guardar. Revisa la conexión y tus permisos docentes.');
       return saved;
     } finally { busy.current = false; setPending(false); }
   }
@@ -162,7 +163,8 @@ export default function TeacherPortal({ user }: { user: User }) {
           <Route path="cursos/:courseKey/alertas" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh} section="alertas"/>}/>
           <Route path="cursos/:courseKey/seguimiento" element={<CourseStudents data={activeData} root={root} pending={pending} onSave={saveRecord} refresh={refresh} section="seguimiento"/>}/>
           <Route path="cursos/:courseKey/estudiantes/:id" element={<StudentDetail data={data} root={root} pending={pending} onSave={saveRecord}
-            onSaveScore={(assessmentId, recordId, score) => mutate(async () => { await saveScore(assessmentId, recordId, score); })} onFollowup={saveFollowup}/>}/>
+            onSaveScore={(assessmentId, recordId, score) => mutate(async () => { await saveScore(assessmentId, recordId, score); })}
+            onRemoveScore={(assessmentId, recordId, score) => mutate(async () => { await removeScore(assessmentId, recordId, score); })} onFollowup={saveFollowup}/>}/>
           <Route path="estudiantes" element={<Navigate to={root + '/cursos'} replace/>}/>
           <Route path="estudiantes/:id" element={<LegacyStudentLink data={data} root={root}/>}/>
           <Route path="alertas" element={<Alerts data={selectedData} root={root}/>}/>
@@ -353,8 +355,8 @@ function Alerts({ data, root }: { data: TeacherData; root: string }) {
 
 type SaveFollowup = (alert: TeacherAlert, comment: string, action: string, due: string | null, status: CaseStatus) => Promise<boolean>;
 type SaveAssessmentScore = (assessmentId: string, recordId: string, score: number) => Promise<boolean>;
-function StudentDetail({ data, root, pending, onSave, onSaveScore, onFollowup }: {
-  data: TeacherData; root: string; pending: boolean; onSave: SaveRecord; onSaveScore: SaveAssessmentScore; onFollowup: SaveFollowup;
+function StudentDetail({ data, root, pending, onSave, onSaveScore, onRemoveScore, onFollowup }: {
+  data: TeacherData; root: string; pending: boolean; onSave: SaveRecord; onSaveScore: SaveAssessmentScore; onRemoveScore: SaveAssessmentScore; onFollowup: SaveFollowup;
 }) {
   const { id, courseKey: requestedCourse } = useParams();
   const record = data.records.find(row => row.id === id);
@@ -376,7 +378,7 @@ function StudentDetail({ data, root, pending, onSave, onSaveScore, onFollowup }:
     {editing && <RecordForm key={record.id} record={record} pending={pending} onSave={onSave} onCancel={() => setEditing(false)}/>}
     <div className="teacher-detail-metrics">{[['Nota actual', record.grade === null ? 'Sin evaluar' : `${record.grade} / 20`], ['Faltas', `${record.absences} de ${record.sessions} clases`], ['Tardanzas', record.late], ['Asistencia puntual', `${Math.max(0, record.sessions - record.absences - record.late)} clases`]].map(([label, value]) => <div className="card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
     {record.academic_class_id && <StudentAssessmentHistory key={record.id} classId={record.academic_class_id} recordId={record.id}
-      pending={pending} onSaveScore={onSaveScore}/>}
+      pending={pending} onSaveScore={onSaveScore} onRemoveScore={onRemoveScore}/>}
     <section className="card teacher-analysis"><div><span className="teacher-eyebrow">ANÁLISIS ACTUAL</span><h2>Señales que orientan tu apoyo</h2><p>Actualizado: {dateTime(record.updated_at)}</p></div><RiskBadge level={risk.level}/>
       <ul>{risk.reasons.length ? risk.reasons.map(reason => <li key={reason}>{reason}</li>) : <li>No se detectaron señales con los datos disponibles.{record.grade === null && ' Todavía no se ha registrado una nota.'}</li>}</ul>
       {alert && <div className="teacher-analysis-status">Estado de atención <StatusBadge status={alert.status}/>{alert.status === 'resuelto' && risk.level !== 'bajo' && <p>El docente cerró el caso; los indicadores académicos todavía muestran riesgo.</p>}</div>}

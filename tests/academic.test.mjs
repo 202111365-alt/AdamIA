@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { finiteAverage, gradeSummary, gradeTrend, projectedGrade, replaceEvaluation } from '../src/academic/calculations.ts';
+import { finiteAverage, gradeChart, gradeSummary, gradeTrend, performancePercent, projectedGrade, replaceEvaluation } from '../src/academic/calculations.ts';
 import { isInstitutionalEmail, isPublicSupabaseKey, safeReturnPath } from '../src/auth/domain.ts';
 import { normalizeProfileName } from '../src/academic/profile-name.ts';
 
@@ -37,6 +37,27 @@ test('distingue una calificación de cero de la ausencia de evaluaciones', () =>
   assert.equal(gradeSummary([], 11).average, null);
   assert.equal(finiteAverage([null, 0, 16]), 8);
   assert.equal(gradeSummary([{ score: 0, weight: 100 }], 11).final, 0);
+});
+
+test('el gráfico conserva notas del mismo día y acumula pesos por curso de forma independiente', () => {
+  const grades = [
+    { courseId: 'proyectos', assessedOn: '2026-11-23', score: 20, weight: 30 },
+    { courseId: 'proyectos', assessedOn: '2026-11-13', score: 10, weight: 10 },
+    { courseId: 'matematica', assessedOn: '2026-11-13', score: 18, weight: 0 },
+    { courseId: 'matematica', assessedOn: '2026-11-23', score: 0, weight: 20 },
+    { courseId: 'proyectos', assessedOn: '2026-11-23', score: 15, weight: 10 },
+  ];
+  const scores = gradeChart(grades, 'scores');
+  assert.deepEqual(scores.map(point => point.key), ['2026-11-13', '2026-11-23', '2026-11-23:1']);
+  assert.equal(scores[0].gradesByCourse.get('matematica'), 18);
+  assert.equal(scores[2].gradesByCourse.get('proyectos'), 15);
+  const average = gradeChart(grades, 'average');
+  assert.equal(average[0].gradesByCourse.has('matematica'), false);
+  assert.equal(average[1].gradesByCourse.get('matematica'), 0);
+  const projects = gradeSummary(grades.filter(grade => grade.courseId === 'proyectos'), 11);
+  assert.equal(average[1].gradesByCourse.get('proyectos'), projects.average);
+  assert.equal(performancePercent(projects.average), 85);
+  assert.equal(performancePercent(17.5), 87.5);
 });
 
 test('calcula una meta con pesos parciales y fraccionarios', () => {

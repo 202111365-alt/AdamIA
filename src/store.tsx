@@ -60,6 +60,8 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     const onFocus = () => { if (!operations.current) void refresh(); };
     window.addEventListener('focus', onFocus);
     const syncGrades = () => { if (rows.current) void refresh(['courses', 'grades']); };
+    const onVisibility = () => { if (!document.hidden && !operations.current) syncGrades(); };
+    document.addEventListener('visibilitychange', onVisibility);
     const timer = window.setInterval(syncGrades, 30000);
     const syncClasswork = window.setInterval(() => {
       if (rows.current?.courses.some(course => course.academic_class_id) && !operations.current && !document.hidden) {
@@ -74,6 +76,7 @@ export function DataProvider({ children, user }: { children: ReactNode; user: Us
     const unsubscribeGrades = academicRepository.observeGrades(user.id, onAcademicChange, syncGrades);
     return () => {
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
       window.clearInterval(syncClasswork);
       window.clearTimeout(scheduled);

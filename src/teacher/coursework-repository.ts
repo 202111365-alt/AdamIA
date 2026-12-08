@@ -55,6 +55,12 @@ export function saveScore(assessment: string, record: string, score: number) {
   return readResult(db().rpc('adam_save_assessment_score', { requested_assessment: assessment, requested_record: record, requested_score: score }));
 }
 
+export function removeScore(assessment: string, record: string, expectedScore: number) {
+  return readResult(db().rpc('adam_remove_assessment_score', {
+    requested_assessment: assessment, requested_record: record, expected_score: expectedScore,
+  }));
+}
+
 export function shareRecommendation(recordId: string, advice: string) {
   return readResult(db().from('adam_student_recommendations').insert({ record_id: recordId, advice }));
 }

@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-12-06T22:14:34.963Z",
         "reason": "Codex: Inter alojada localmente desde d1c1b145 para los encabezados y atajos del portal. Las capturas de la interfaz mantuvieron la legibilidad en tres tamaños."
+      },
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "files": [
+          "src/styles.css"
+        ],
+        "createdAt": "2026-12-08T17:23:12.774Z",
+        "reason": "Codex: la declaracion de fuente existe desde d1c1b145 y ninguna regla ni componente de AdamIA la aplica. El aviso no corresponde a la tipografia renderizada."
       }
     ]
   }

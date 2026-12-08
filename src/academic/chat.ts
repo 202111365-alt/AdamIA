@@ -84,7 +84,8 @@ export async function requestChat(messageId: string, courseId: string | undefine
   if (result?.error?.context instanceof Response) {
     const { status } = result.error.context;
     const payload = await result.error.context.json().catch(() => null);
-    return { message: typeof payload?.error === 'string' ? payload.error.slice(0, 260) : fallback, status };
+    const message = status === 429 ? 'Alcanzaste el límite de consultas. Tu pregunta quedó guardada. Vuelve a intentarlo más tarde.' : fallback;
+    return { message: typeof payload?.error === 'string' ? payload.error.slice(0, 260) : message, status };
   }
   return { message: fallback, status: 0 };
 }

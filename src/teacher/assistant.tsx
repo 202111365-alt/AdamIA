@@ -9,7 +9,7 @@ export type TeacherAssistantMessage = {
   id: string; role: 'user' | 'assistant'; text: string; mode: 'analysis' | 'model'; recordIds: string[]; context: string; scopeKey: string; scope?: TeacherScope; createdAt: string;
 };
 type Props = { data: TeacherData; root: string; messages: TeacherAssistantMessage[]; setMessages: Dispatch<SetStateAction<TeacherAssistantMessage[]>> };
-const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade', 'top-students']);
+const directAnswers = new Set(['course-list', 'roster', 'highest-grade', 'lowest-grade', 'low-grade', 'top-students']);
 
 export default function TeacherAssistant({ data, root, messages, setMessages }: Props) {
   const [draft, setDraft] = useState('');
@@ -108,12 +108,14 @@ export default function TeacherAssistant({ data, root, messages, setMessages }: 
       }
     } catch (reason) {
       if (controller.signal.aborted) return;
+      const problem = reason instanceof Error ? reason.message : 'No se pudo responder a la consulta.';
       if (useMode === 'model' && local.intent !== 'help' && local.intent !== 'clarify') {
         appendReply(local.text, local.recordIds, 'analysis');
+        setError(problem);
         return;
       }
       setMessages(previous => previous.filter(turn => turn.id !== userMessage.id));
-      setError(reason instanceof Error ? reason.message : 'No se pudo responder a la consulta.');
+      setError(problem);
       setDraft(question);
     } finally { if (!controller.signal.aborted) { setPending(false); busy.current = false; } }
   }

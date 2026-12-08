@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Bell, BookOpen, ChartNoAxesCombined, Check,
   CircleCheck, ClipboardCheck, ExternalLink, FileText, Grid2X2, Library, List,
@@ -9,6 +9,7 @@ import {
 import { Card, ConfirmRemoval, CountStrip, Empty, Modal, ProgressBar, SectionHead, Title } from './components';
 import { addDays, dateKey, formatDate } from './dates';
 import { AccentSetting } from './appearance';
+import { courseProgressLabels } from './academic/calculations';
 import { ReminderEditor } from './academic/reminders';
 import { normalizeProfileName } from './academic/profile-name';
 import { InstallApp } from './pwa';
@@ -54,7 +55,7 @@ export function Courses() {
     {courses.length ? <div className={grid ? 'collection course-grid' : 'collection course-grid list-view'}>{courses.map(course => <Link className="card course-tile" key={course.id} to={`/cursos/${course.id}`}>
       <div className="tile-top"><span className="course-symbol" style={{ color: course.color }}><BookOpen size={22}/></span>{course.favorite && <Star className="favorite" size={17} aria-label="Favorito"/>}</div>
       <div className="tile-copy"><h2>{course.name}</h2><p>{course.teacher}</p></div>
-      <div className="tile-progress"><div><span>Avance</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name} color={course.color}/></div>
+      <div className="tile-progress"><div><span>{courseProgressLabels[course.progressMetric]}</span><strong>{course.progress}%</strong></div><ProgressBar value={course.progress} label={course.name} color={course.color}/></div>
       <span className="tile-link">Ver curso <ArrowUpRight size={17}/></span>
     </Link>)}</div> : <Card><Empty>{data.courses.length ? 'No hay cursos que coincidan con tu búsqueda.' : 'Aún no tienes cursos asignados.'}</Empty></Card>}
   </div>;
@@ -62,6 +63,8 @@ export function Courses() {
 
 export function CourseDetail() {
   const { id } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { data, toggleCourseFavorite, pending } = useData();
   const course = data.courses.find(item => item.id === id);
   if (!course) return <div className="flow"><Title title="Curso no encontrado" sub="El curso solicitado no está disponible."/><Link className="text-link" to="/cursos"><ArrowLeft size={16}/> Volver a cursos</Link></div>;
@@ -75,11 +78,13 @@ export function CourseDetail() {
   const recommendations = (data.recommendations ?? []).filter(row => row.course_id === course.id);
 
   return <div className="flow">
-    <div className="section-head"><Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>
+    <div className="section-head">{location.state?.fromProgress === true
+      ? <button type="button" className="text-link back-link" onClick={() => navigate(-1)}><ArrowLeft size={16}/> Volver a Mi progreso</button>
+      : <Link to="/cursos" className="text-link back-link"><ArrowLeft size={16}/> Mis cursos</Link>}
       <button className="button secondary" disabled={pending} aria-pressed={course.favorite} onClick={() => void toggleCourseFavorite(course.id, !course.favorite)}><Star size={16}/> Favorito</button></div>
     <section className="course-banner">
       <div><span className="course-symbol" style={{ color: course.color }}><BookOpen size={23}/></span><h1>{course.name}</h1><p>{course.description}</p><small>{[course.teacher, data.profile.semester].filter(Boolean).join(' · ')}</small></div>
-      <div className="course-score"><strong>{course.progress}%</strong><span>{course.academicClassId ? 'del peso evaluado' : 'del curso completado'}</span><ProgressBar value={course.progress} color={course.color}/></div>
+      <div className="course-score"><strong>{course.progress}%</strong><span>{courseProgressLabels[course.progressMetric]}</span><ProgressBar value={course.progress} color={course.color}/></div>
     </section>
     <div className="split">
       <Card><SectionHead icon={BookOpen} title="Temas y unidades"/>{course.units.length ? course.units.map((unit, index) => <div className="row unit-row" key={`${index}-${unit}`}><span className="unit-number">{index + 1}</span><strong>{unit}</strong></div>) : <Empty>Aún no hay unidades.</Empty>}</Card>

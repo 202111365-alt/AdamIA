@@ -19,8 +19,12 @@ async function invoke<T>(method: 'GET' | 'POST', body?: unknown, signal?: AbortS
   }
   const result = await supabase.functions.invoke<T>('adam-teacher-chat', { method, body: body as Record<string, unknown> | undefined, signal: limited });
   if (result.error) {
-    const details = result.error.context instanceof Response ? await result.error.context.json().catch(() => null) : null;
-    throw new Error(typeof details?.error === 'string' ? details.error.slice(0, 300) : 'El servicio docente no devolvió una respuesta. Intenta enviar la consulta de nuevo.');
+    const response = result.error.context instanceof Response ? result.error.context : null;
+    const details = await response?.json().catch(() => null);
+    const fallback = response?.status === 429
+      ? 'Alcanzaste el límite del asistente docente. Puedes continuar con el análisis de datos.'
+      : 'El servicio docente no devolvió una respuesta. Intenta enviar la consulta de nuevo.';
+    throw new Error(typeof details?.error === 'string' ? details.error.slice(0, 300) : fallback);
   }
   if (!result.data) throw new Error('La IA no entregó una respuesta.');
   return result.data;

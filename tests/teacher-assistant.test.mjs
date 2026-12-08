@@ -56,6 +56,19 @@ test('contexto por curso y estudiante no mezcla fichas ni comentarios, incluido 
   assert.equal(evidence.students.find(row => row.id === ids[1]).grade, null);
 });
 
+test('el docente obtiene todas las notas bajo su umbral dentro del curso seleccionado', () => {
+  const data = sample();
+  const question = '¿Qué estudiantes tienen notas bajas?';
+  const scoped = teacherDataAnswer(data, question, { course: 'Cálculo II' });
+  assert.equal(scoped.intent, 'low-grade');
+  assert.deepEqual(scoped.recordIds, [ids[0]]);
+  assert.match(scoped.text, /mínimo configurado.*Lucía/s);
+  assert.doesNotMatch(scoped.text, /Mateo|Camila/);
+  const statistics = teacherDataAnswer(data, question, { course: 'Estadística' });
+  assert.deepEqual(statistics.recordIds, [ids[2]]);
+  assert.match(statistics.text, /0\/20/);
+});
+
 test('el mejor rendimiento usa notas del padrón y explica el cálculo, el alcance y los empates', () => {
   const data = sample();
   const byCourse = teacherDataAnswer(data, '¿Quién es el mejor estudiante de Cálculo II? ¿De dónde sale la nota?');

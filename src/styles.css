@@ -216,9 +216,9 @@ button.count-item:hover,.count-item[aria-pressed='true'] {background:var(--accen
 .grade-course-filters label {display:flex; align-items:center; gap:6px; padding-block:5px; font-size:.85rem; cursor:pointer}
 .grade-course-filters input {margin:0}
 .grade-course-color {width:10px; height:10px; border-radius:50%; flex:none}
-.course-progress {margin-top:12px}
+.course-progress {display:block; margin-top:12px; padding-block:4px; border-radius:4px}
 .course-progress + .course-progress {margin-top:18px}
-.course-progress a:hover {color:var(--accent-text)}
+.course-progress:hover .course-progress-name,.course-progress:focus-visible .course-progress-name {color:var(--accent-text); text-decoration:underline}
 .study-list {padding-left:20px; margin:12px 0 17px; color:var(--muted)}
 .study-list li + li {margin-top:6px}
 .study-list li::marker {color:var(--accent-text)}

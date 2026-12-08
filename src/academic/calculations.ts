@@ -1,5 +1,10 @@
 export interface WeightedGrade { score: number; weight: number }
 
+export const courseProgressLabels = {
+  evaluatedWeight: 'Peso evaluado',
+  completedTasks: 'Tareas completadas',
+} as const;
+
 export function weightedProgress(contribution: number, weight: number, target: number) {
   const remaining = Math.max(0, 10000 - Math.round(weight * 100)) / 100;
   return {

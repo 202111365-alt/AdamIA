@@ -125,12 +125,23 @@ export function teacherDataAnswer(data: TeacherData, question: string, scope: Te
   const wantsPlan = /plan|recom|apoy|ayud|estrateg|tutoria/.test(text);
   const wantsTrend = /\b(?:evolucion (?:de (?:las? |los? )?|del )?(?:nota|rendimiento|asistencia)\w*|mejoraron?|empeoraron?|mejorado|empeorado|esta(?:n)? (?:mejorando|empeorando)|antes|semana pasada)\b/.test(text);
   const wantsFollowup = /seguimiento|revision|pendiente|compromiso/.test(text);
-  const groupQuestion = /\b(?:estudiantes|alumnos|grupo)\b/.test(text);
+  const groupQuestion = /\b(?:estudiantes?|alumn[oa]s?|grupo)\b/.test(text);
   if (/\b(?:que|cuales) (?:estudiantes|alumnos) (?:tengo|estan inscritos|estan matriculados)\b/.test(text)) {
     const records = selected.records.slice(0, 12);
     return answer(`El padrón tiene ${selected.records.length} registros en este contexto:\n${records.map(record => `• ${record.name} · ${record.course}`).join('\n')}`, records.map(record => record.id), 'roster');
   }
   const wantsGrades = /\b(?:(?:notas?|calificaciones?) (?:mas baj\w*|menor\w*)|(?:peor\w*|menor\w*|baj\w*) (?:notas?|calificaciones?))\b/.test(text);
+  const asksForLowGrades = /\b(?:por debajo del minimo|bajo el minimo|(?:notas?|calificaciones?) baj[oa]s?)\b/.test(text);
+  if (groupQuestion && asksForLowGrades && !wantsTrend && !wantsDraft && !wantsPlan) {
+    const minimum = selected.rules.min_grade;
+    const graded = selected.records.filter(row => row.grade !== null);
+    if (!graded.length) return answer('Todavía no hay notas registradas en este contexto.', [], 'low-grade');
+    const below = graded.filter(row => row.grade! < minimum).sort((a, b) => a.grade! - b.grade!);
+    if (!below.length) return answer(`No hay notas por debajo del mínimo configurado (${minimum}/20).`, [], 'low-grade');
+    const shown = below.slice(0, 12);
+    return answer(`Estudiantes con nota por debajo del mínimo configurado (${minimum}/20): ${below.length}\n${shown.map(row => `• ${row.name} · ${row.course} · ${row.grade}/20`).join('\n')}${shown.length < below.length ? `\nSe muestran ${shown.length} de ${below.length} registros.` : ''}`,
+      shown.map(row => row.id), 'low-grade');
+  }
   function extremeGrades(highest = false) {
     const intent = highest ? 'highest-grade' : 'lowest-grade';
     const scores = selected.records.flatMap(row => row.grade === null ? [] : [row.grade]);

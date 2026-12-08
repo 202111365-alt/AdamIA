@@ -100,6 +100,10 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     if (method === 'DELETE') {
       const deleted = db.filter(matches);
       collections.set(table, db.filter(row => !matches(row)));
+      if (table === 'adam_tasks') {
+        const ids = new Set(deleted.map(task => task.id));
+        for (const related of ['adam_events', 'adam_reminders']) collections.set(related, rows(related).filter(row => !ids.has(row.task_id)));
+      }
       return url.searchParams.has('select') ? reply(deleted) : reply(undefined, 204);
     }
     return reply({}, 405);
@@ -221,6 +225,10 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.getByRole('button', { name: 'Favorito', pressed: true }).waitFor();
     require(!(await button(tab, 'Editar curso').count()), 'El alumno todavía puede editar cursos');
     await tab.goto(base + '/cursos');
+    await button(tab, 'Completados').click();
+    await tab.getByText('No hay cursos que coincidan con tu búsqueda.').waitFor();
+    await button(tab, 'En curso').click();
+    await tab.getByRole('heading', { name: 'Cálculo QA' }).waitFor();
     await button(tab, 'Favoritos').click();
     await button(tab, 'Cambiar a vista de lista').click();
     await tab.getByLabel('Buscar cursos').fill('calculo');
@@ -241,6 +249,12 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await tab.waitForURL(/tarea=/);
     await button(tab, 'Completar: Entrega QA').click();
     await button(tab, 'Reabrir: Entrega QA').click();
+    await button(tab, 'Completar: Entrega QA').waitFor();
+    await tab.getByRole('link', { name: 'Ver todas las tareas', exact: true }).click();
+    await tab.getByLabel('Estado', { exact: true }).selectOption('Completada');
+    await tab.getByText('No hay tareas que coincidan con estos filtros.').waitFor();
+    await tab.getByLabel('Estado', { exact: true }).selectOption('Todas');
+    await tab.getByLabel('Buscar tareas').fill('Entrega QA');
     await button(tab, 'Completar: Entrega QA').waitFor();
     await tab.goto(base + '/calendario');
     await button(tab, 'Semana').click();
@@ -403,9 +417,28 @@ export default async function checkAdamIA(page, base = 'http://127.0.0.1:5195') 
     await button(tab, 'Eliminar sesión').click();
     await tab.getByText('Aún no hay sesiones registradas.',{exact:true}).waitFor();
     await tab.goto(base + '/recursos');
-    await button(tab,'Eliminar recurso: Apunte QA').click();
+    await button(tab,'PDF').click();
+    await tab.getByText('No se encontraron recursos.',{exact:true}).waitFor();
+    await button(tab,'Nota').click();
+    await tab.getByLabel('Buscar recursos').fill('Apunte QA');
+    await button(tab,'Editar recurso: Apunte QA').click();
+    await tab.getByLabel('Título').fill('Apunte QA editado');
+    await button(tab,'Guardar recurso').click();
+    await tab.getByRole('heading', { name: 'Apunte QA editado', exact: true }).waitFor();
+    await button(tab,'Eliminar recurso: Apunte QA editado').click();
     await tab.getByRole('dialog',{name:'Eliminar recurso'}).getByRole('button',{name:'Eliminar recurso'}).click();
     await tab.getByText('No se encontraron recursos.',{exact:true}).waitFor();
+    await tab.goto(base + '/tareas');
+    await button(tab, 'Editar: Entrega QA').click();
+    await tab.getByLabel('Título').fill('Entrega QA editada');
+    await button(tab, 'Guardar tarea').click();
+    const editedTask = rows('adam_tasks').find(task => task.title === 'Entrega QA editada');
+    require(editedTask, 'La edición de la tarea no se guardó');
+    await button(tab, 'Eliminar: Entrega QA editada').click();
+    await tab.getByRole('dialog', { name: 'Eliminar tarea' }).getByRole('button', { name: 'Eliminar tarea' }).click();
+    await tab.getByText('No hay tareas que coincidan con estos filtros.').waitFor();
+    require(!rows('adam_tasks').some(task => task.id === editedTask.id)
+      && !rows('adam_events').some(event => event.task_id === editedTask.id), 'Quedó la tarea o su evento tras eliminarla');
     await tab.goto(base + '/asistente?chat=' + rows('adam_threads')[0].id);
     await button(tab,'Eliminar conversación').click();
     await tab.getByRole('dialog',{name:'Eliminar conversación'}).getByRole('button',{name:'Eliminar conversación'}).click();

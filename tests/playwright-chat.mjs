@@ -14,6 +14,7 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   const courseId = crypto.randomUUID();
   let studyMemory = '';
   let modelAvailable = true;
+  let failureStatus = 0;
   let preferences = { name: 'Estudiante QA', user_id: user.id, semester: '', theme: 'dark', notifications: true, sidebar_pinned: false,
     passing_grade: 11, accent: null, chat_academic: false, chat_history: false, chat_study_memory: false };
   let consentColumnRetries = 0;
@@ -27,7 +28,8 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
   const errors = [];
   tab.on('pageerror', error => errors.push(error.message));
   tab.on('console', message => {
-    const expected = message.location().url.includes('/adam_preferences') && /\b400\b/.test(message.text());
+    const expected = message.location().url.includes('/adam_preferences') && /\b400\b/.test(message.text())
+      || message.location().url.includes('/adam-chat') && /\b(429|503)\b/.test(message.text());
     if (message.type() === 'error' && !expected) errors.push(message.text());
   });
   const handleRoute = (route) => {
@@ -69,6 +71,14 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
       if (req.method() === 'GET') return reply({ available: modelAvailable, privateInput: modelAvailable, studyMemory: true, coreActions: true, academicAgents: true, academicQueries: true, documents: true, images: true, pdf: true });
       submissions.push(req.postDataJSON());
       const id = crypto.randomUUID();
+      if (failureStatus) return reply({}, failureStatus);
+      const question = messages.find(message => message.id === submissions.at(-1).messageId)?.content;
+      const answer = question?.includes('Singleton') ? 'Singleton mantiene una única instancia y ofrece un punto de acceso a ella.'
+        : question?.includes('mis notas de Cálculo') ? 'Cálculo · Control QA: 16/20 (peso 20 %).' : null;
+      if (answer) {
+        messages.push({ id, thread_id: threadId, role: 'assistant', content: answer, created_at: new Date().toISOString() });
+        return reply({ saved: true });
+      }
       if (submissions.at(-1).academicOnly) {
         messages.push({ id, thread_id: threadId, role: 'assistant', content: 'Tienes 1 curso en esta consulta.\n• Cálculo',
           created_at: new Date().toISOString() });
@@ -206,6 +216,26 @@ export default async function checkAssistant(page, app = 'http://127.0.0.1:5173'
     check(submissions.length === 3 && submissions[2].academicOnly, 'La lista de cursos no usó la ruta sin modelo');
     await tab.reload();
     await catalog.waitFor();
+    await tab.getByLabel('Tu pregunta').fill('¿Cuáles son mis notas de Cálculo?');
+    await b('Enviar consulta').click();
+    await tab.getByText('Cálculo · Control QA: 16/20 (peso 20 %).', { exact: true }).waitFor();
+    check(submissions.at(-1).academicOnly && submissions.at(-1).courseId === courseId, 'La nota no usó el contexto académico seleccionado');
+    modelAvailable = true;
+    await tab.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await tab.getByText('IA habilitada', { exact: true }).waitFor();
+    failureStatus = 429;
+    await tab.getByLabel('Tu pregunta').fill('¿Qué es el patrón Singleton?');
+    await b('Enviar consulta').click();
+    await tab.getByRole('status').getByText(/Alcanzaste el límite de consultas/).waitFor();
+    const failedMessageId = submissions.at(-1).messageId;
+    failureStatus = 503;
+    await b('Solicitar respuesta').click();
+    await tab.getByRole('status').getByText(/Tu pregunta quedó guardada.*no pudo responder/).waitFor();
+    failureStatus = 0;
+    await b('Solicitar respuesta').click();
+    await tab.getByText('Singleton mantiene una única instancia y ofrece un punto de acceso a ella.', { exact: true }).waitFor();
+    check(submissions.slice(-3).every(submission => submission.messageId === failedMessageId && !submission.academicOnly), 'El reintento duplicó la pregunta o cambió de modo');
+    check(messages.filter(message => message.role === 'user' && message.content.includes('Singleton')).length === 1, 'La pregunta reintentada se duplicó en el historial');
     check(errors.length === 0, 'Errores del navegador');
     return { ok: true, submissions: submissions.length, explicitConfirmations: decisions.length, multipleFiles: true, persistedPrivacy: true, widths: [1440, 768, 390] };
   } catch (error) {
